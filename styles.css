@@ -9769,6 +9769,11 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
    users navigate the original sheet with the surrounding zoom/pan viewport. */
 .statblock-forge__render-view--fixed-layout .statblock-forge__final-card {
   padding: 0;
+  /* Keep the Template's authored typography stable in mobile WebViews.
+     iOS/Android text autosizing can otherwise enlarge individual text blocks
+     when the fixed-width sheet is displayed inside a narrow viewport. */
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
 }
 .statblock-forge__render-view--fixed-layout .atlas-statblock-body.statblock-forge__preview-body {
   padding: 1rem;
@@ -9862,13 +9867,19 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 }
 @media (max-width: 600px) {
   .statblock-forge__sheet-controls {
+    /* Obsidian Mobile places its native navigation/ribbon controls at the
+       very top of the pane. Keep Forge controls below that hit area and let
+       them stick there while the sheet is scrolled. */
     position: sticky;
-    top: 0;
-    z-index: 5;
+    top: calc(env(safe-area-inset-top, 0px) + 56px);
+    z-index: 20;
     gap: 0.25rem;
-    padding: 0.2rem 0.1rem;
+    margin-top: calc(env(safe-area-inset-top, 0px) + 48px);
+    padding: 0.35rem 0.2rem;
     background: var(--background-primary);
-    border-bottom: 1px solid var(--background-modifier-border);
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    box-shadow: 0 2px 8px var(--background-modifier-box-shadow);
   }
   .statblock-forge__sheet-controls > .statblock-forge__sheet-zoom-toolbar {
     position: static;
@@ -9878,15 +9889,27 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
     border: 0;
   }
   .statblock-forge__sheet-controls .statblock-forge__card-actions-trigger {
-    width: 2.15rem;
-    height: 2.15rem;
+    position: relative;
+    z-index: 21;
+    width: 2.75rem;
+    height: 2.75rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    pointer-events: auto;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
   .statblock-forge__sheet-controls .statblock-forge__sheet-zoom-button {
+    position: relative;
+    z-index: 21;
     flex: 0 0 auto;
-    min-width: 2.15rem;
-    min-height: 2.15rem;
-    padding: 0.2rem 0.35rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0.35rem 0.45rem;
     font-size: var(--font-ui-small);
+    pointer-events: auto;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
   .statblock-forge__sheet-controls .statblock-forge__sheet-zoom-value,
   .statblock-forge__sheet-controls .statblock-forge__card-actions-trigger {

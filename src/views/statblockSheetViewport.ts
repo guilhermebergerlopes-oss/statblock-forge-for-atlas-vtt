@@ -128,16 +128,57 @@ export function attachStatblockSheetViewport(
     viewport.scrollLeft = 0;
   };
 
-  const onToolbarClick = (event: Event): void => {
-    const target = asElement(event.target);
-    if (!target) return;
-    const control = target.closest<HTMLButtonElement>('[data-forge-zoom-action]');
-    if (!control || !toolbar.contains(control)) return;
+  let lastPointerActivation: { control: HTMLButtonElement; expiresAt: number; timeout: number } | null = null;
+  const activateToolbarControl = (control: HTMLButtonElement): void => {
+    if (control.disabled) return;
     const action = control.dataset.forgeZoomAction;
     if (action === 'in') setZoomAt(zoom + 0.1);
     else if (action === 'out') setZoomAt(zoom - 0.1);
     else if (action === 'reset') setZoomAt(1);
     else if (action === 'fit') fitToWidth();
+  };
+
+  // Some mobile WebViews/Obsidian chrome combinations do not consistently
+  // synthesize a click for buttons inside a scrolling Markdown view. Handle
+  // the pointer activation directly, then swallow its follow-up click to
+  // avoid applying the same zoom step twice. Keyboard-generated clicks still
+  // use the normal click path below.
+  const onToolbarPointerUp = (event: PointerEvent): void => {
+    if (!event.isPrimary || event.button !== 0) return;
+    const target = asElement(event.target);
+    const control = target?.closest<HTMLButtonElement>('[data-forge-zoom-action]');
+    if (!control || !toolbar.contains(control)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    if (lastPointerActivation?.timeout) ownerWindow?.clearTimeout(lastPointerActivation.timeout);
+    const expiresAt = Date.now() + 700;
+    const timeout = ownerWindow?.setTimeout(() => {
+      if (lastPointerActivation?.control === control) lastPointerActivation = null;
+    }, 700) ?? 0;
+    lastPointerActivation = { control, expiresAt, timeout };
+    activateToolbarControl(control);
+  };
+
+  const onToolbarClick = (event: Event): void => {
+    const target = asElement(event.target);
+    if (!target) return;
+    const control = target.closest<HTMLButtonElement>('[data-forge-zoom-action]');
+    if (!control || !toolbar.contains(control)) return;
+    if (lastPointerActivation) {
+      const sameControl = control === lastPointerActivation.control;
+      if (sameControl && Date.now() <= lastPointerActivation.expiresAt) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        if (lastPointerActivation.timeout) ownerWindow?.clearTimeout(lastPointerActivation.timeout);
+        lastPointerActivation = null;
+        return;
+      }
+      if (lastPointerActivation.timeout) ownerWindow?.clearTimeout(lastPointerActivation.timeout);
+      lastPointerActivation = null;
+    }
+    activateToolbarControl(control);
   };
 
   const onWheel = (event: WheelEvent): void => {
@@ -213,6 +254,7 @@ export function attachStatblockSheetViewport(
     const ended = pointers.get(event.pointerId);
     if (event.type === 'pointerup' && ended?.dragging && ended.interactiveTarget) {
       if (suppressedClick?.timeout) ownerWindow?.clearTimeout(suppressedClick.timeout);
+    if (lastPointerActivation?.timeout) ownerWindow?.clearTimeout(lastPointerActivation.timeout);
       const pointerId = event.pointerId;
       const target = ended.interactiveTarget;
       const expiresAt = Date.now() + 600;
@@ -273,6 +315,7 @@ export function attachStatblockSheetViewport(
     ?? (typeof ResizeObserver !== 'undefined' ? ResizeObserver : null);
   const resizeObserver = ResizeObserverCtor ? new ResizeObserverCtor(() => syncScaledBounds()) : null;
   resizeObserver?.observe(sheet);
+  toolbar.addEventListener('pointerup', onToolbarPointerUp, true);
   toolbar.addEventListener('click', onToolbarClick);
   viewport.addEventListener('wheel', onWheel, { capture: true, passive: false });
   viewport.addEventListener('pointerdown', onPointerDown, true);
@@ -282,6 +325,7 @@ export function attachStatblockSheetViewport(
   ownerDocument.addEventListener('click', onClickCapture, true);
 
   return () => {
+    toolbar.removeEventListener('pointerup', onToolbarPointerUp, true);
     toolbar.removeEventListener('click', onToolbarClick);
     viewport.removeEventListener('wheel', onWheel, true);
     viewport.removeEventListener('pointerdown', onPointerDown, true);
@@ -290,6 +334,7 @@ export function attachStatblockSheetViewport(
     ownerDocument.removeEventListener('pointercancel', onPointerEnd, true);
     ownerDocument.removeEventListener('click', onClickCapture, true);
     if (suppressedClick?.timeout) ownerWindow?.clearTimeout(suppressedClick.timeout);
+    if (lastPointerActivation?.timeout) ownerWindow?.clearTimeout(lastPointerActivation.timeout);
     viewport.classList.remove('statblock-forge__sheet-viewport--panning');
     resizeObserver?.disconnect();
     sheet.style.removeProperty('transform');

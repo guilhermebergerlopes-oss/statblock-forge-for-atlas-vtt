@@ -47,9 +47,10 @@ export function auditForgeRelease(root = ROOT) {
 
   if (packageJson.name !== 'statblock-forge') errors.push(`Unexpected package name: ${packageJson.name}`);
   if (manifest.id !== 'statblock-forge') errors.push(`Unexpected manifest ID: ${manifest.id}`);
-  if (packageJson.version !== '0.5.13' || manifest.version !== '0.5.13' || lock.version !== '0.5.13'
-    || lock.packages?.['']?.version !== '0.5.13') {
-    errors.push('package.json, manifest.json, and package-lock.json must all be at version 0.5.13.');
+  const releaseVersions = [packageJson.version, manifest.version, lock.version, lock.packages?.['']?.version];
+  if (releaseVersions.some((version) => typeof version !== 'string' || version.length === 0)
+    || new Set(releaseVersions).size !== 1) {
+    errors.push(`package.json, manifest.json, and package-lock.json must agree on one release version (found: ${releaseVersions.join(', ')}).`);
   }
 
   const productionFiles = [

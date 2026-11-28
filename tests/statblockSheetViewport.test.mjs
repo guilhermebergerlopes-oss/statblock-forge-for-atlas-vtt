@@ -72,3 +72,23 @@ test('panning temporarily disables text selection over the full sheet surface', 
   const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
   assert.match(css, /statblock-forge__sheet-viewport--panning,\s*\.statblock-forge__sheet-viewport--panning \*\s*\{[\s\S]*?user-select:\s*none !important;[\s\S]*?-webkit-user-select:\s*none !important;/);
 });
+
+
+test('mobile toolbar handles pointerup directly and prevents duplicate synthetic clicks', async () => {
+  const source = await readFile(new URL('../src/views/statblockSheetViewport.ts', import.meta.url), 'utf8');
+  assert.match(source, /const onToolbarPointerUp = \(event: PointerEvent\)/);
+  assert.match(source, /toolbar\.addEventListener\('pointerup', onToolbarPointerUp, true\)/);
+  assert.match(source, /lastPointerActivation/);
+  assert.match(source, /activateToolbarControl\(control\)/);
+});
+
+test('mobile zoom controls stay below Obsidian native chrome and expose touch-sized hit targets', async () => {
+  const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.statblock-forge__sheet-controls\s*\{[\s\S]*?top:\s*calc\(env\(safe-area-inset-top, 0px\) \+ 56px\);[\s\S]*?margin-top:\s*calc\(env\(safe-area-inset-top, 0px\) \+ 48px\);/);
+  assert.match(css, /\.statblock-forge__sheet-controls \.statblock-forge__sheet-zoom-button\s*\{[\s\S]*?min-width:\s*2\.75rem;[\s\S]*?min-height:\s*2\.75rem;[\s\S]*?touch-action:\s*manipulation;/);
+});
+
+test('fixed-layout mobile sheets preserve Template font sizes instead of WebView text autosizing', async () => {
+  const css = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.statblock-forge__render-view--fixed-layout \.statblock-forge__final-card\s*\{[^}]*-webkit-text-size-adjust:\s*none;[^}]*text-size-adjust:\s*none;/);
+});
