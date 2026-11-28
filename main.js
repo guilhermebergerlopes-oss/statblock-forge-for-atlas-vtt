@@ -23,7 +23,7 @@ __export(main_exports, {
   default: () => StatblockForgePlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian24 = require("obsidian");
+var import_obsidian26 = require("obsidian");
 
 // src/settings/ForgeSettingTab.ts
 var import_obsidian = require("obsidian");
@@ -4113,7 +4113,7 @@ var ForgeSettingTab = class extends import_obsidian.PluginSettingTab {
 };
 
 // src/views/TemplateEditorView.ts
-var import_obsidian12 = require("obsidian");
+var import_obsidian13 = require("obsidian");
 
 // src/templates/layoutEditorModel.ts
 var LAYOUT_BLOCK_TYPES = [
@@ -7276,6 +7276,23 @@ function refreshForgeStatblockTemplateLinkPath(frontmatter, newPath, expected) {
   return true;
 }
 
+// src/statblocks/markdownFrontmatter.ts
+var import_obsidian3 = require("obsidian");
+async function readMarkdownFrontmatter(app, file) {
+  const content = await app.vault.cachedRead(file);
+  const match = content.match(/^(?:\uFEFF)?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  if (!match) throw new Error("A nota n\xE3o possui um bloco YAML de propriedades no in\xEDcio do arquivo.");
+  let parsed;
+  try {
+    parsed = (0, import_obsidian3.parseYaml)(match[1] ?? "");
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`N\xE3o foi poss\xEDvel interpretar as propriedades YAML da nota: ${detail}`);
+  }
+  if (!isRecord3(parsed)) throw new Error("As propriedades YAML da nota n\xE3o formam um objeto v\xE1lido.");
+  return parsed;
+}
+
 // src/atlas/forgeTemplateLinkResolver.ts
 var atlasRoleTemplateLinks = /* @__PURE__ */ new WeakMap();
 function registerForgeAtlasRoleTemplateLink(app, atlasTemplateId, sourceTemplateId, templatePath) {
@@ -7294,9 +7311,7 @@ function registerForgeAtlasRoleTemplateLink(app, atlasTemplateId, sourceTemplate
 function isVaultFileLike(value) {
   return isRecord3(value) && typeof value.path === "string" && typeof value.extension === "string" && typeof value.basename === "string";
 }
-function readForgeTemplateLink(app, note) {
-  if (note.extension.toLowerCase() !== "md") return null;
-  const frontmatter = app.metadataCache.getFileCache(note)?.frontmatter;
+function forgeTemplateLinkFromFrontmatter(app, frontmatter) {
   if (!isRecord3(frontmatter)) return null;
   if (Object.prototype.hasOwnProperty.call(frontmatter, "statblock-forge")) {
     const link = forgeStatblockTemplateLinkFromFrontmatter(frontmatter);
@@ -7307,6 +7322,19 @@ function readForgeTemplateLink(app, note) {
   const atlasTemplateId = frontmatter["atlas-template"];
   if (typeof atlasTemplateId !== "string" || !atlasTemplateId.trim()) return null;
   return atlasRoleTemplateLinks.get(app)?.get(atlasTemplateId.trim()) ?? null;
+}
+function readForgeTemplateLink(app, note) {
+  if (note.extension.toLowerCase() !== "md") return null;
+  return forgeTemplateLinkFromFrontmatter(app, app.metadataCache.getFileCache(note)?.frontmatter);
+}
+async function readForgeTemplateLinkForNote(app, note) {
+  if (note.extension.toLowerCase() !== "md") return null;
+  try {
+    const frontmatter = await readMarkdownFrontmatter(app, note);
+    return forgeTemplateLinkFromFrontmatter(app, frontmatter);
+  } catch {
+    return readForgeTemplateLink(app, note);
+  }
 }
 async function templateFileMatches(app, file, link) {
   if (file.extension.toLowerCase() !== "forgetemplate") return false;
@@ -7333,7 +7361,7 @@ async function resolveForgeTemplateLink(app, link) {
   return { status: "missing", link };
 }
 async function resolveForgeTemplateForNote(app, note) {
-  const link = readForgeTemplateLink(app, note);
+  const link = await readForgeTemplateLinkForNote(app, note);
   return link ? resolveForgeTemplateLink(app, link) : { status: "invalid", link: null };
 }
 
@@ -10295,9 +10323,9 @@ function rowResizeSpanFromDelta(startSpan, otherSpanTotal, deltaX, availableWidt
   let bestSpan = safeStart;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (let candidate = 1; candidate <= maxSpan; candidate += 1) {
-    const distance = Math.abs(renderedWidth(candidate) - targetWidth);
-    if (distance < bestDistance) {
-      bestDistance = distance;
+    const distance2 = Math.abs(renderedWidth(candidate) - targetWidth);
+    if (distance2 < bestDistance) {
+      bestDistance = distance2;
       bestSpan = candidate;
     }
   }
@@ -11815,8 +11843,8 @@ function pinnedTemplateImageValue(template, layout, fieldKey) {
 }
 
 // src/views/StatblockFilePickers.ts
-var import_obsidian3 = require("obsidian");
-var ForgeTemplatePickerModal = class extends import_obsidian3.FuzzySuggestModal {
+var import_obsidian4 = require("obsidian");
+var ForgeTemplatePickerModal = class extends import_obsidian4.FuzzySuggestModal {
   constructor(app, onChoose, language = "en", forgeOnly = false) {
     super(app);
     this.onChoose = onChoose;
@@ -11839,7 +11867,7 @@ var ForgeTemplatePickerModal = class extends import_obsidian3.FuzzySuggestModal 
     this.onChoose(file);
   }
 };
-var VaultImagePickerModal = class extends import_obsidian3.FuzzySuggestModal {
+var VaultImagePickerModal = class extends import_obsidian4.FuzzySuggestModal {
   constructor(app, onChoose, language = "en") {
     super(app);
     this.onChoose = onChoose;
@@ -11857,7 +11885,7 @@ var VaultImagePickerModal = class extends import_obsidian3.FuzzySuggestModal {
 };
 
 // src/views/TemplateSaveModal.ts
-var import_obsidian4 = require("obsidian");
+var import_obsidian5 = require("obsidian");
 
 // src/templates/templateSaveChoice.ts
 function sameTemplateDisplayName(left, right) {
@@ -11899,7 +11927,7 @@ function element(tag, className, text4) {
   if (text4 !== void 0) node2.textContent = text4;
   return node2;
 }
-var TemplateSaveModal = class extends import_obsidian4.Modal {
+var TemplateSaveModal = class extends import_obsidian5.Modal {
   constructor(app, language, subject, nameTaken, onSave) {
     super(app);
     this.language = language;
@@ -11998,14 +12026,14 @@ var TemplateSaveModal = class extends import_obsidian4.Modal {
 };
 
 // src/views/TemplateOverwriteModal.ts
-var import_obsidian5 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 function element2(tag, className, text4) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
   if (text4 !== void 0) node2.textContent = text4;
   return node2;
 }
-var TemplateOverwriteModal = class extends import_obsidian5.Modal {
+var TemplateOverwriteModal = class extends import_obsidian6.Modal {
   constructor(app, conflict, language, onConfirm) {
     super(app);
     this.conflict = conflict;
@@ -12062,14 +12090,14 @@ var TemplateOverwriteModal = class extends import_obsidian5.Modal {
 };
 
 // src/views/UnsavedTemplateChangesModal.ts
-var import_obsidian6 = require("obsidian");
+var import_obsidian7 = require("obsidian");
 function element3(tag, className, text4) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
   if (text4 !== void 0) node2.textContent = text4;
   return node2;
 }
-var UnsavedTemplateChangesModal = class extends import_obsidian6.Modal {
+var UnsavedTemplateChangesModal = class extends import_obsidian7.Modal {
   constructor(app, language, templateName, onSave, onKeepEditing, onDiscard = async () => void 0, isRecoveryPrompt = false) {
     super(app);
     this.language = language;
@@ -12120,7 +12148,7 @@ var UnsavedTemplateChangesModal = class extends import_obsidian6.Modal {
         button2.disabled = false;
       });
       const message = error instanceof Error ? error.message : String(error);
-      new import_obsidian6.Notice(`${translateForgeText("Could not reopen the template draft:", normalizeForgeLanguage(this.language))} ${translateForgeText(message, normalizeForgeLanguage(this.language))}`, 1e4);
+      new import_obsidian7.Notice(`${translateForgeText("Could not reopen the template draft:", normalizeForgeLanguage(this.language))} ${translateForgeText(message, normalizeForgeLanguage(this.language))}`, 1e4);
     });
   }
   onClose() {
@@ -12129,21 +12157,21 @@ var UnsavedTemplateChangesModal = class extends import_obsidian6.Modal {
       this.completed = true;
       void this.onKeepEditing().catch((error) => {
         const message = error instanceof Error ? error.message : String(error);
-        new import_obsidian6.Notice(`${translateForgeText("Could not reopen the template draft:", normalizeForgeLanguage(this.language))} ${translateForgeText(message, normalizeForgeLanguage(this.language))}`, 1e4);
+        new import_obsidian7.Notice(`${translateForgeText("Could not reopen the template draft:", normalizeForgeLanguage(this.language))} ${translateForgeText(message, normalizeForgeLanguage(this.language))}`, 1e4);
       });
     }
   }
 };
 
 // src/views/DestructiveActionConfirmationModal.ts
-var import_obsidian7 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 function element4(tag, className, text4) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
   if (text4 !== void 0) node2.textContent = text4;
   return node2;
 }
-var DestructiveActionConfirmationModal = class extends import_obsidian7.Modal {
+var DestructiveActionConfirmationModal = class extends import_obsidian8.Modal {
   constructor(app, language, itemName, onConfirm, detail, copy) {
     super(app);
     this.language = language;
@@ -17775,7 +17803,7 @@ function renderTemplateFieldTypographyInspector(options) {
 }
 
 // src/render/statblockPreviewRenderer.ts
-var import_obsidian11 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 
 // src/statblocks/inlineListFieldEditorModel.ts
 function scalarText2(value) {
@@ -18353,7 +18381,7 @@ function tagForgeStatblockDiceFieldLinks(container, fieldKey) {
 }
 
 // src/render/statblockDiceLinks.ts
-var import_obsidian10 = require("obsidian");
+var import_obsidian11 = require("obsidian");
 
 // src/atlas/atlasCollectionDiceSet.ts
 function isRecord13(value) {
@@ -18810,14 +18838,14 @@ async function saveAtlasDicePreset(collection, name, formula, id = crypto.random
 var ATLAS_DICE_PRESET_LIMITS = Object.freeze({ count: MAX_PRESETS, nameLength: MAX_PRESET_NAME, formulaLength: MAX_PRESET_FORMULA, rowLength: MAX_DICE_ROW });
 
 // src/views/ForgeDiceRollResultModal.ts
-var import_obsidian8 = require("obsidian");
+var import_obsidian9 = require("obsidian");
 function node(tag, className, text4) {
   const element12 = document.createElement(tag);
   if (className) element12.className = className;
   if (text4 !== void 0) element12.textContent = text4;
   return element12;
 }
-var ForgeDiceRollResultModal = class extends import_obsidian8.Modal {
+var ForgeDiceRollResultModal = class extends import_obsidian9.Modal {
   constructor(app, result, language, footerMessage) {
     super(app);
     this.result = result;
@@ -18901,14 +18929,14 @@ var ForgeDiceRollResultModal = class extends import_obsidian8.Modal {
 };
 
 // src/views/SaveAtlasDicePresetModal.ts
-var import_obsidian9 = require("obsidian");
+var import_obsidian10 = require("obsidian");
 function element5(tag, className, text4) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
   if (text4 !== void 0) node2.textContent = text4;
   return node2;
 }
-var SaveAtlasDicePresetModal = class extends import_obsidian9.Modal {
+var SaveAtlasDicePresetModal = class extends import_obsidian10.Modal {
   constructor(app, language, collection, formula, suggestedName, activeDiceSet) {
     super(app);
     this.language = language;
@@ -19014,7 +19042,7 @@ var SaveAtlasDicePresetModal = class extends import_obsidian9.Modal {
         result = { ok: false, reason: "collection-unavailable" };
       }
       if (result.ok) {
-        new import_obsidian9.Notice(label(
+        new import_obsidian10.Notice(label(
           `Saved \u201C${result.preset.name}\u201D to ${this.collection.collectionName}.`,
           `\u201C${result.preset.name}\u201D foi salva em ${this.collection.collectionName}.`
         ));
@@ -19983,7 +20011,7 @@ function isAddToNextRollShortcutKey(event) {
 function toggleRollInNextRollQueue(app, statblockKey, formula, label, language) {
   const added = toggleNextRollModifier(app, statblockKey, formula, label);
   const description = label ? ` (${label})` : "";
-  new import_obsidian10.Notice(language === "pt-BR" ? added ? `${formula}${description} ser\xE1 adicionado \xE0 pr\xF3xima rolagem.` : `${formula}${description} foi removido da pr\xF3xima rolagem.` : added ? `${formula}${description} will be added to the next roll.` : `${formula}${description} was removed from the next roll.`);
+  new import_obsidian11.Notice(language === "pt-BR" ? added ? `${formula}${description} ser\xE1 adicionado \xE0 pr\xF3xima rolagem.` : `${formula}${description} foi removido da pr\xF3xima rolagem.` : added ? `${formula}${description} will be added to the next roll.` : `${formula}${description} was removed from the next roll.`);
 }
 function isSkipped(text4) {
   const parent = text4.parentElement;
@@ -20045,13 +20073,13 @@ async function openSaveAtlasRoll(app, statblockPath, statblockName, link, langua
   try {
     const collection = await resolveAtlasSavedRollCollection(app, statblockPath);
     if (!collection) {
-      new import_obsidian10.Notice(language === "pt-BR" ? "Abra um mapa do Atlas 0.18.0 ou superior para salvar rolagens em uma cole\xE7\xE3o." : "Open an Atlas 0.18.0 or newer map to save rolls to a collection.");
+      new import_obsidian11.Notice(language === "pt-BR" ? "Abra um mapa do Atlas 0.18.0 ou superior para salvar rolagens em uma cole\xE7\xE3o." : "Open an Atlas 0.18.0 or newer map to save rolls to a collection.");
       return;
     }
     const suggestedName = (abilityNameFor(link) || statblockName || formula).trim().slice(0, 40);
     new SaveAtlasDicePresetModal(app, language, collection, formula, suggestedName, activeDiceSet).open();
   } catch (error) {
-    new import_obsidian10.Notice(language === "pt-BR" ? `N\xE3o foi poss\xEDvel acessar as cole\xE7\xF5es do Atlas: ${error instanceof Error ? error.message : String(error)}` : `Could not access Atlas collections: ${error instanceof Error ? error.message : String(error)}`);
+    new import_obsidian11.Notice(language === "pt-BR" ? `N\xE3o foi poss\xEDvel acessar as cole\xE7\xF5es do Atlas: ${error instanceof Error ? error.message : String(error)}` : `Could not access Atlas collections: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 function addSaveAtlasRollMenuItem(menu, app, statblockPath, statblockName, link, language, activeDiceSet) {
@@ -20070,13 +20098,13 @@ function showMenuWithAtlasDiceRowItems(menu, app, statblockPath, formula, link, 
           menu.addItem((item) => item.setTitle(language === "pt-BR" ? `${state.pinned ? "Desafixar" : "Fixar"} \u201C${state.name}\u201D ${state.pinned ? "da" : "na"} fileira de dados Atlas` : `${state.pinned ? "Unpin" : "Pin"} \u201C${state.name}\u201D ${state.pinned ? "from" : "to"} Atlas dice row`).setIcon(state.pinned ? "pin-off" : "pin").onClick(() => {
             void toggleAtlasDicePresetPin(collection, state.id).then((result) => {
               if (result.ok) {
-                new import_obsidian10.Notice(language === "pt-BR" ? result.pinned ? `\u201C${result.presetName}\u201D foi fixada na fileira de dados Atlas.` : `\u201C${result.presetName}\u201D foi removida da fileira de dados Atlas.` : result.pinned ? `\u201C${result.presetName}\u201D was pinned to the Atlas dice row.` : `\u201C${result.presetName}\u201D was unpinned from the Atlas dice row.`);
+                new import_obsidian11.Notice(language === "pt-BR" ? result.pinned ? `\u201C${result.presetName}\u201D foi fixada na fileira de dados Atlas.` : `\u201C${result.presetName}\u201D foi removida da fileira de dados Atlas.` : result.pinned ? `\u201C${result.presetName}\u201D was pinned to the Atlas dice row.` : `\u201C${result.presetName}\u201D was unpinned from the Atlas dice row.`);
                 return;
               }
               const message = result.reason === "row-full" ? language === "pt-BR" ? "A fileira de dados Atlas j\xE1 est\xE1 cheia. Remova uma posi\xE7\xE3o no editor do Atlas antes de fixar outra rolagem." : "The Atlas dice row is full. Remove a slot in the Atlas editor before pinning another roll." : language === "pt-BR" ? "O Atlas n\xE3o conseguiu atualizar a fileira de dados. Verifique se a cole\xE7\xE3o ainda est\xE1 dispon\xEDvel." : "Atlas could not update the dice row. Check that the collection is still available.";
-              new import_obsidian10.Notice(message);
+              new import_obsidian11.Notice(message);
             }).catch((error) => {
-              new import_obsidian10.Notice(language === "pt-BR" ? `N\xE3o foi poss\xEDvel atualizar a fileira do Atlas: ${error instanceof Error ? error.message : String(error)}` : `Could not update the Atlas dice row: ${error instanceof Error ? error.message : String(error)}`);
+              new import_obsidian11.Notice(language === "pt-BR" ? `N\xE3o foi poss\xEDvel atualizar a fileira do Atlas: ${error instanceof Error ? error.message : String(error)}` : `Could not update the Atlas dice row: ${error instanceof Error ? error.message : String(error)}`);
             });
           }));
         }
@@ -20088,7 +20116,7 @@ function showMenuWithAtlasDiceRowItems(menu, app, statblockPath, formula, link, 
 }
 function showStatblockRollHistory(app, statblockPath, at, language) {
   const entries = getForgeStatblockRollHistory(app, statblockPath, 10);
-  const historyMenu = new import_obsidian10.Menu();
+  const historyMenu = new import_obsidian11.Menu();
   if (entries.length === 0) {
     historyMenu.addItem((item) => item.setTitle(language === "pt-BR" ? "Nenhuma rolagem recente" : "No recent rolls").setDisabled(true));
   } else {
@@ -20105,7 +20133,7 @@ function showStatblockRollHistory(app, statblockPath, at, language) {
           new ForgeDiceRollResultModal(app, attempt.details, language).open();
         }
         if (!attempt.available || !attempt.roll) {
-          new import_obsidian10.Notice(language === "pt-BR" ? "N\xE3o foi poss\xEDvel repetir esta rolagem. Verifique se o conjunto de dados original ainda est\xE1 dispon\xEDvel." : "Could not repeat this roll. Check whether its original Dice Set is still available.");
+          new import_obsidian11.Notice(language === "pt-BR" ? "N\xE3o foi poss\xEDvel repetir esta rolagem. Verifique se o conjunto de dados original ainda est\xE1 dispon\xEDvel." : "Could not repeat this roll. Check whether its original Dice Set is still available.");
         }
       }));
     }
@@ -20166,7 +20194,7 @@ function attachForgeStatblockDiceRolling(root, options) {
         if (await requestDiceRollTogetherFieldRoll(options.app, options.statblockPath, rollFieldKey, formula, fieldLabel2, false, false, side ?? void 0)) return;
       } catch (error) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
-        new import_obsidian10.Notice(options.language === "pt-BR" ? `N\xE3o foi poss\xEDvel enviar a rolagem ao Dice Roll Together: ${error instanceof Error ? error.message : String(error)}` : `Could not send the roll to Dice Roll Together: ${error instanceof Error ? error.message : String(error)}`);
+        new import_obsidian11.Notice(options.language === "pt-BR" ? `N\xE3o foi poss\xEDvel enviar a rolagem ao Dice Roll Together: ${error instanceof Error ? error.message : String(error)}` : `Could not send the roll to Dice Roll Together: ${error instanceof Error ? error.message : String(error)}`);
         return;
       }
     }
@@ -20179,7 +20207,7 @@ function attachForgeStatblockDiceRolling(root, options) {
       const sharedFormula = withWrittenAdvantage(parsedWritten.formula, combinedSide);
       if (sharedFormula.length > 500) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
-        new import_obsidian10.Notice(options.language === "pt-BR" ? "A combina\xE7\xE3o da pr\xF3xima rolagem ultrapassa o limite aceito pela sess\xE3o. Os modificadores continuam na fila." : "The combined next roll exceeds the session limit. The modifiers remain queued.");
+        new import_obsidian11.Notice(options.language === "pt-BR" ? "A combina\xE7\xE3o da pr\xF3xima rolagem ultrapassa o limite aceito pela sess\xE3o. Os modificadores continuam na fila." : "The combined next roll exceeds the session limit. The modifiers remain queued.");
         return;
       }
       try {
@@ -20194,7 +20222,7 @@ function attachForgeStatblockDiceRolling(root, options) {
         )) return;
       } catch (error) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
-        new import_obsidian10.Notice(options.language === "pt-BR" ? `N\xE3o foi poss\xEDvel enviar a rolagem combinada ao GM: ${error instanceof Error ? error.message : String(error)}` : `Could not send the combined roll to the GM: ${error instanceof Error ? error.message : String(error)}`);
+        new import_obsidian11.Notice(options.language === "pt-BR" ? `N\xE3o foi poss\xEDvel enviar a rolagem combinada ao GM: ${error instanceof Error ? error.message : String(error)}` : `Could not send the combined roll to the GM: ${error instanceof Error ? error.message : String(error)}`);
         return;
       }
     }
@@ -20204,7 +20232,7 @@ function attachForgeStatblockDiceRolling(root, options) {
       const formulaToRoll = formulaWithNextRollModifiers(formula, queued, defaultRoll);
       if (!formulaToRoll) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
-        new import_obsidian10.Notice(options.language === "pt-BR" ? "N\xE3o foi poss\xEDvel determinar os dados padr\xE3o para combinar as f\xF3rmulas. Os b\xF4nus continuam aguardando a pr\xF3xima rolagem." : "Could not resolve the default dice needed to combine these formulas. The modifiers remain queued for the next roll.");
+        new import_obsidian11.Notice(options.language === "pt-BR" ? "N\xE3o foi poss\xEDvel determinar os dados padr\xE3o para combinar as f\xF3rmulas. Os b\xF4nus continuam aguardando a pr\xF3xima rolagem." : "Could not resolve the default dice needed to combine these formulas. The modifiers remain queued for the next roll.");
         return;
       }
       const attempt = rollForgeStatblockWithAtlasDiceTool(options.app, formulaToRoll, {
@@ -20221,17 +20249,17 @@ function attachForgeStatblockDiceRolling(root, options) {
       }
       if (!attempt.available) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
-        new import_obsidian10.Notice(options.language === "pt-BR" ? "N\xE3o foi poss\xEDvel iniciar o sistema de rolagem. Verifique a configura\xE7\xE3o do conjunto de dados." : "Could not start the dice roller. Check the active Dice Set configuration.");
+        new import_obsidian11.Notice(options.language === "pt-BR" ? "N\xE3o foi poss\xEDvel iniciar o sistema de rolagem. Verifique a configura\xE7\xE3o do conjunto de dados." : "Could not start the dice roller. Check the active Dice Set configuration.");
       } else if (!attempt.roll) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
         const errorCode = attempt.error?.trim();
         const detail = errorCode === "advantage" ? options.language === "pt-BR" ? "o Dice Set ativo n\xE3o define uma regra aplic\xE1vel para essa vantagem/desvantagem." : "the active Dice Set does not define a rule for this advantage/disadvantage request." : errorCode;
         const localRoll = attempt.engine === "forge";
-        new import_obsidian10.Notice(options.language === "pt-BR" ? detail ? `A rolagem n\xE3o foi executada: ${detail}` : localRoll ? "O Forge n\xE3o conseguiu executar esta f\xF3rmula de dados." : "O Atlas n\xE3o conseguiu executar esta f\xF3rmula de dados." : detail || (localRoll ? "Forge could not roll this dice formula." : "Atlas could not roll this dice formula."));
+        new import_obsidian11.Notice(options.language === "pt-BR" ? detail ? `A rolagem n\xE3o foi executada: ${detail}` : localRoll ? "O Forge n\xE3o conseguiu executar esta f\xF3rmula de dados." : "O Atlas n\xE3o conseguiu executar esta f\xF3rmula de dados." : detail || (localRoll ? "Forge could not roll this dice formula." : "Atlas could not roll this dice formula."));
       }
     } catch (error) {
       restoreNextRollModifiers(options.app, statblockKey, queued);
-      new import_obsidian10.Notice(options.language === "pt-BR" ? `Falha na rolagem: ${error instanceof Error ? error.message : String(error)}` : `Dice roll failed: ${error instanceof Error ? error.message : String(error)}`);
+      new import_obsidian11.Notice(options.language === "pt-BR" ? `Falha na rolagem: ${error instanceof Error ? error.message : String(error)}` : `Dice roll failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
   const linkOf = (event) => {
@@ -20274,7 +20302,7 @@ function attachForgeStatblockDiceRolling(root, options) {
       if (!link.isConnected) return;
       const queued = isNextRollModifierQueued(options.app, statblockKey, formula, label);
       const pending = pendingNextRollModifiers(options.app, statblockKey);
-      const menu = new import_obsidian10.Menu();
+      const menu = new import_obsidian11.Menu();
       const activeDiceSet = set ?? collectionSet;
       addStatblockRollHistoryItem(menu, options.app, options.statblockPath, at, options.language);
       addSaveAtlasRollMenuItem(menu, options.app, options.statblockPath, options.statblockName, link, options.language, activeDiceSet);
@@ -20294,7 +20322,7 @@ function attachForgeStatblockDiceRolling(root, options) {
     }).catch(() => {
       if (!link.isConnected) return;
       const queued = isNextRollModifierQueued(options.app, statblockKey, formula, label);
-      const menu = new import_obsidian10.Menu();
+      const menu = new import_obsidian11.Menu();
       addStatblockRollHistoryItem(menu, options.app, options.statblockPath, at, options.language);
       addSaveAtlasRollMenuItem(menu, options.app, options.statblockPath, options.statblockName, link, options.language, null);
       menu.addItem((item) => item.setTitle(options.language === "pt-BR" ? "Rolar" : "Roll").setIcon("dices").onClick(() => {
@@ -21937,7 +21965,7 @@ function renderAtlasMarkdown(app, component, sourcePath, target, value) {
     applyTextWithBasicMarkdown(renderRoot, value);
   };
   try {
-    void import_obsidian11.MarkdownRenderer.render(app, value, renderRoot, sourcePath, component).catch(renderFallback);
+    void import_obsidian12.MarkdownRenderer.render(app, value, renderRoot, sourcePath, component).catch(renderFallback);
   } catch (error) {
     renderFallback(error);
   }
@@ -24486,8 +24514,8 @@ function renderEntries(block, field, sample, layout, interactiveCounters = false
     };
     const onMove = (event) => {
       if (event.pointerId !== pointerId) return;
-      const distance = Math.hypot(event.clientX - startX, event.clientY - startY);
-      if (!started && distance < 5) return;
+      const distance2 = Math.hypot(event.clientX - startX, event.clientY - startY);
+      if (!started && distance2 < 5) return;
       if (!started) createVisuals();
       event.preventDefault();
       const pointTarget = document.elementFromPoint(event.clientX, event.clientY);
@@ -26556,7 +26584,7 @@ function renderStatblock(options) {
     options.getLiveFieldData,
     tableReferences
   );
-  const markdownComponent = options.markdownComponent ?? new import_obsidian11.Component();
+  const markdownComponent = options.markdownComponent ?? new import_obsidian12.Component();
   if (!options.markdownComponent) markdownComponent.load();
   const renderOptions = { ...options, markdownComponent, numericFieldRuntime: numericRuntime };
   const card = element6("div", "atlas-statblock atlas-sb-sheet atlas-sb-sheet--full statblock-forge__statblock statblock-forge__preview-card");
@@ -28046,7 +28074,7 @@ function canvasResizeParent(node2) {
   const ancestor = directParent.closest(CANVAS_RESIZE_PARENT_SELECTOR);
   return ancestor && ancestor.contains(node2) ? ancestor : null;
 }
-var TemplateEditorView = class _TemplateEditorView extends import_obsidian12.FileView {
+var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.FileView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -28288,7 +28316,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian12.Fil
     const leaf = this.app.workspace.getLeaf("tab");
     if (!leaf) throw new Error("N\xE3o foi poss\xEDvel abrir uma aba para recuperar o rascunho.");
     const source = draft.filePath ? this.app.vault.getAbstractFileByPath(draft.filePath) : null;
-    const sourceFile = source instanceof import_obsidian12.TFile ? source : null;
+    const sourceFile = source instanceof import_obsidian13.TFile ? source : null;
     await leaf.setViewState({
       type: STATBLOCK_FORGE_EDITOR_VIEW,
       state: sourceFile ? { file: sourceFile.path } : {},
@@ -28309,7 +28337,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian12.Fil
   }
   async restorePersistedDraft(draft, openSaveDialog) {
     const source = draft.filePath ? this.app.vault.getAbstractFileByPath(draft.filePath) : null;
-    await this.loadTemplate(source instanceof import_obsidian12.TFile ? source : null);
+    await this.loadTemplate(source instanceof import_obsidian13.TFile ? source : null);
     this.restoreClosedDraft(draft);
     this.app.workspace.setActiveLeaf(this.leaf, { focus: true });
     await this.app.workspace.revealLeaf(this.leaf);
@@ -28378,7 +28406,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian12.Fil
   async loadLayout(template) {
     const path = this.sidecarPath(template);
     const abstract = this.app.vault.getAbstractFileByPath(path);
-    if (abstract instanceof import_obsidian12.TFile) {
+    if (abstract instanceof import_obsidian13.TFile) {
       return parseForgeLayout(await this.app.vault.cachedRead(abstract), template);
     }
     return createForgeLayout(template);
@@ -29156,7 +29184,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian12.Fil
   }
   showNotice(message, duration) {
     const language = normalizeForgeLanguage(this.plugin.settings.language);
-    new import_obsidian12.Notice(translateForgeText(message, language), duration);
+    new import_obsidian13.Notice(translateForgeText(message, language), duration);
   }
   confirmDelete(itemName, onConfirm) {
     new DestructiveActionConfirmationModal(
@@ -31282,8 +31310,8 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian12.Fil
     const exactNote = this.app.vault.getAbstractFileByPath(notePath2);
     if (exactNote) return true;
     const folder = folderPath ? this.app.vault.getAbstractFileByPath(folderPath) : this.app.vault.getRoot();
-    const children = folder instanceof import_obsidian12.TFolder ? folder.children : [];
-    return children.some((child) => child instanceof import_obsidian12.TFile && child.extension.toLocaleLowerCase() === "md" && child.basename.toLocaleLowerCase() === normalized);
+    const children = folder instanceof import_obsidian13.TFolder ? folder.children : [];
+    return children.some((child) => child instanceof import_obsidian13.TFile && child.extension.toLocaleLowerCase() === "md" && child.basename.toLocaleLowerCase() === normalized);
   }
   confirmTemplateOverwrite(conflict) {
     return new Promise((resolve) => {
@@ -31363,7 +31391,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian12.Fil
         });
       }
       const savedAbstract = this.app.vault.getAbstractFileByPath(result.file.path);
-      if (!(savedAbstract instanceof import_obsidian12.TFile)) throw new Error("O arquivo salvo n\xE3o foi encontrado no Vault.");
+      if (!(savedAbstract instanceof import_obsidian13.TFile)) throw new Error("O arquivo salvo n\xE3o foi encontrado no Vault.");
       try {
         await ensureAtlasNativeTemplateMirror(this.app, savedAbstract);
       } catch (mirrorError) {
@@ -31397,13 +31425,13 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian12.Fil
 };
 
 // src/views/StatblockCreationModal.ts
-var import_obsidian13 = require("obsidian");
+var import_obsidian14 = require("obsidian");
 function element7(tag, text4) {
   const node2 = document.createElement(tag);
   if (text4 !== void 0) node2.textContent = text4;
   return node2;
 }
-var StatblockCreationModal = class extends import_obsidian13.Modal {
+var StatblockCreationModal = class extends import_obsidian14.Modal {
   constructor(app, templateName, language, onCreate, destinationFolder) {
     super(app);
     this.templateName = templateName;
@@ -31483,10 +31511,10 @@ var StatblockCreationModal = class extends import_obsidian13.Modal {
 };
 
 // src/views/StatblockRenderView.ts
-var import_obsidian16 = require("obsidian");
+var import_obsidian17 = require("obsidian");
 
 // src/views/StatblockRenderSurface.ts
-var import_obsidian15 = require("obsidian");
+var import_obsidian16 = require("obsidian");
 
 // src/atlas/atlasTemplateAdapter.ts
 function clampCounterMax(value, fallback) {
@@ -32636,11 +32664,7 @@ async function loadStatblockSource(app, file, template) {
   let raw;
   let format;
   if (file.extension.toLowerCase() === "md") {
-    const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-    if (!isRecord3(frontmatter)) {
-      throw new Error("A nota n\xE3o possui propriedades YAML leg\xEDveis. Salve a nota e tente novamente.");
-    }
-    raw = frontmatter;
+    raw = await readMarkdownFrontmatter(app, file);
     format = "markdown-frontmatter";
   } else if (file.extension.toLowerCase() === "json") {
     const parsed = JSON.parse(await app.vault.read(file));
@@ -33957,14 +33981,14 @@ async function runRestNotePersistenceWithAtlasRollback(persistNote, rollbackAtla
 }
 
 // src/views/RestResultModal.ts
-var import_obsidian14 = require("obsidian");
+var import_obsidian15 = require("obsidian");
 function element9(tag, className, text4) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
   if (text4 !== void 0) node2.textContent = text4;
   return node2;
 }
-var RestResultModal = class extends import_obsidian14.Modal {
+var RestResultModal = class extends import_obsidian15.Modal {
   constructor(app, data) {
     super(app);
     this.data = data;
@@ -34185,6 +34209,263 @@ var SourceMetadataRefreshGate = class {
   }
 };
 
+// src/views/statblockSheetViewport.ts
+var MIN_STATBLOCK_SHEET_ZOOM = 0.3;
+var MAX_STATBLOCK_SHEET_ZOOM = 2.5;
+var DEFAULT_STATBLOCK_SHEET_ZOOM = 1;
+var STATBLOCK_SHEET_PAN_START_DISTANCE = 6;
+function clampStatblockSheetZoom(value) {
+  if (!Number.isFinite(value)) return DEFAULT_STATBLOCK_SHEET_ZOOM;
+  return Math.max(MIN_STATBLOCK_SHEET_ZOOM, Math.min(MAX_STATBLOCK_SHEET_ZOOM, value));
+}
+function statblockSheetZoomAfterPinch(startZoom, startDistance, currentDistance) {
+  if (!Number.isFinite(startDistance) || startDistance <= 0 || !Number.isFinite(currentDistance) || currentDistance <= 0) {
+    return clampStatblockSheetZoom(startZoom);
+  }
+  return clampStatblockSheetZoom(startZoom * currentDistance / startDistance);
+}
+function statblockSheetFitZoom(viewportWidth, sheetWidth) {
+  if (!Number.isFinite(viewportWidth) || viewportWidth <= 0 || !Number.isFinite(sheetWidth) || sheetWidth <= 0) return 1;
+  return clampStatblockSheetZoom(Math.min(1, viewportWidth / sheetWidth));
+}
+function statblockSheetPanHasStarted(startX, startY, currentX, currentY) {
+  return Math.hypot(currentX - startX, currentY - startY) >= STATBLOCK_SHEET_PAN_START_DISTANCE;
+}
+function asElement(target) {
+  if (!target || typeof target !== "object") return null;
+  const candidate = target;
+  if (candidate.nodeType === 1 && typeof candidate.closest === "function") return target;
+  return candidate.parentElement ?? null;
+}
+function isInteractiveTarget(target) {
+  return Boolean(asElement(target)?.closest(
+    'button, input, textarea, select, option, a, [contenteditable="true"], [role="button"], [data-forge-interactive]'
+  ));
+}
+function distance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+function midpoint(a, b) {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+function attachStatblockSheetViewport(viewport, sheet, toolbar, initialZoom, onZoomChange) {
+  let zoom = clampStatblockSheetZoom(initialZoom);
+  const pointers = /* @__PURE__ */ new Map();
+  let pinchStartDistance = 0;
+  let pinchStartZoom = zoom;
+  let panPointer = null;
+  let panLast = { x: 0, y: 0 };
+  let suppressedClick = null;
+  const ownerDocument = viewport.ownerDocument;
+  const ownerWindow = ownerDocument.defaultView;
+  const scaleWrapper = ownerDocument.createElement("div");
+  scaleWrapper.className = "statblock-forge__sheet-scale-wrapper";
+  viewport.replaceChildren(scaleWrapper);
+  scaleWrapper.append(sheet);
+  const syncScaledBounds = () => {
+    const width = sheet.offsetWidth || sheet.getBoundingClientRect().width / Math.max(zoom, MIN_STATBLOCK_SHEET_ZOOM);
+    const height = sheet.offsetHeight || sheet.getBoundingClientRect().height / Math.max(zoom, MIN_STATBLOCK_SHEET_ZOOM);
+    scaleWrapper.style.width = `${Math.ceil(width * zoom)}px`;
+    scaleWrapper.style.height = `${Math.ceil(height * zoom)}px`;
+    sheet.style.transform = `scale(${zoom})`;
+  };
+  const zoomLabel = toolbar.querySelector("[data-forge-zoom-label]");
+  const updateLabel = () => {
+    if (zoomLabel) zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    toolbar.querySelectorAll('[data-forge-zoom-action="out"]').forEach((button2) => {
+      button2.disabled = zoom <= MIN_STATBLOCK_SHEET_ZOOM + 1e-3;
+    });
+    toolbar.querySelectorAll('[data-forge-zoom-action="in"]').forEach((button2) => {
+      button2.disabled = zoom >= MAX_STATBLOCK_SHEET_ZOOM - 1e-3;
+    });
+  };
+  const setZoomAt = (nextValue, clientX, clientY) => {
+    const next = clampStatblockSheetZoom(nextValue);
+    if (Math.abs(next - zoom) < 1e-3) return;
+    const viewportRect = viewport.getBoundingClientRect();
+    const beforeRect = sheet.getBoundingClientRect();
+    const previousScrollLeft = viewport.scrollLeft;
+    const previousScrollTop = viewport.scrollTop;
+    const anchorClientX = clientX ?? viewportRect.left + viewport.clientWidth / 2;
+    const anchorClientY = clientY ?? viewportRect.top + viewport.clientHeight / 2;
+    const pointerX = anchorClientX - viewportRect.left;
+    const pointerY = anchorClientY - viewportRect.top;
+    const localX = (anchorClientX - beforeRect.left) / zoom;
+    const localY = (anchorClientY - beforeRect.top) / zoom;
+    zoom = next;
+    syncScaledBounds();
+    const afterRect = sheet.getBoundingClientRect();
+    const contentX = previousScrollLeft + (afterRect.left - viewportRect.left) + localX * zoom;
+    const contentY = previousScrollTop + (afterRect.top - viewportRect.top) + localY * zoom;
+    viewport.scrollLeft = Math.max(0, contentX - pointerX);
+    viewport.scrollTop = Math.max(0, contentY - pointerY);
+    updateLabel();
+    onZoomChange?.(zoom);
+  };
+  const fitToWidth = () => {
+    const measuredWidth = sheet.offsetWidth || sheet.getBoundingClientRect().width / zoom;
+    setZoomAt(statblockSheetFitZoom(viewport.clientWidth, measuredWidth), viewport.getBoundingClientRect().left + 4, viewport.getBoundingClientRect().top + 4);
+    viewport.scrollLeft = 0;
+  };
+  const onToolbarClick = (event) => {
+    const target = asElement(event.target);
+    if (!target) return;
+    const control = target.closest("[data-forge-zoom-action]");
+    if (!control || !toolbar.contains(control)) return;
+    const action = control.dataset.forgeZoomAction;
+    if (action === "in") setZoomAt(zoom + 0.1);
+    else if (action === "out") setZoomAt(zoom - 0.1);
+    else if (action === "reset") setZoomAt(1);
+    else if (action === "fit") fitToWidth();
+  };
+  const onWheel = (event) => {
+    if (!event.ctrlKey) return;
+    if (isInteractiveTarget(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const factor = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.016 : 1e-3));
+    setZoomAt(zoom * factor, event.clientX, event.clientY);
+  };
+  const onPointerDown = (event) => {
+    if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+    const interactiveTarget = asElement(event.target)?.closest(
+      'button, input, textarea, select, option, a, [contenteditable="true"], [role="button"], [data-forge-interactive]'
+    ) ?? null;
+    pointers.set(event.pointerId, {
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      interactiveTarget,
+      dragging: false
+    });
+    if (pointers.size === 1) {
+      panPointer = event.pointerId;
+      panLast = { x: event.clientX, y: event.clientY };
+    } else if (pointers.size === 2) {
+      const points = [...pointers.values()];
+      pinchStartDistance = distance(points[0], points[1]);
+      pinchStartZoom = zoom;
+      panPointer = null;
+      for (const pointerId of pointers.keys()) {
+        try {
+          viewport.setPointerCapture(pointerId);
+        } catch {
+        }
+      }
+      event.preventDefault();
+    }
+  };
+  const onPointerMove = (event) => {
+    if (!pointers.has(event.pointerId)) return;
+    const previous = pointers.get(event.pointerId);
+    pointers.set(event.pointerId, { ...previous, x: event.clientX, y: event.clientY });
+    if (pointers.size >= 2) {
+      const points = [...pointers.values()];
+      const center = midpoint(points[0], points[1]);
+      const currentDistance = distance(points[0], points[1]);
+      setZoomAt(statblockSheetZoomAfterPinch(pinchStartZoom, pinchStartDistance, currentDistance), center.x, center.y);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (panPointer !== event.pointerId) return;
+    if (!previous.dragging && !statblockSheetPanHasStarted(previous.startX, previous.startY, event.clientX, event.clientY)) return;
+    if (!previous.dragging) {
+      pointers.set(event.pointerId, { ...previous, x: event.clientX, y: event.clientY, dragging: true });
+      try {
+        viewport.setPointerCapture(event.pointerId);
+      } catch {
+      }
+      viewport.classList.add("statblock-forge__sheet-viewport--panning");
+    }
+    const deltaX = event.clientX - panLast.x;
+    const deltaY = event.clientY - panLast.y;
+    viewport.scrollLeft -= deltaX;
+    viewport.scrollTop -= deltaY;
+    panLast = { x: event.clientX, y: event.clientY };
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const onPointerEnd = (event) => {
+    const ended = pointers.get(event.pointerId);
+    if (event.type === "pointerup" && ended?.dragging && ended.interactiveTarget) {
+      if (suppressedClick?.timeout) ownerWindow?.clearTimeout(suppressedClick.timeout);
+      const pointerId = event.pointerId;
+      const target = ended.interactiveTarget;
+      const expiresAt = Date.now() + 600;
+      const timeout = ownerWindow?.setTimeout(() => {
+        if (suppressedClick?.pointerId === pointerId) suppressedClick = null;
+      }, 600) ?? 0;
+      suppressedClick = { pointerId, target, timeout, expiresAt };
+    }
+    pointers.delete(event.pointerId);
+    try {
+      if (viewport.hasPointerCapture(event.pointerId)) viewport.releasePointerCapture(event.pointerId);
+    } catch {
+    }
+    if (pointers.size < 2) pinchStartDistance = 0;
+    if (panPointer === event.pointerId) panPointer = null;
+    if (pointers.size === 1) {
+      const [id, point] = [...pointers.entries()][0];
+      pointers.set(id, { ...point, startX: point.x, startY: point.y, dragging: false });
+      panPointer = id;
+      panLast = { x: point.x, y: point.y };
+    }
+    if (pointers.size === 0) viewport.classList.remove("statblock-forge__sheet-viewport--panning");
+  };
+  const onClickCapture = (event) => {
+    if (!suppressedClick) return;
+    if (Date.now() > suppressedClick.expiresAt) {
+      if (suppressedClick.timeout) ownerWindow?.clearTimeout(suppressedClick.timeout);
+      suppressedClick = null;
+      return;
+    }
+    const target = asElement(event.target);
+    if (!target) return;
+    const clickPointerId = event.pointerId;
+    const sameTarget = target === suppressedClick.target || target.contains(suppressedClick.target) || suppressedClick.target.contains(target);
+    const matchesPointer = typeof clickPointerId === "number" ? clickPointerId === suppressedClick.pointerId : sameTarget;
+    if (matchesPointer) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      if (suppressedClick.timeout) ownerWindow?.clearTimeout(suppressedClick.timeout);
+      suppressedClick = null;
+    }
+  };
+  const firstZoom = viewport.clientWidth > 0 ? Math.min(zoom, statblockSheetFitZoom(viewport.clientWidth, sheet.offsetWidth || sheet.getBoundingClientRect().width)) : zoom;
+  zoom = firstZoom;
+  syncScaledBounds();
+  updateLabel();
+  const ResizeObserverCtor = ownerDocument.defaultView?.ResizeObserver ?? (typeof ResizeObserver !== "undefined" ? ResizeObserver : null);
+  const resizeObserver = ResizeObserverCtor ? new ResizeObserverCtor(() => syncScaledBounds()) : null;
+  resizeObserver?.observe(sheet);
+  toolbar.addEventListener("click", onToolbarClick);
+  viewport.addEventListener("wheel", onWheel, { capture: true, passive: false });
+  viewport.addEventListener("pointerdown", onPointerDown, true);
+  ownerDocument.addEventListener("pointermove", onPointerMove, { capture: true, passive: false });
+  ownerDocument.addEventListener("pointerup", onPointerEnd, true);
+  ownerDocument.addEventListener("pointercancel", onPointerEnd, true);
+  ownerDocument.addEventListener("click", onClickCapture, true);
+  return () => {
+    toolbar.removeEventListener("click", onToolbarClick);
+    viewport.removeEventListener("wheel", onWheel, true);
+    viewport.removeEventListener("pointerdown", onPointerDown, true);
+    ownerDocument.removeEventListener("pointermove", onPointerMove, true);
+    ownerDocument.removeEventListener("pointerup", onPointerEnd, true);
+    ownerDocument.removeEventListener("pointercancel", onPointerEnd, true);
+    ownerDocument.removeEventListener("click", onClickCapture, true);
+    if (suppressedClick?.timeout) ownerWindow?.clearTimeout(suppressedClick.timeout);
+    viewport.classList.remove("statblock-forge__sheet-viewport--panning");
+    resizeObserver?.disconnect();
+    sheet.style.removeProperty("transform");
+    scaleWrapper.removeAttribute("style");
+    if (sheet.parentElement === scaleWrapper) viewport.replaceChildren(sheet);
+    pointers.clear();
+  };
+}
+
 // src/views/StatblockRenderSurface.ts
 function atlasTokenLinkInspectionMessage(inspection, language) {
   if (!inspection) return void 0;
@@ -34225,10 +34506,11 @@ function isTokenArtFieldKey(fieldKey) {
 }
 var REST_ERROR_NOTICE_DURATION_MS = 6e3;
 var StatblockRenderSurface = class {
-  constructor(app, plugin, contentEl) {
+  constructor(app, plugin, contentEl, presentation = {}) {
     this.app = app;
     this.plugin = plugin;
     this.contentEl = contentEl;
+    this.presentation = presentation;
     this.sourcePath = null;
     this.templatePath = null;
     this.template = null;
@@ -34250,6 +34532,8 @@ var StatblockRenderSurface = class {
     this.imageSocketMenuClose = null;
     this.restChooserClose = null;
     this.diceLinkCleanup = null;
+    this.sheetViewportCleanup = null;
+    this.sheetZoom = 1;
     this.contentEl.classList.add("statblock-forge__render-host");
   }
   async loadStatblock(source, templateFile, initialData, options = {}) {
@@ -34278,6 +34562,8 @@ var StatblockRenderSurface = class {
     this.restChooserClose = null;
     this.diceLinkCleanup?.();
     this.diceLinkCleanup = null;
+    this.sheetViewportCleanup?.();
+    this.sheetViewportCleanup = null;
     this.refreshSequence += 1;
     this.contentEl.replaceChildren();
     this.contentEl.classList.remove("statblock-forge__render-host");
@@ -34299,12 +34585,14 @@ var StatblockRenderSurface = class {
     this.restChooserClose = null;
     this.diceLinkCleanup?.();
     this.diceLinkCleanup = null;
+    this.sheetViewportCleanup?.();
+    this.sheetViewportCleanup = null;
     this.contentEl.replaceChildren();
     try {
       const sourceFile = this.app.vault.getAbstractFileByPath(this.sourcePath);
       const templateFile = this.app.vault.getAbstractFileByPath(this.templatePath);
-      if (!(sourceFile instanceof import_obsidian15.TFile)) throw new Error("A fonte do statblock n\xE3o existe mais no Vault.");
-      if (!(templateFile instanceof import_obsidian15.TFile)) throw new Error("O template selecionado n\xE3o existe mais no Vault.");
+      if (!(sourceFile instanceof import_obsidian16.TFile)) throw new Error("A fonte do statblock n\xE3o existe mais no Vault.");
+      if (!(templateFile instanceof import_obsidian16.TFile)) throw new Error("O template selecionado n\xE3o existe mais no Vault.");
       const templateText = await this.app.vault.cachedRead(templateFile);
       const parsed = parseTemplateFileText(templateText, templateFile.extension);
       const template = parsed.template;
@@ -34312,7 +34600,7 @@ var StatblockRenderSurface = class {
       if (!layout) {
         const sidecarPath = `${this.plugin.settings.templateFolder}/.statblock-forge/layouts/${template.id}.json`;
         const sidecar = this.app.vault.getAbstractFileByPath(sidecarPath);
-        layout = sidecar instanceof import_obsidian15.TFile ? parseForgeLayout(await this.app.vault.cachedRead(sidecar), template) : createForgeLayout(template);
+        layout = sidecar instanceof import_obsidian16.TFile ? parseForgeLayout(await this.app.vault.cachedRead(sidecar), template) : createForgeLayout(template);
       }
       let source;
       if (this.initialSourceData) {
@@ -34356,7 +34644,11 @@ var StatblockRenderSurface = class {
   renderSurface(template, layout, source, focusFirstEmpty = false) {
     const language = normalizeForgeLanguage(this.plugin.settings.language);
     const root = el2("div", "statblock-forge statblock-forge__render-view");
+    if (this.presentation.showAtlasActions === false) {
+      root.classList.add("statblock-forge__render-view--fixed-layout");
+    }
     root.addEventListener("wheel", (event) => {
+      if (event.ctrlKey) return;
       const scrolled = routeStatblockWheel(root, event.target, event);
       if (!scrolled) return;
       event.preventDefault();
@@ -34364,7 +34656,7 @@ var StatblockRenderSurface = class {
     }, { capture: true, passive: false });
     const sheetWidth = resolveForgeSheetWidth(source.raw[FORGE_STATBLOCK_SHEET_WIDTH_KEY], layout.sheetWidth);
     root.setCssProps({ ["--statblock-forge-sheet-width"]: `${sheetWidth}px` });
-    const sheetWidthControl = this.renderSheetWidthControl(source, layout, root, language, sheetWidth);
+    const sheetWidthControl = this.presentation.showSheetWidthControl === false ? null : this.renderSheetWidthControl(source, layout, root, language, sheetWidth);
     let editPanel = null;
     let card = null;
     const toggleEditPanel = () => {
@@ -34376,13 +34668,20 @@ var StatblockRenderSurface = class {
       editPanel = this.createFieldEditPanel(template, source, language, () => {
         editPanel = null;
       });
-      if (card?.isConnected) root.insertBefore(editPanel, card);
+      const placementTarget = card?.closest(".statblock-forge__sheet-viewport") ?? card;
+      if (placementTarget?.parentElement === root) root.insertBefore(editPanel, placementTarget);
       else root.prepend(editPanel);
     };
     const cardMenuLabel = language === "pt-BR" ? "Op\xE7\xF5es do statblock" : "Statblock options";
     const cardMenu = renderStatblockCardActionsMenu({
       label: cardMenuLabel,
       actions: () => {
+        if (this.presentation.showAtlasActions === false) {
+          return [
+            { id: "refresh", label: language === "pt-BR" ? "Atualizar statblock" : "Refresh statblock", icon: "refresh", run: () => this.refresh() },
+            { id: "edit-values", label: editPanel?.isConnected ? language === "pt-BR" ? "Fechar formul\xE1rio de valores" : "Close values form" : language === "pt-BR" ? "Editar todos os valores" : "Edit all values", icon: "edit", run: toggleEditPanel }
+          ];
+        }
         const tokenLinkInspection = inspectSelectedAtlasTokenLinks(this.app, source.path);
         const canLinkSelectedTokens = tokenLinkInspection.status === "ready" && tokenLinkInspection.targets.some((target) => !target.alreadyLinkedToTarget);
         const canUnlinkSelectedTokens = tokenLinkInspection.status === "ready" && tokenLinkInspection.targets.some((target) => target.alreadyLinkedToTarget);
@@ -34468,7 +34767,17 @@ var StatblockRenderSurface = class {
     });
     card = renderedCard;
     const recoveryActions = this.renderRecoveryActions(template, source, language);
-    root.append(sheetWidthControl, cardMenu, renderedCard);
+    const zoomToolbar = this.renderSheetZoomToolbar(language);
+    const sheetControls = el2("div", "statblock-forge__sheet-controls");
+    sheetControls.setAttribute("role", "group");
+    sheetControls.setAttribute("aria-label", language === "pt-BR" ? "Controles da ficha" : "Sheet controls");
+    sheetControls.append(cardMenu, zoomToolbar);
+    const sheetViewport = el2("div", "statblock-forge__sheet-viewport");
+    sheetViewport.setAttribute("role", "region");
+    sheetViewport.setAttribute("aria-label", language === "pt-BR" ? "Ficha com zoom e movimenta\xE7\xE3o" : "Statblock zoom and pan viewport");
+    sheetViewport.append(renderedCard);
+    if (sheetWidthControl) root.append(sheetWidthControl);
+    root.append(sheetControls, sheetViewport);
     if (recoveryActions) {
       const body = renderedCard.querySelector(".atlas-statblock-body");
       const header = body?.firstElementChild;
@@ -34476,6 +34785,40 @@ var StatblockRenderSurface = class {
       else root.insertBefore(recoveryActions, cardMenu);
     }
     this.contentEl.replaceChildren(root);
+    this.sheetViewportCleanup = attachStatblockSheetViewport(
+      sheetViewport,
+      renderedCard,
+      zoomToolbar,
+      this.sheetZoom,
+      (zoom) => {
+        this.sheetZoom = zoom;
+      }
+    );
+  }
+  renderSheetZoomToolbar(language) {
+    const portuguese = language === "pt-BR";
+    const toolbar = el2("div", "statblock-forge__sheet-zoom-toolbar");
+    const makeButton = (action, label, title) => {
+      const control = el2("button", "statblock-forge__sheet-zoom-button", label);
+      control.type = "button";
+      control.dataset.forgeZoomAction = action;
+      control.title = title;
+      control.setAttribute("aria-label", title);
+      return control;
+    };
+    toolbar.append(
+      el2("span", "statblock-forge__sheet-zoom-caption", portuguese ? "Zoom" : "Zoom"),
+      makeButton("out", "\u2212", portuguese ? "Reduzir zoom" : "Zoom out")
+    );
+    const value = el2("span", "statblock-forge__sheet-zoom-value", "100%");
+    value.dataset.forgeZoomLabel = "true";
+    toolbar.append(
+      value,
+      makeButton("fit", portuguese ? "Ajustar" : "Fit", portuguese ? "Ajustar \xE0 largura dispon\xEDvel" : "Fit to available width"),
+      makeButton("reset", "100%", portuguese ? "Voltar a 100%" : "Reset to 100%"),
+      makeButton("in", "+", portuguese ? "Ampliar zoom" : "Zoom in")
+    );
+    return toolbar;
   }
   renderSheetWidthControl(source, layout, root, language, initialWidth) {
     const portuguese = language === "pt-BR";
@@ -34530,7 +34873,7 @@ var StatblockRenderSurface = class {
   saveStatblockSheetWidth(source, width, language) {
     const operation = this.counterSaveQueue.then(async () => {
       const sourceFile = this.app.vault.getAbstractFileByPath(source.path);
-      if (!(sourceFile instanceof import_obsidian15.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
+      if (!(sourceFile instanceof import_obsidian16.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
       this.savingFieldEdits = true;
       try {
         if (source.format === "markdown-frontmatter") {
@@ -34631,7 +34974,7 @@ var StatblockRenderSurface = class {
   async runRestRecovery(template, source, rest, picks, spends, language) {
     const portuguese = language === "pt-BR";
     const sourceFile = this.app.vault.getAbstractFileByPath(source.path);
-    if (!(sourceFile instanceof import_obsidian15.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
+    if (!(sourceFile instanceof import_obsidian16.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
     const diceSet = await loadForgeRestDiceSet(this.app, template);
     const atlasResourceDefinitions = await atlasRestResourceDefinitionsForNote(this.app, source.path);
     const rolledFormulas = [];
@@ -34967,13 +35310,13 @@ var StatblockRenderSurface = class {
     const hasImage = typeof current === "string" && current.trim().length > 0;
     const tokenName = typeof source.binding.data.name === "string" && source.binding.data.name.trim() ? source.binding.data.name.trim() : source.basename;
     const isNativeImageField = isTokenArtFieldKey(fieldKey) && template.fields.some((field) => field.key === fieldKey && field.type === "image");
-    const isForgeV2Note = sourceFile instanceof import_obsidian15.TFile && isNativeImageField && isForgeNativeV2StatblockNote(this.app, sourceFile.path);
-    const atlasTokenAssessment = !isForgeV2Note && sourceFile instanceof import_obsidian15.TFile && sourceFile.extension.toLowerCase() === "md" ? assessAtlasTokenCreation(this.app, sourceFile, { ...source.raw, ...source.binding.data }) : {
+    const isForgeV2Note = sourceFile instanceof import_obsidian16.TFile && isNativeImageField && isForgeNativeV2StatblockNote(this.app, sourceFile.path);
+    const atlasTokenAssessment = !isForgeV2Note && sourceFile instanceof import_obsidian16.TFile && sourceFile.extension.toLowerCase() === "md" ? assessAtlasTokenCreation(this.app, sourceFile, { ...source.raw, ...source.binding.data }) : {
       status: "not-statblock",
       message: isPortuguese ? "A cria\xE7\xE3o pelo importador nativo exige um statblock Atlas publicado." : "The native importer requires a published Atlas statblock."
     };
     const actions = [];
-    const linkInspection = isNativeImageField && sourceFile instanceof import_obsidian15.TFile ? inspectSelectedAtlasTokenLinks(this.app, sourceFile.path) : null;
+    const linkInspection = isNativeImageField && sourceFile instanceof import_obsidian16.TFile ? inspectSelectedAtlasTokenLinks(this.app, sourceFile.path) : null;
     if (!isNativeImageField || isForgeV2Note) {
       actions.push({
         id: isForgeV2Note ? "choose-token-art" : "choose-image",
@@ -34992,7 +35335,7 @@ var StatblockRenderSurface = class {
       }
     });
     if (isNativeImageField) {
-      if (isForgeV2Note && sourceFile instanceof import_obsidian15.TFile) {
+      if (isForgeV2Note && sourceFile instanceof import_obsidian16.TFile) {
         const forgeAssetAssessment = assessForgeTokenAssetCreation(this.app, sourceFile.path, current);
         actions.push({
           id: "create-forge-token-asset",
@@ -35012,7 +35355,7 @@ var StatblockRenderSurface = class {
           disabled: atlasTokenAssessment.status !== "ready",
           title: atlasTokenAssessment.status === "ready" ? atlasTokenAssessment.commandName : atlasTokenAssessment.message,
           run: () => {
-            if (sourceFile instanceof import_obsidian15.TFile) void this.plugin.createAtlasTokenFromStatblock(sourceFile, source.binding.data);
+            if (sourceFile instanceof import_obsidian16.TFile) void this.plugin.createAtlasTokenFromStatblock(sourceFile, source.binding.data);
           }
         });
       }
@@ -35026,7 +35369,7 @@ var StatblockRenderSurface = class {
         disabled: false,
         title: hasUnlinkedSelection ? isPortuguese ? "Vincula os tokens selecionados nesta cena \xE0 ficha atual. Um v\xEDnculo anterior ser\xE1 substitu\xEDdo conforme as regras do Atlas." : "Links the selected tokens in this scene to the current statblock. Any previous link is replaced using Atlas rules." : atlasTokenLinkInspectionMessage(inspection, language) ?? (isPortuguese ? "N\xE3o h\xE1 tokens selecionados para vincular." : "There are no selected tokens to link."),
         run: () => {
-          void this.applySelectedAtlasTokenLinks(sourceFile instanceof import_obsidian15.TFile ? sourceFile.path : source.path, language, false);
+          void this.applySelectedAtlasTokenLinks(sourceFile instanceof import_obsidian16.TFile ? sourceFile.path : source.path, language, false);
         }
       });
       if (hasLinkedSelection) {
@@ -35035,7 +35378,7 @@ var StatblockRenderSurface = class {
           label: isPortuguese ? `Desvincular tokens selecionados (${inspection.targets.filter((target) => target.alreadyLinkedToTarget).length})` : `Unlink selected Atlas tokens (${inspection.targets.filter((target) => target.alreadyLinkedToTarget).length})`,
           icon: "unlink",
           run: () => {
-            void this.applySelectedAtlasTokenLinks(sourceFile instanceof import_obsidian15.TFile ? sourceFile.path : source.path, language, true);
+            void this.applySelectedAtlasTokenLinks(sourceFile instanceof import_obsidian16.TFile ? sourceFile.path : source.path, language, true);
           }
         });
       }
@@ -35140,7 +35483,7 @@ var StatblockRenderSurface = class {
     if (!pending) return;
     this.pendingImageFrameSave = null;
     const sourceFile = this.app.vault.getAbstractFileByPath(pending.source.path);
-    if (!(sourceFile instanceof import_obsidian15.TFile)) {
+    if (!(sourceFile instanceof import_obsidian16.TFile)) {
       this.showNotice("N\xE3o foi poss\xEDvel salvar o enquadramento: a nota do statblock n\xE3o est\xE1 dispon\xEDvel.");
       return;
     }
@@ -35190,7 +35533,7 @@ var StatblockRenderSurface = class {
       throw new Error(normalizeForgeLanguage(this.plugin.settings.language) === "pt-BR" ? "Esta imagem est\xE1 fixada pelo template e n\xE3o pode ser substitu\xEDda ou removida." : "This image is pinned by the template and cannot be replaced or removed.");
     }
     const sourceFile = this.app.vault.getAbstractFileByPath(source.path);
-    if (!(sourceFile instanceof import_obsidian15.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
+    if (!(sourceFile instanceof import_obsidian16.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
     const save = this.counterSaveQueue.then(async () => {
       this.savingFieldEdits = true;
       try {
@@ -35236,7 +35579,7 @@ var StatblockRenderSurface = class {
   }
   async saveFieldEditDraft(template, source, draft) {
     const sourceFile = this.app.vault.getAbstractFileByPath(source.path);
-    if (!(sourceFile instanceof import_obsidian15.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
+    if (!(sourceFile instanceof import_obsidian16.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
     const normalizedDraft = { ...draft };
     for (const field of template.fields) {
       if (field.type === "entries" && Object.prototype.hasOwnProperty.call(normalizedDraft, field.key)) {
@@ -35304,7 +35647,7 @@ var StatblockRenderSurface = class {
    */
   queueAbilityCounterMaximumSave(template, source, fieldKey) {
     const sourceFile = this.app.vault.getAbstractFileByPath(source.path);
-    if (!(sourceFile instanceof import_obsidian15.TFile)) {
+    if (!(sourceFile instanceof import_obsidian16.TFile)) {
       this.showNotice("N\xE3o foi poss\xEDvel salvar o m\xE1ximo individual: a nota n\xE3o est\xE1 dispon\xEDvel.");
       return;
     }
@@ -35336,13 +35679,13 @@ var StatblockRenderSurface = class {
   }
   showNotice(message, duration) {
     const language = normalizeForgeLanguage(this.plugin.settings.language);
-    new import_obsidian15.Notice(translateForgeText(message, language), duration);
+    new import_obsidian16.Notice(translateForgeText(message, language), duration);
   }
 };
 
 // src/views/StatblockRenderView.ts
 var STATBLOCK_FORGE_RENDER_VIEW = "statblock-forge-statblock-view";
-var StatblockRenderView = class extends import_obsidian16.ItemView {
+var StatblockRenderView = class extends import_obsidian17.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -35384,7 +35727,7 @@ var StatblockRenderView = class extends import_obsidian16.ItemView {
     if (!this.sourcePath || !this.templatePath) return;
     const source = this.app.vault.getAbstractFileByPath(this.sourcePath);
     const template = this.app.vault.getAbstractFileByPath(this.templatePath);
-    if (!(source instanceof import_obsidian16.TFile) || !(template instanceof import_obsidian16.TFile)) {
+    if (!(source instanceof import_obsidian17.TFile) || !(template instanceof import_obsidian17.TFile)) {
       await this.surface.loadPaths(this.sourcePath, this.templatePath);
       return;
     }
@@ -35404,7 +35747,7 @@ var StatblockRenderView = class extends import_obsidian16.ItemView {
 };
 
 // src/views/StatblockNotePanels.ts
-var import_obsidian18 = require("obsidian");
+var import_obsidian19 = require("obsidian");
 
 // src/atlas/forgeAtlasStatblockRegistration.ts
 var registrationsInFlight = /* @__PURE__ */ new WeakMap();
@@ -35465,7 +35808,7 @@ async function registerExistingForgeStatblocksInAtlasPicker(app) {
 }
 
 // src/views/StatblockMarkdownFieldsPanel.ts
-var import_obsidian17 = require("obsidian");
+var import_obsidian18 = require("obsidian");
 var StatblockMarkdownFieldsPanel = class {
   constructor(view, app, source, templateFile, language) {
     this.view = view;
@@ -35498,7 +35841,7 @@ var StatblockMarkdownFieldsPanel = class {
     const generation = ++this.generation;
     const source = this.app.vault.getAbstractFileByPath(this.source.path);
     const template = this.app.vault.getAbstractFileByPath(this.templateFile.path);
-    if (!(source instanceof import_obsidian17.TFile) || !(template instanceof import_obsidian17.TFile)) {
+    if (!(source instanceof import_obsidian18.TFile) || !(template instanceof import_obsidian18.TFile)) {
       this.detach();
       return;
     }
@@ -35600,7 +35943,7 @@ var StatblockMarkdownFieldsPanel = class {
     control.status.textContent = this.t("Saving\u2026");
     control.saving = true;
     const source = this.app.vault.getAbstractFileByPath(this.source.path);
-    if (!(source instanceof import_obsidian17.TFile)) {
+    if (!(source instanceof import_obsidian18.TFile)) {
       control.error.textContent = this.t("The statblock note is no longer available.");
       control.error.hidden = false;
       control.status.textContent = "";
@@ -35654,7 +35997,12 @@ var StatblockNotePanel = class {
     this.host.setAttribute("aria-label", plugin.settings.language === "pt-BR" ? "Editor de statblock" : "Statblock editor");
     this.view.contentEl.appendChild(this.host);
     this.view.containerEl.classList.add(NOTE_LAYOUT_CLASS);
-    this.surface = new StatblockRenderSurface(plugin.app, plugin, this.host);
+    this.surface = new StatblockRenderSurface(plugin.app, plugin, this.host, {
+      // Mobile renders Forge-native sheets but must not expose Atlas-only actions
+      // or controls that depend on the Atlas Desktop runtime.
+      showAtlasActions: !import_obsidian19.Platform.isMobile,
+      showSheetWidthControl: !import_obsidian19.Platform.isMobile
+    });
     this.resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => this.measure());
     this.resizeObserver?.observe(this.view.contentEl);
     this.measure();
@@ -35693,14 +36041,19 @@ var StatblockNotePanel = class {
   }
 };
 var StatblockNotePanels = class {
-  constructor(app, plugin) {
+  constructor(app, plugin, options = {}) {
     this.app = app;
     this.plugin = plugin;
+    this.options = options;
     this.panels = /* @__PURE__ */ new Map();
     this.markdownPanels = /* @__PURE__ */ new Map();
+    this.diagnostics = /* @__PURE__ */ new Map();
     this.stops = [];
     this.generation = 0;
     this.started = false;
+  }
+  get shouldSyncAtlasPicker() {
+    return this.options.syncAtlasPicker ?? !import_obsidian19.Platform.isMobile;
   }
   start() {
     if (this.started) return;
@@ -35710,7 +36063,7 @@ var StatblockNotePanels = class {
     const active = this.app.workspace.on("active-leaf-change", refresh);
     const opened = this.app.workspace.on("file-open", refresh);
     const metadata = this.app.metadataCache.on("changed", (file) => {
-      this.registerStatblockForAtlasPicker(file);
+      if (this.shouldSyncAtlasPicker) this.registerStatblockForAtlasPicker(file);
       refresh(file.path);
     });
     const renamed = this.app.vault.on("rename", refresh);
@@ -35725,7 +36078,7 @@ var StatblockNotePanels = class {
     );
     const registerExisting = () => {
       if (!this.started) return;
-      void registerExistingForgeStatblocksInAtlasPicker(this.app).then((summary) => {
+      if (this.shouldSyncAtlasPicker) void registerExistingForgeStatblocksInAtlasPicker(this.app).then((summary) => {
         if (summary.registered > 0) {
           console.info(`[Statblock Forge] Registered ${summary.registered} existing Forge statblock(s) in Atlas' Link Statblock list.`);
         }
@@ -35740,12 +36093,13 @@ var StatblockNotePanels = class {
       });
       refresh();
     };
+    refresh();
     const resolved = this.app.metadataCache.on("resolved", registerExisting);
     this.stops.push(() => this.app.metadataCache.offref(resolved));
     this.app.workspace.onLayoutReady(registerExisting);
   }
   registerStatblockForAtlasPicker(file) {
-    if (!this.started || file.extension.toLowerCase() !== "md") return;
+    if (!this.started || !this.shouldSyncAtlasPicker || file.extension.toLowerCase() !== "md") return;
     void registerForgeStatblockNoteInAtlasPicker(this.app, file).then((result) => {
       if (result === "conflict") {
         console.warn(`[Statblock Forge] Could not add "${file.path}" to Atlas' Link Statblock list because it already has a different \`statblock\` value. The existing value was preserved.`);
@@ -35761,6 +36115,8 @@ var StatblockNotePanels = class {
     this.panels.clear();
     for (const panel of this.markdownPanels.values()) panel.detach();
     this.markdownPanels.clear();
+    for (const panel of this.diagnostics.values()) panel.remove();
+    this.diagnostics.clear();
     this.started = false;
   }
   /** Reconcile panels after a note/tab change; template files can request a content refresh. */
@@ -35768,7 +36124,7 @@ var StatblockNotePanels = class {
     const generation = ++this.generation;
     const seen = /* @__PURE__ */ new Set();
     this.app.workspace.iterateAllLeaves((leaf) => {
-      if (!(leaf.view instanceof import_obsidian18.MarkdownView)) return;
+      if (!(leaf.view instanceof import_obsidian19.MarkdownView)) return;
       seen.add(leaf.view);
       void this.evaluate(leaf.view, generation, changedPath);
     });
@@ -35781,6 +36137,11 @@ var StatblockNotePanels = class {
       if (seen.has(view)) continue;
       this.markdownPanels.delete(view);
       panel.detach();
+    }
+    for (const [view, panel] of this.diagnostics) {
+      if (seen.has(view)) continue;
+      this.diagnostics.delete(view);
+      panel.remove();
     }
   }
   /** Refresh the currently open Forge surface for one character after an external integration writes its note. */
@@ -35808,8 +36169,8 @@ var StatblockNotePanels = class {
   /** Force the side-by-side editor for the leaf an entry point has just opened. */
   async reveal(leaf, source, template, initialData, options = {}) {
     const view = leaf.view;
-    if (!(view instanceof import_obsidian18.MarkdownView) || source.extension.toLowerCase() !== "md") return false;
-    const link = readForgeTemplateLink(this.app, source);
+    if (!(view instanceof import_obsidian19.MarkdownView) || source.extension.toLowerCase() !== "md") return false;
+    const link = await readForgeTemplateLinkForNote(this.app, source);
     const manual = link?.version !== 2;
     const markdownPanel = this.markdownPanels.get(view);
     if (markdownPanel) {
@@ -35833,7 +36194,8 @@ var StatblockNotePanels = class {
   async evaluate(view, generation, changedPath) {
     const file = view.file;
     const current = this.panels.get(view);
-    if (!(file instanceof import_obsidian18.TFile) || file.extension.toLowerCase() !== "md") {
+    if (!(file instanceof import_obsidian19.TFile) || file.extension.toLowerCase() !== "md") {
+      this.clearDiagnostic(view);
       if (current) {
         this.panels.delete(view);
         await current.detach();
@@ -35846,8 +36208,27 @@ var StatblockNotePanels = class {
       return;
     }
     if (changedPath === file.path && current?.belongsTo(file.path) && current.consumeOwnSourceMetadataRefresh(file.path)) return;
-    const link = readForgeTemplateLink(this.app, file);
-    if (link?.version === 1) {
+    let noteFrontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    let frontmatterReadError = null;
+    try {
+      noteFrontmatter = await readMarkdownFrontmatter(this.app, file);
+    } catch (error) {
+      frontmatterReadError = error;
+    }
+    if (generation !== this.generation || view.file?.path !== file.path) return;
+    const hasExplicitForgeLink = isRecord3(noteFrontmatter) && Object.prototype.hasOwnProperty.call(noteFrontmatter, "statblock-forge");
+    const link = await readForgeTemplateLinkForNote(this.app, file);
+    if (generation !== this.generation || view.file?.path !== file.path) return;
+    if (!link) {
+      if (hasExplicitForgeLink) this.showDiagnostic(view, this.plugin.settings.language === "pt-BR" ? "O v\xEDnculo do Template Forge nesta nota \xE9 inv\xE1lido. Confira statblock-forge.format, version, templatePath e templateId." : "The Forge Template link in this note is invalid. Check statblock-forge.format, version, templatePath and templateId.");
+      else if (frontmatterReadError && !isRecord3(this.app.metadataCache.getFileCache(file)?.frontmatter)) {
+        const detail = frontmatterReadError instanceof Error ? frontmatterReadError.message : String(frontmatterReadError);
+        this.showDiagnostic(view, this.plugin.settings.language === "pt-BR" ? `N\xE3o foi poss\xEDvel ler as propriedades YAML desta nota: ${detail}` : `The note's YAML properties could not be read: ${detail}`);
+      } else this.clearDiagnostic(view);
+    } else {
+      this.clearDiagnostic(view);
+    }
+    if (link?.version === 1 && this.shouldSyncAtlasPicker) {
       if (current && current.manual && current.belongsTo(file.path)) {
         const markdownPanel3 = this.markdownPanels.get(view);
         if (markdownPanel3) {
@@ -35861,9 +36242,10 @@ var StatblockNotePanels = class {
         this.panels.delete(view);
         await current.detach();
       }
-      const resolution2 = await resolveForgeTemplateForNote(this.app, file);
+      const resolution2 = await resolveForgeTemplateLink(this.app, link);
       if (generation !== this.generation || view.file?.path !== file.path) return;
       if (resolution2.status !== "linked") {
+        this.showResolutionDiagnostic(view, resolution2);
         const markdownPanel3 = this.markdownPanels.get(view);
         if (markdownPanel3) {
           this.markdownPanels.delete(view);
@@ -35882,6 +36264,7 @@ var StatblockNotePanels = class {
         this.markdownPanels.delete(view);
         existingMarkdownPanel.detach();
       }
+      this.clearDiagnostic(view);
       const markdownPanel2 = new StatblockMarkdownFieldsPanel(view, this.app, file, resolution2.file, this.plugin.settings.language);
       this.markdownPanels.set(view, markdownPanel2);
       return;
@@ -35891,7 +36274,8 @@ var StatblockNotePanels = class {
       this.markdownPanels.delete(view);
       markdownPanel.detach();
     }
-    if (!link || link.version !== 2) {
+    const renderForgeNativeOnMobile = link?.version === 1 && !this.shouldSyncAtlasPicker;
+    if (!link || link.version !== 2 && !renderForgeNativeOnMobile) {
       if (current && current.manual && current.belongsTo(file.path)) {
         if (changedPath === file.path) await current.refresh();
         return;
@@ -35902,9 +36286,10 @@ var StatblockNotePanels = class {
       }
       return;
     }
-    const resolution = await resolveForgeTemplateForNote(this.app, file);
+    const resolution = await resolveForgeTemplateLink(this.app, link);
     if (generation !== this.generation || view.file?.path !== file.path) return;
     if (resolution.status !== "linked") {
+      this.showResolutionDiagnostic(view, resolution);
       const latest2 = this.panels.get(view);
       if (latest2 && !latest2.manual) {
         this.panels.delete(view);
@@ -35924,12 +36309,50 @@ var StatblockNotePanels = class {
       this.panels.delete(view);
       await latest.detach();
     }
+    this.clearDiagnostic(view);
     this.panels.set(view, new StatblockNotePanel(view, this.plugin, file, resolution.file, void 0, false));
+  }
+  clearDiagnostic(view) {
+    const panel = this.diagnostics.get(view);
+    if (!panel) return;
+    this.diagnostics.delete(view);
+    panel.remove();
+    if (!this.panels.has(view) && !this.markdownPanels.has(view)) {
+      view.containerEl.classList.remove(NOTE_LAYOUT_CLASS, NOTE_STACKED_CLASS);
+    }
+  }
+  showDiagnostic(view, message) {
+    this.clearDiagnostic(view);
+    const panel = document.createElement("aside");
+    panel.className = "statblock-forge__note-panel statblock-forge__note-diagnostic";
+    panel.setAttribute("role", "status");
+    const heading = document.createElement("strong");
+    heading.textContent = this.plugin.settings.language === "pt-BR" ? "Statblock Forge n\xE3o conseguiu carregar esta ficha" : "Statblock Forge could not load this sheet";
+    const detail = document.createElement("p");
+    detail.textContent = message;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = this.plugin.settings.language === "pt-BR" ? "Tentar novamente" : "Try again";
+    retry.addEventListener("click", () => this.refresh(view.file?.path));
+    panel.append(heading, detail, retry);
+    view.contentEl.appendChild(panel);
+    view.containerEl.classList.add(NOTE_LAYOUT_CLASS);
+    view.containerEl.classList.toggle(NOTE_STACKED_CLASS, view.contentEl.clientWidth > 0 && view.contentEl.clientWidth < 1100);
+    this.diagnostics.set(view, panel);
+  }
+  showResolutionDiagnostic(view, resolution) {
+    if (resolution.status === "missing") {
+      this.showDiagnostic(view, this.plugin.settings.language === "pt-BR" ? `O Template "${resolution.link.templatePath}" (ID ${resolution.link.templateId}) n\xE3o est\xE1 instalado neste Vault. Baixe-o pela sess\xE3o do DRT ou restaure-o na pasta de Templates do Forge.` : `The linked Template "${resolution.link.templatePath}" (ID ${resolution.link.templateId}) is not installed in this Vault. Download it from the DRT session or restore it to the Forge Template folder.`);
+    } else if (resolution.status === "ambiguous") {
+      this.showDiagnostic(view, this.plugin.settings.language === "pt-BR" ? `Mais de um Template instalado possui o ID ${resolution.link.templateId}. Mantenha apenas um arquivo .forgetemplate correspondente. Candidatos: ${resolution.candidates.join(", ")}` : `More than one installed Template has ID ${resolution.link.templateId}. Keep only one matching .forgetemplate file. Candidates: ${resolution.candidates.join(", ")}`);
+    } else {
+      this.showDiagnostic(view, this.plugin.settings.language === "pt-BR" ? "N\xE3o foi poss\xEDvel resolver o v\xEDnculo do Template Forge. Confira o YAML da nota e o arquivo .forgetemplate instalado." : "The Forge Template link could not be resolved. Check the note frontmatter and the installed .forgetemplate file.");
+    }
   }
 };
 
 // src/views/TemplateDeletionModal.ts
-var import_obsidian19 = require("obsidian");
+var import_obsidian20 = require("obsidian");
 
 // src/templates/templateDeletion.ts
 function isDeletableTemplatePath(path) {
@@ -36056,7 +36479,7 @@ function element10(tag, className, text4) {
   if (text4 !== void 0) node2.textContent = text4;
   return node2;
 }
-var TemplateDeletionModal = class extends import_obsidian19.Modal {
+var TemplateDeletionModal = class extends import_obsidian20.Modal {
   constructor(vaultApp, file, language, onDeleted, onError) {
     super(vaultApp);
     this.vaultApp = vaultApp;
@@ -36098,7 +36521,7 @@ var TemplateDeletionModal = class extends import_obsidian19.Modal {
         exists: (path) => this.vaultApp.vault.getAbstractFileByPath(path) === this.file,
         trash: async (path) => {
           const current = this.vaultApp.vault.getAbstractFileByPath(path);
-          if (!(current instanceof import_obsidian19.TFile)) throw new Error("O template n\xE3o existe mais no Vault.");
+          if (!(current instanceof import_obsidian20.TFile)) throw new Error("O template n\xE3o existe mais no Vault.");
           await this.vaultApp.fileManager.trashFile(current);
         }
       }).then(() => {
@@ -36109,7 +36532,7 @@ var TemplateDeletionModal = class extends import_obsidian19.Modal {
         cancelButton.disabled = false;
         const message = error instanceof Error ? error.message : String(error);
         if (this.onError) this.onError(message);
-        else new import_obsidian19.Notice(`${translateForgeText("Could not delete template:", language)} ${translateForgeText(message, language)}`);
+        else new import_obsidian20.Notice(`${translateForgeText("Could not delete template:", language)} ${translateForgeText(message, language)}`);
       });
     });
     actions.append(cancelButton, confirmButton);
@@ -36155,14 +36578,14 @@ var TemplateDeletionModal = class extends import_obsidian19.Modal {
 };
 
 // src/views/TemplateBackupManagerModal.ts
-var import_obsidian20 = require("obsidian");
+var import_obsidian21 = require("obsidian");
 function element11(tag, className, text4) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
   if (text4 !== void 0) node2.textContent = text4;
   return node2;
 }
-var TemplateBackupManagerModal = class extends import_obsidian20.Modal {
+var TemplateBackupManagerModal = class extends import_obsidian21.Modal {
   constructor(app, templateFolder, language, onRestored) {
     super(app);
     this.templateFolder = templateFolder;
@@ -36282,12 +36705,12 @@ var TemplateBackupManagerModal = class extends import_obsidian20.Modal {
         allowOverwrite: backup.targetExists
       });
       if (this.onRestored) this.onRestored(result.path, result.safetyBackupPath);
-      else new import_obsidian20.Notice(`${this.label("Template restored:", "Template restaurado:")} ${result.path}${result.safetyBackupPath ? ` \xB7 ${this.label("Safety backup:", "Backup de seguran\xE7a:")} ${result.safetyBackupPath}` : ""}`);
+      else new import_obsidian21.Notice(`${this.label("Template restored:", "Template restaurado:")} ${result.path}${result.safetyBackupPath ? ` \xB7 ${this.label("Safety backup:", "Backup de seguran\xE7a:")} ${result.safetyBackupPath}` : ""}`);
       this.confirming = null;
       await this.load();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      new import_obsidian20.Notice(`${this.label("Could not restore template backup:", "N\xE3o foi poss\xEDvel restaurar o backup:")} ${message}`, 1e4);
+      new import_obsidian21.Notice(`${this.label("Could not restore template backup:", "N\xE3o foi poss\xEDvel restaurar o backup:")} ${message}`, 1e4);
       this.busy = false;
       restoreButton.disabled = false;
       cancelButton.disabled = false;
@@ -36475,7 +36898,7 @@ async function openForgeStatblockNoteForEditing(app, file, opener) {
 }
 
 // src/atlas/atlasForgePreviewRenderer.ts
-var import_obsidian21 = require("obsidian");
+var import_obsidian22 = require("obsidian");
 
 // src/atlas/forgeStatblockPickerModel.ts
 function normalizePickerText(value) {
@@ -36562,8 +36985,10 @@ function forgePickerEntryForAtlasOption(option, entries, name = "", detail = "")
 // src/atlas/atlasForgePreviewRenderer.ts
 async function resolveForgeSource(app, plugin, sourceId) {
   const note = app.vault.getAbstractFileByPath(sourceId);
-  if (!(note instanceof import_obsidian21.TFile) || note.extension.toLowerCase() !== "md" || !readForgeTemplateLink(app, note)) return null;
-  const templateResolution = await resolveForgeTemplateForNote(app, note);
+  if (!(note instanceof import_obsidian22.TFile) || note.extension.toLowerCase() !== "md") return null;
+  const link = await readForgeTemplateLinkForNote(app, note);
+  if (!link) return null;
+  const templateResolution = await resolveForgeTemplateLink(app, link);
   if (templateResolution.status !== "linked") return null;
   const templateFile = templateResolution.file;
   const parsed = parseTemplateFileText(await app.vault.cachedRead(templateFile), templateFile.extension);
@@ -36572,7 +36997,7 @@ async function resolveForgeSource(app, plugin, sourceId) {
   if (!layout) {
     const sidecarPath = `${plugin.settings.templateFolder}/.statblock-forge/layouts/${parsed.template.id}.json`;
     const sidecar = app.vault.getAbstractFileByPath(sidecarPath);
-    layout = sidecar instanceof import_obsidian21.TFile ? parseForgeLayout(await app.vault.cachedRead(sidecar), parsed.template) : createForgeLayout(parsed.template);
+    layout = sidecar instanceof import_obsidian22.TFile ? parseForgeLayout(await app.vault.cachedRead(sidecar), parsed.template) : createForgeLayout(parsed.template);
   }
   const source = await loadStatblockSource(app, note, parsed.template);
   applyPinnedTemplateImages(parsed.template, layout, source.binding.data);
@@ -36588,16 +37013,21 @@ async function resolveForgeSource(app, plugin, sourceId) {
   };
 }
 async function readForgeStatblockPickerEntries(app, plugin) {
-  const files = app.vault.getMarkdownFiles().filter((file) => readForgeTemplateLink(app, file)?.version === 2);
-  const entries = files.map((file) => {
-    const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-    const fields = frontmatter && typeof frontmatter === "object" ? { ...frontmatter } : {};
+  const files = app.vault.getMarkdownFiles();
+  const entries = (await Promise.all(files.map(async (file) => {
+    const link = await readForgeTemplateLinkForNote(app, file);
+    if (link?.version !== 2) return null;
+    let fields = {};
+    try {
+      fields = { ...await readMarkdownFrontmatter(app, file) };
+    } catch {
+    }
     return {
       path: file.path,
       name: forgePickerScalar(fields.name) ?? file.basename,
       detail: forgePickerDetail({ path: file.path, fields })
     };
-  });
+  }))).filter((entry) => entry !== null);
   return entries.sort((left, right) => left.name.localeCompare(right.name));
 }
 function createForgePreviewRenderer(app, plugin) {
@@ -36652,11 +37082,11 @@ function createForgePreviewRenderer(app, plugin) {
         };
         const showSaveError = (error) => {
           const detail = error instanceof Error ? error.message : String(error);
-          new import_obsidian21.Notice(plugin.settings.language === "pt-BR" ? `Falha ao salvar a ficha: ${detail}` : `Could not save the statblock: ${detail}`, 7e3);
+          new import_obsidian22.Notice(plugin.settings.language === "pt-BR" ? `Falha ao salvar a ficha: ${detail}` : `Could not save the statblock: ${detail}`, 7e3);
         };
         const persistFieldValue = (fieldKey, value) => enqueueSave(async () => {
           const sourceFile = app.vault.getAbstractFileByPath(resolved.note.path);
-          if (!(sourceFile instanceof import_obsidian21.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
+          if (!(sourceFile instanceof import_obsidian22.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
           const projected = projectForgeStatblockDataForLegacyNote(
             resolved.template,
             { ...data, [fieldKey]: value }
@@ -36672,7 +37102,7 @@ function createForgePreviewRenderer(app, plugin) {
         let imageFrames = { ...resolved.imageFrames };
         const persistImageFrames = (nextFrames) => enqueueSave(async () => {
           const sourceFile = app.vault.getAbstractFileByPath(resolved.note.path);
-          if (!(sourceFile instanceof import_obsidian21.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
+          if (!(sourceFile instanceof import_obsidian22.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
           await app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
             frontmatter[FORGE_STATBLOCK_IMAGE_FRAMES_KEY] = nextFrames;
           });
@@ -36723,7 +37153,7 @@ function createForgePreviewRenderer(app, plugin) {
             ...pinned !== null ? { hint: portuguese ? "Esta imagem \xE9 controlada pelo template e n\xE3o pode ser substitu\xEDda ou removida neste statblock." : "This image is controlled by the template and cannot be replaced or removed in this statblock." } : {}
           });
         };
-        markdownComponent = new import_obsidian21.Component();
+        markdownComponent = new import_obsidian22.Component();
         markdownComponent.load();
         renderedCard = renderStatblock({
           app,
@@ -36824,10 +37254,10 @@ async function renderForgeStatblockPreview(app, plugin, options) {
     dispose: () => handle.dispose()
   };
 }
-function isForgeNativeV2Statblock(app, sourcePath) {
+async function isForgeNativeV2StatblockFromSource(app, sourcePath) {
   const file = app.vault.getAbstractFileByPath(sourcePath.split("#", 1)[0]);
-  if (!(file instanceof import_obsidian21.TFile)) return false;
-  const link = readForgeTemplateLink(app, file);
+  if (!(file instanceof import_obsidian22.TFile) || file.extension.toLowerCase() !== "md") return false;
+  const link = await readForgeTemplateLinkForNote(app, file);
   return link?.version === 2 && !link.atlasTemplateId;
 }
 
@@ -37082,7 +37512,7 @@ function startForgeAtlasStatblockLinkDialogBridge(app, plugin) {
 }
 
 // src/atlas/forgeStatblockPreviewWindow.ts
-var import_obsidian22 = require("obsidian");
+var import_obsidian23 = require("obsidian");
 var nextRenderId = 0;
 var PREVIEW_EDGE_GAP = 16;
 var PREVIEW_OFFSET = 15;
@@ -37186,7 +37616,7 @@ var ForgeStatblockPreviewWindow = class {
     element12.append(controls);
     const grip = doc.createElement("div");
     grip.className = "atlas-statblock-preview-window__grip";
-    (0, import_obsidian22.setIcon)(grip, "grip-vertical");
+    (0, import_obsidian23.setIcon)(grip, "grip-vertical");
     grip.setAttribute("aria-hidden", "true");
     controls.append(grip);
     const pinButton = doc.createElement("button");
@@ -37194,7 +37624,7 @@ var ForgeStatblockPreviewWindow = class {
     pinButton.className = "atlas-statblock-preview-window__button";
     pinButton.setAttribute("aria-label", "Pin preview");
     pinButton.setAttribute("title", "Pin preview");
-    (0, import_obsidian22.setIcon)(pinButton, "pin");
+    (0, import_obsidian23.setIcon)(pinButton, "pin");
     pinButton.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -37207,7 +37637,7 @@ var ForgeStatblockPreviewWindow = class {
     closeButton.className = "atlas-statblock-preview-window__button";
     closeButton.setAttribute("aria-label", "Close preview");
     closeButton.setAttribute("title", "Close preview");
-    (0, import_obsidian22.setIcon)(closeButton, "x");
+    (0, import_obsidian23.setIcon)(closeButton, "x");
     closeButton.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -37488,7 +37918,7 @@ function installForgePreviewHooksForManager(app, plugin, manager, leaf) {
       return originalShowOrCreatePreview.call(manager, pin, screenX, screenY, sourceLeaf, originContext);
     }
     const sourcePath = notePathWithoutHeading(pin.notePath);
-    if (!isForgeNativeV2Statblock(app, sourcePath)) {
+    if (!await isForgeNativeV2StatblockFromSource(app, sourcePath)) {
       return originalShowOrCreatePreview.call(manager, pin, screenX, screenY, sourceLeaf, originContext);
     }
     const previous = existingPreview(manager, pin.id);
@@ -38637,7 +39067,7 @@ function downloadForgeStylePackage(stylePackage, suggestedName) {
 }
 
 // src/views/StylePackageImportModal.ts
-var import_obsidian23 = require("obsidian");
+var import_obsidian24 = require("obsidian");
 function normalizedName2(value) {
   return value.trim().toLocaleLowerCase();
 }
@@ -38715,7 +39145,7 @@ function createImportRow(container, typeLabel, source, conflict, language) {
   container.append(row);
   return { source, nameInput, choiceSelect, hasConflict: conflict };
 }
-var StylePackageImportModal = class extends import_obsidian23.Modal {
+var StylePackageImportModal = class extends import_obsidian24.Modal {
   constructor(app, stylePackage, currentThemes, currentBorders, language, onImport) {
     super(app);
     this.stylePackage = stylePackage;
@@ -38759,7 +39189,7 @@ var StylePackageImportModal = class extends import_obsidian23.Modal {
         });
         const imported = result.addedThemes + result.replacedThemes + result.addedBorders + result.replacedBorders;
         if (imported === 0) {
-          new import_obsidian23.Notice(translateForgeText("No styles were imported.", this.language));
+          new import_obsidian24.Notice(translateForgeText("No styles were imported.", this.language));
           this.close();
           return;
         }
@@ -38767,7 +39197,7 @@ var StylePackageImportModal = class extends import_obsidian23.Modal {
         this.close();
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        new import_obsidian23.Notice(`${translateForgeText("Could not import selected styles:", this.language)} ${translateForgeText(message, this.language)}`);
+        new import_obsidian24.Notice(`${translateForgeText("Could not import selected styles:", this.language)} ${translateForgeText(message, this.language)}`);
       }
     });
   }
@@ -39246,6 +39676,7 @@ function sha256Hex(value) {
 }
 
 // src/integration/diceRollTogetherApi.ts
+var import_obsidian25 = require("obsidian");
 var DICE_ROLL_TOGETHER_REST_STORE_KEY = "diceRollTogetherRestStore";
 var DICE_ROLL_TOGETHER_REST_MARKER_KEY = "statblockForgeRestTransaction";
 var MAX_STORED_RECEIPTS = 500;
@@ -39375,10 +39806,24 @@ function makeSnapshotTemplate(template) {
     ...isPlainRecord(template.header) ? { header: clone(template.header) } : {}
   };
 }
+function safeTemplateFileName(value) {
+  const cleaned = value.normalize("NFKC").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-").replace(/\s+/g, " ").trim();
+  const base = cleaned.replace(/\.forgetemplate$/i, "").replace(/[. ]+$/g, "").slice(0, 100);
+  if (!base || base === "." || base === "..") throw new Error("The session Template filename is invalid.");
+  return base;
+}
+function normalizeTemplateInstallFolder(value) {
+  const normalized = value.replace(/\\/g, "/").split("/").filter(Boolean).join("/");
+  if (!normalized || normalized.split("/").some((part) => part === "." || part === "..")) {
+    throw new Error("The Forge Template folder setting is invalid.");
+  }
+  return normalized;
+}
 var ForgeDiceRollTogetherApi = class {
   constructor(input) {
     this.apiVersion = 3;
     this.characterTails = /* @__PURE__ */ new Map();
+    this.embeddedSurfaces = /* @__PURE__ */ new Map();
     this.templateDescriptorCache = null;
     this.recovering = null;
     this.app = input.app;
@@ -39387,10 +39832,191 @@ var ForgeDiceRollTogetherApi = class {
     this.getLanguage = input.getLanguage ?? (() => "en");
     this.presentSharedRollResult = input.presentSharedRollResult;
     this.onRefreshCharacter = input.refreshCharacter;
+    this.getTemplateFolder = input.getTemplateFolder ?? (() => "atlas-vtt/statblock-templates");
+    this.createRenderSurface = input.createRenderSurface;
   }
   async refreshCharacter(characterId) {
     if (!text3(characterId, 2048)) return;
     await this.onRefreshCharacter?.(characterId);
+    const surfaces = [...this.embeddedSurfaces.get(characterId) ?? []];
+    await Promise.all(surfaces.map(async (surface) => {
+      try {
+        await surface.refresh();
+      } catch (error) {
+        console.error("Statblock Forge: an embedded character sheet could not refresh after a remote update.", error);
+      }
+    }));
+  }
+  /** Mounts the same canonical statblock renderer used by Forge views into the DRT player sheet tab. */
+  async mountCharacterStatblock(characterId, container) {
+    if (!text3(characterId, 2048)) throw new Error("The selected Forge character ID is invalid.");
+    if (!container || typeof container.replaceChildren !== "function") throw new Error("A valid statblock render container is required.");
+    if (!this.createRenderSurface) throw new Error("This Statblock Forge build does not expose embedded statblock rendering.");
+    const context = await this.loadContext(characterId);
+    if (!context) throw new Error("The selected Forge character or its linked Template is not available in this Vault.");
+    const surface = this.createRenderSurface(container);
+    try {
+      await surface.loadPaths(context.note.path, context.templateFile.path);
+    } catch (error) {
+      await surface.dispose().catch(() => void 0);
+      throw error;
+    }
+    let disposed = false;
+    const mounted = this.embeddedSurfaces.get(characterId) ?? /* @__PURE__ */ new Set();
+    mounted.add(surface);
+    this.embeddedSurfaces.set(characterId, mounted);
+    return {
+      refresh: async () => {
+        if (!disposed) await surface.refresh();
+      },
+      dispose: async () => {
+        if (disposed) return;
+        disposed = true;
+        const current = this.embeddedSurfaces.get(characterId);
+        current?.delete(surface);
+        if (current?.size === 0) this.embeddedSurfaces.delete(characterId);
+        await surface.dispose();
+      }
+    };
+  }
+  /** Export one trusted Forge Template without including character data or local Dice Set files. */
+  async exportSessionTemplatePackage(templateId) {
+    if (!text3(templateId, 128)) return null;
+    const matches = [];
+    for (const file2 of this.app.vault.getFiles()) {
+      if (file2.extension.toLowerCase() !== "forgetemplate") continue;
+      try {
+        const parsed2 = parseTemplateFileText(await this.app.vault.cachedRead(file2), file2.extension);
+        if (parsed2.fileFormat === "forge" && parsed2.template.id === templateId) matches.push(file2);
+      } catch {
+      }
+    }
+    if (matches.length > 1) throw new Error(`The GM Vault contains duplicate Forge Template IDs: ${templateId}.`);
+    const file = matches[0];
+    if (!file) return null;
+    const contents = await this.app.vault.cachedRead(file);
+    const parsed = parseTemplateFileText(contents, file.extension);
+    if (parsed.fileFormat !== "forge" || parsed.template.id !== templateId) throw new Error("The selected file is not a valid Forge Template.");
+    const contract = await this.buildTemplateRollContract(parsed.template, file.basename, { requireDiceSet: false });
+    const sizeBytes = new TextEncoder().encode(contents).byteLength;
+    if (sizeBytes < 1 || sizeBytes > 512 * 1024) throw new Error("This Template is larger than the 512 KB session-download limit.");
+    return {
+      version: 1,
+      templateId,
+      templateName: file.basename.slice(0, 120),
+      fileName: `${safeTemplateFileName(file.basename)}.forgetemplate`,
+      templateFingerprint: contract.fingerprint,
+      sha256: hash(contents),
+      sizeBytes,
+      contents
+    };
+  }
+  async inspectSessionTemplateInstall(pkg) {
+    await this.validateSessionTemplatePackage(pkg);
+    const folder = normalizeTemplateInstallFolder(this.getTemplateFolder());
+    const fileName = `${safeTemplateFileName(pkg.fileName.replace(/\.forgetemplate$/i, ""))}.forgetemplate`;
+    const targetPath = `${folder}/${fileName}`;
+    const byId = [];
+    for (const file of this.app.vault.getFiles()) {
+      if (file.extension.toLowerCase() !== "forgetemplate") continue;
+      try {
+        const parsed = parseTemplateFileText(await this.app.vault.cachedRead(file), file.extension);
+        if (parsed.fileFormat === "forge" && parsed.template.id === pkg.templateId) byId.push(file);
+      } catch {
+      }
+    }
+    if (byId.length > 1) throw new Error(`Multiple installed Templates use ID ${pkg.templateId}; resolve the duplicate before downloading.`);
+    const sameIdFile = byId[0] ?? null;
+    const targetItem = this.app.vault.getAbstractFileByPath(targetPath);
+    const existingFile = sameIdFile ?? (targetItem instanceof import_obsidian25.TFile ? targetItem : null);
+    if (targetItem instanceof import_obsidian25.TFolder && !sameIdFile) throw new Error("A folder already occupies the Template destination path.");
+    if (!existingFile) {
+      return { status: "new", targetPath };
+    }
+    const existingContents = await this.app.vault.cachedRead(existingFile);
+    const existingSha256 = hash(existingContents);
+    let existingTemplateId;
+    let existingName = existingFile.basename;
+    try {
+      const parsed = parseTemplateFileText(existingContents, existingFile.extension);
+      if (parsed.fileFormat === "forge") {
+        existingTemplateId = parsed.template.id;
+        existingName = parsed.template.name || existingFile.basename;
+      }
+    } catch {
+    }
+    if (existingSha256 === pkg.sha256) {
+      return { status: "identical", targetPath: existingFile.path, existingPath: existingFile.path, existingTemplateId, existingName, existingSha256 };
+    }
+    return { status: "conflict", targetPath: existingFile.path, existingPath: existingFile.path, existingTemplateId, existingName, existingSha256 };
+  }
+  async installSessionTemplatePackage(pkg, overwrite) {
+    const inspection = await this.inspectSessionTemplateInstall(pkg);
+    if (inspection.status === "identical") return { path: inspection.targetPath, replaced: false };
+    const folder = normalizeTemplateInstallFolder(this.getTemplateFolder());
+    await this.ensureTemplateFolder(folder);
+    if (inspection.status === "conflict") {
+      if (!overwrite || overwrite.path !== inspection.existingPath || overwrite.sha256 !== inspection.existingSha256) {
+        throw new Error("Replacing an existing Template requires an explicit confirmation for the current file version.");
+      }
+      const existing = this.app.vault.getAbstractFileByPath(inspection.existingPath ?? "");
+      if (!(existing instanceof import_obsidian25.TFile)) throw new Error("The existing Template changed before replacement. Nothing was modified.");
+      const previousContents = await this.app.vault.read(existing);
+      if (hash(previousContents) !== overwrite.sha256) throw new Error("The existing Template changed after confirmation. Nothing was modified.");
+      const backupDirectory = `${folder}/.statblock-forge/backups`;
+      await this.ensureTemplateFolder(backupDirectory);
+      const backupStamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
+      const backupBase = `${safeTemplateFileName(existing.basename)}-${backupStamp}-${overwrite.sha256.slice(0, 8)}`;
+      let backupPath = `${backupDirectory}/${backupBase}.forgetemplate.bak`;
+      let backupSuffix = 2;
+      while (this.app.vault.getAbstractFileByPath(backupPath)) {
+        backupPath = `${backupDirectory}/${backupBase}-${backupSuffix++}.forgetemplate.bak`;
+      }
+      const backupEnvelope = createTemplateBackupEnvelope(existing.path, previousContents, /* @__PURE__ */ new Date());
+      await this.app.vault.create(backupPath, serializeTemplateBackup(backupEnvelope));
+      try {
+        await this.app.vault.modify(existing, pkg.contents);
+        const written2 = await this.app.vault.read(existing);
+        if (hash(written2) !== pkg.sha256) throw new Error("The installed Template failed its SHA-256 verification.");
+      } catch (error) {
+        await this.app.vault.modify(existing, previousContents).catch(() => void 0);
+        throw new Error(`Template replacement failed; the previous file was restored when possible. Backup: ${backupPath}. ${error instanceof Error ? error.message : String(error)}`);
+      }
+      return { path: existing.path, replaced: true, backupPath };
+    }
+    const targetPath = inspection.targetPath;
+    if (this.app.vault.getAbstractFileByPath(targetPath)) throw new Error("The Template destination changed during download. Inspect it again before retrying.");
+    const created = await this.app.vault.create(targetPath, pkg.contents);
+    const written = await this.app.vault.read(created);
+    if (hash(written) !== pkg.sha256) {
+      await this.app.vault.delete(created).catch(() => void 0);
+      throw new Error("The installed Template failed its SHA-256 verification and was removed.");
+    }
+    return { path: created.path, replaced: false };
+  }
+  async validateSessionTemplatePackage(pkg) {
+    if (!pkg || pkg.version !== 1 || !text3(pkg.templateId, 128) || !text3(pkg.templateName, 120) || !text3(pkg.fileName, 160) || !/^[a-f0-9]{64}$/.test(pkg.templateFingerprint) || !/^[a-f0-9]{64}$/.test(pkg.sha256) || typeof pkg.contents !== "string") {
+      throw new Error("The downloaded session Template package is invalid.");
+    }
+    const bytes = new TextEncoder().encode(pkg.contents).byteLength;
+    if (bytes !== pkg.sizeBytes || bytes < 1 || bytes > 512 * 1024 || hash(pkg.contents) !== pkg.sha256) {
+      throw new Error("The downloaded Template failed its size or SHA-256 integrity check.");
+    }
+    const parsed = parseTemplateFileText(pkg.contents, "forgetemplate");
+    if (parsed.fileFormat !== "forge" || parsed.template.id !== pkg.templateId) throw new Error("The downloaded file does not contain the advertised Forge Template ID.");
+    const contract = await this.buildTemplateRollContract(parsed.template, pkg.templateName, { requireDiceSet: false });
+    if (contract.fingerprint !== pkg.templateFingerprint) throw new Error("The downloaded Template does not match the GM-approved execution fingerprint.");
+  }
+  async ensureTemplateFolder(path) {
+    const parts = path.split("/").filter(Boolean);
+    let current = "";
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part;
+      const item = this.app.vault.getAbstractFileByPath(current);
+      if (item instanceof import_obsidian25.TFolder) continue;
+      if (item) throw new Error(`A file blocks the Template folder path: ${current}`);
+      await this.app.vault.createFolder(current);
+    }
   }
   /**
    * Returns small, paginated Template metadata for session selection. This deliberately
@@ -39835,14 +40461,14 @@ var ForgeDiceRollTogetherApi = class {
     if (!text3(characterId, 2048)) return null;
     const candidate = this.app.vault.getAbstractFileByPath(characterId);
     if (!isMarkdownFile(candidate)) return null;
-    await this.app.vault.cachedRead(candidate);
-    const resolution = await resolveForgeTemplateForNote(this.app, candidate);
+    const frontmatter = await readMarkdownFrontmatter(this.app, candidate);
+    const link = forgeStatblockTemplateLinkFromFrontmatter(frontmatter);
+    if (!link) return null;
+    const resolution = await resolveForgeTemplateLink(this.app, link);
     if (resolution.status !== "linked" || !isForgeTemplateFile(resolution.file)) return null;
     const templateText = await this.app.vault.cachedRead(resolution.file);
     const parsed = parseTemplateFileText(templateText, resolution.file.extension);
     if (parsed.fileFormat !== "forge") return null;
-    const frontmatter = this.app.metadataCache.getFileCache(candidate)?.frontmatter;
-    if (!isPlainRecord(frontmatter)) return null;
     const loaded = createLoadedStatblockSource({
       path: candidate.path,
       basename: candidate.basename,
@@ -39962,7 +40588,7 @@ var DEFAULT_SETTINGS = {
   showCanvasGrid: true,
   toggleStatblockModeShortcut: DEFAULT_TOGGLE_STATBLOCK_MODE_SHORTCUT
 };
-var StatblockForgePlugin = class extends import_obsidian24.Plugin {
+var StatblockForgePlugin = class extends import_obsidian26.Plugin {
   constructor() {
     super(...arguments);
     this.settings = { ...DEFAULT_SETTINGS };
@@ -40018,245 +40644,267 @@ var StatblockForgePlugin = class extends import_obsidian24.Plugin {
       showCanvasGrid: storedSettings.showCanvasGrid !== false,
       toggleStatblockModeShortcut: normalizeForgeShortcut(storedSettings.toggleStatblockModeShortcut)
     };
-    startForgeAtlasPreviewBridge(this.app, this);
-    const atlasRoleTemplateSync = new AtlasNativeRoleTemplateSync(this.app, () => this.statblockNotePanels?.refresh());
-    atlasRoleTemplateSync.start();
-    this.register(() => atlasRoleTemplateSync.stop());
-    const atlasResourceTokenSync = new AtlasForgeResourceTokenSync(this.app);
-    atlasResourceTokenSync.start();
-    this.register(() => atlasResourceTokenSync.stop());
-    this.registerView(STATBLOCK_FORGE_EDITOR_VIEW, (leaf) => new TemplateEditorView(leaf, this));
-    this.registerExtensions([FORGE_TEMPLATE_EXTENSION], STATBLOCK_FORGE_EDITOR_VIEW);
-    this.registerView(STATBLOCK_FORGE_RENDER_VIEW, (leaf) => new StatblockRenderView(leaf, this));
-    const templateLinkMaintenance = new ForgeTemplateLinkMaintenance({
-      listTemplates: async () => {
-        const templates = this.app.vault.getFiles().filter((file) => file.extension.toLowerCase() === FORGE_TEMPLATE_EXTENSION);
-        const records = await Promise.all(templates.map(async (file) => {
-          try {
-            const parsed = parseTemplateFileText(await this.app.vault.cachedRead(file), file.extension);
-            return parsed.fileFormat === "forge" ? { path: file.path, templateId: parsed.template.id } : null;
-          } catch {
-            return null;
-          }
-        }));
-        return records.filter((record2) => record2 !== null);
-      },
-      listStatblockNotes: async () => this.app.vault.getMarkdownFiles().map((file) => ({
-        path: file.path,
-        frontmatter: this.app.metadataCache.getFileCache(file)?.frontmatter
-      })),
-      updateNoteLink: async (notePath2, update) => {
-        const note = this.app.vault.getAbstractFileByPath(notePath2);
-        if (!(note instanceof import_obsidian24.TFile) || note.extension.toLowerCase() !== "md") return false;
-        let changed = false;
-        await this.app.fileManager.processFrontMatter(note, (frontmatter) => {
-          if (isRecord3(frontmatter)) changed = update(frontmatter);
-        });
-        return changed;
-      },
-      onTemplateTreeChanged: (callback) => {
-        const shouldRefresh = (file) => {
-          if (file instanceof import_obsidian24.TFolder || file.extension.toLowerCase() === FORGE_TEMPLATE_EXTENSION) callback();
-        };
-        const created = this.app.vault.on("create", shouldRefresh);
-        const renamed = this.app.vault.on("rename", shouldRefresh);
-        const metadataChanged = this.app.metadataCache.on("changed", (file) => {
-          if (file?.extension?.toLowerCase() !== "md") return;
-          const link = readForgeTemplateLink(this.app, file);
-          if (!link) return;
-          const linkedTemplate = this.app.vault.getAbstractFileByPath(link.templatePath);
-          if (!(linkedTemplate instanceof import_obsidian24.TFile) || linkedTemplate.extension.toLowerCase() !== FORGE_TEMPLATE_EXTENSION) {
-            callback();
-            return;
-          }
-          void this.app.vault.cachedRead(linkedTemplate).then((text4) => {
-            try {
-              const parsed = parseTemplateFileText(text4, linkedTemplate.extension);
-              if (parsed.fileFormat !== "forge" || parsed.template.id !== link.templateId) callback();
-            } catch {
-              callback();
-            }
-          }).catch(() => callback());
-        });
-        return () => {
-          this.app.vault.offref(created);
-          this.app.vault.offref(renamed);
-          this.app.metadataCache.offref(metadataChanged);
-        };
-      },
-      onReady: (callback) => this.app.workspace.onLayoutReady(callback)
-    }, (result) => {
-      if (result.notesUpdated > 0) {
-        this.showNotice(`${result.notesUpdated} ${this.uiLabel("statblock note link(s) were repaired after a template move or restore.", "v\xEDnculo(s) de statblock foram corrigidos ap\xF3s mover ou restaurar um template.")}`);
-      }
-      if (result.ambiguousTemplates > 0 || result.failedNotes.length > 0) {
-        console.warn("Statblock Forge: template-link maintenance left ambiguous or failed references unchanged.", result);
-      }
-    }, (error) => console.warn("Statblock Forge: could not repair moved template links.", error));
-    templateLinkMaintenance.start();
-    this.register(() => templateLinkMaintenance.stop());
-    this.statblockNotePanels = new StatblockNotePanels(this.app, this);
+    this.statblockNotePanels = new StatblockNotePanels(this.app, this, { syncAtlasPicker: !import_obsidian26.Platform.isMobile });
     this.statblockNotePanels.start();
     this.register(() => {
       void this.statblockNotePanels?.stop();
       this.statblockNotePanels = null;
     });
-    this.addCommand({
-      id: "new-forge-template",
-      name: this.uiLabel("Create new Forge template", "Criar novo template Forge"),
-      callback: () => {
-        void this.openTemplateEditor(null);
+    if (!import_obsidian26.Platform.isMobile) {
+      try {
+        startForgeAtlasPreviewBridge(this.app, this);
+      } catch (error) {
+        console.error("[Statblock Forge] Atlas preview integration could not start:", error);
       }
-    });
-    this.addCommand({
-      id: "toggle-statblock-mode",
-      name: this.uiLabel("Toggle Statblock mode", "Alternar Modo statblock"),
-      checkCallback: (checking) => {
-        const activeView = this.app.workspace.getActiveViewOfType(TemplateEditorView);
-        if (!(activeView instanceof TemplateEditorView)) return false;
-        if (!checking) activeView.toggleStatblockMode();
-        return true;
+      try {
+        const atlasRoleTemplateSync = new AtlasNativeRoleTemplateSync(this.app, () => this.statblockNotePanels?.refresh());
+        atlasRoleTemplateSync.start();
+        this.register(() => atlasRoleTemplateSync.stop());
+      } catch (error) {
+        console.error("[Statblock Forge] Atlas Role synchronization could not start:", error);
       }
-    });
-    this.addCommand({
-      id: "recover-unsaved-forge-template-drafts",
-      name: this.uiLabel("Recover unsaved Forge template drafts", "Recuperar rascunhos n\xE3o salvos de templates Forge"),
-      callback: () => this.promptForNextEditorRecoveryDraft(true)
-    });
-    this.addCommand({
-      id: "recover-forge-template-backup",
-      name: this.uiLabel("Recover Forge template backup\u2026", "Recuperar backup de template Forge\u2026"),
-      callback: () => new TemplateBackupManagerModal(
-        this.app,
-        this.settings.templateFolder,
-        normalizeForgeLanguage(this.settings.language),
-        (path, safetyBackupPath) => this.showNotice(`${this.uiLabel("Template restored from backup:", "Template restaurado do backup:")} ${path}${safetyBackupPath ? ` \xB7 ${this.uiLabel("Safety backup:", "Backup de seguran\xE7a:")} ${safetyBackupPath}` : ""}`)
-      ).open()
-    });
-    this.addCommand({
-      id: "open-forge-template",
-      name: this.uiLabel("Open template in Forge\u2026", "Abrir template no Forge\u2026"),
-      callback: () => {
-        new ForgeTemplatePickerModal(
+      try {
+        const atlasResourceTokenSync = new AtlasForgeResourceTokenSync(this.app);
+        atlasResourceTokenSync.start();
+        this.register(() => atlasResourceTokenSync.stop());
+      } catch (error) {
+        console.error("[Statblock Forge] Atlas Resource/token synchronization could not start:", error);
+      }
+      this.registerView(STATBLOCK_FORGE_EDITOR_VIEW, (leaf) => new TemplateEditorView(leaf, this));
+      this.registerExtensions([FORGE_TEMPLATE_EXTENSION], STATBLOCK_FORGE_EDITOR_VIEW);
+      this.registerView(STATBLOCK_FORGE_RENDER_VIEW, (leaf) => new StatblockRenderView(leaf, this));
+      const templateLinkMaintenance = new ForgeTemplateLinkMaintenance({
+        listTemplates: async () => {
+          const templates = this.app.vault.getFiles().filter((file) => file.extension.toLowerCase() === FORGE_TEMPLATE_EXTENSION);
+          const records = await Promise.all(templates.map(async (file) => {
+            try {
+              const parsed = parseTemplateFileText(await this.app.vault.cachedRead(file), file.extension);
+              return parsed.fileFormat === "forge" ? { path: file.path, templateId: parsed.template.id } : null;
+            } catch {
+              return null;
+            }
+          }));
+          return records.filter((record2) => record2 !== null);
+        },
+        listStatblockNotes: async () => this.app.vault.getMarkdownFiles().map((file) => ({
+          path: file.path,
+          frontmatter: this.app.metadataCache.getFileCache(file)?.frontmatter
+        })),
+        updateNoteLink: async (notePath2, update) => {
+          const note = this.app.vault.getAbstractFileByPath(notePath2);
+          if (!(note instanceof import_obsidian26.TFile) || note.extension.toLowerCase() !== "md") return false;
+          let changed = false;
+          await this.app.fileManager.processFrontMatter(note, (frontmatter) => {
+            if (isRecord3(frontmatter)) changed = update(frontmatter);
+          });
+          return changed;
+        },
+        onTemplateTreeChanged: (callback) => {
+          const shouldRefresh = (file) => {
+            if (file instanceof import_obsidian26.TFolder || file.extension.toLowerCase() === FORGE_TEMPLATE_EXTENSION) callback();
+          };
+          const created = this.app.vault.on("create", shouldRefresh);
+          const renamed = this.app.vault.on("rename", shouldRefresh);
+          const metadataChanged = this.app.metadataCache.on("changed", (file) => {
+            if (file?.extension?.toLowerCase() !== "md") return;
+            const link = readForgeTemplateLink(this.app, file);
+            if (!link) return;
+            const linkedTemplate = this.app.vault.getAbstractFileByPath(link.templatePath);
+            if (!(linkedTemplate instanceof import_obsidian26.TFile) || linkedTemplate.extension.toLowerCase() !== FORGE_TEMPLATE_EXTENSION) {
+              callback();
+              return;
+            }
+            void this.app.vault.cachedRead(linkedTemplate).then((text4) => {
+              try {
+                const parsed = parseTemplateFileText(text4, linkedTemplate.extension);
+                if (parsed.fileFormat !== "forge" || parsed.template.id !== link.templateId) callback();
+              } catch {
+                callback();
+              }
+            }).catch(() => callback());
+          });
+          return () => {
+            this.app.vault.offref(created);
+            this.app.vault.offref(renamed);
+            this.app.metadataCache.offref(metadataChanged);
+          };
+        },
+        onReady: (callback) => this.app.workspace.onLayoutReady(callback)
+      }, (result) => {
+        if (result.notesUpdated > 0) {
+          this.showNotice(`${result.notesUpdated} ${this.uiLabel("statblock note link(s) were repaired after a template move or restore.", "v\xEDnculo(s) de statblock foram corrigidos ap\xF3s mover ou restaurar um template.")}`);
+        }
+        if (result.ambiguousTemplates > 0 || result.failedNotes.length > 0) {
+          console.warn("Statblock Forge: template-link maintenance left ambiguous or failed references unchanged.", result);
+        }
+      }, (error) => console.warn("Statblock Forge: could not repair moved template links.", error));
+      try {
+        templateLinkMaintenance.start();
+        this.register(() => templateLinkMaintenance.stop());
+      } catch (error) {
+        console.error("[Statblock Forge] Template link maintenance could not start:", error);
+      }
+    }
+    if (!import_obsidian26.Platform.isMobile) {
+      this.addCommand({
+        id: "new-forge-template",
+        name: this.uiLabel("Create new Forge template", "Criar novo template Forge"),
+        callback: () => {
+          void this.openTemplateEditor(null);
+        }
+      });
+      this.addCommand({
+        id: "toggle-statblock-mode",
+        name: this.uiLabel("Toggle Statblock mode", "Alternar Modo statblock"),
+        checkCallback: (checking) => {
+          const activeView = this.app.workspace.getActiveViewOfType(TemplateEditorView);
+          if (!(activeView instanceof TemplateEditorView)) return false;
+          if (!checking) activeView.toggleStatblockMode();
+          return true;
+        }
+      });
+      this.addCommand({
+        id: "recover-unsaved-forge-template-drafts",
+        name: this.uiLabel("Recover unsaved Forge template drafts", "Recuperar rascunhos n\xE3o salvos de templates Forge"),
+        callback: () => this.promptForNextEditorRecoveryDraft(true)
+      });
+      this.addCommand({
+        id: "recover-forge-template-backup",
+        name: this.uiLabel("Recover Forge template backup\u2026", "Recuperar backup de template Forge\u2026"),
+        callback: () => new TemplateBackupManagerModal(
           this.app,
-          (file) => {
-            void this.openTemplateEditor(file);
-          },
-          normalizeForgeLanguage(this.settings.language)
-        ).open();
-      }
-    });
-    this.addCommand({
-      id: "create-statblock-from-template",
-      name: this.uiLabel("Create statblock from Forge template\u2026", "Criar statblock a partir de template Forge\u2026"),
-      callback: () => {
-        new ForgeTemplatePickerModal(
-          this.app,
-          (file) => {
-            void this.promptCreateStatblockFromTemplate(file);
-          },
+          this.settings.templateFolder,
           normalizeForgeLanguage(this.settings.language),
-          true
-        ).open();
-      }
-    });
-    this.addCommand({
-      id: "delete-forge-template",
-      name: this.uiLabel("Delete template\u2026", "Excluir template\u2026"),
-      callback: () => {
-        new ForgeTemplatePickerModal(
-          this.app,
-          (file) => this.confirmDeleteTemplate(file),
-          normalizeForgeLanguage(this.settings.language)
-        ).open();
-      }
-    });
-    this.addCommand({
-      id: "render-current-statblock",
-      name: this.uiLabel("Render current note with a Forge template", "Visualizar nota atual com um template Forge"),
-      callback: () => this.renderCurrentNote()
-    });
-    this.registerDomEvent(document, "keydown", (event) => {
-      const activeView = this.app.workspace.getActiveViewOfType(TemplateEditorView);
-      if (!(activeView instanceof TemplateEditorView) || event.defaultPrevented || event.isComposing || event.repeat) return;
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable="true"], .cm-editor'))) return;
-      if (!matchesForgeShortcut(event, this.settings.toggleStatblockModeShortcut, import_obsidian24.Platform.isMacOS)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      activeView.toggleStatblockMode();
-    });
+          (path, safetyBackupPath) => this.showNotice(`${this.uiLabel("Template restored from backup:", "Template restaurado do backup:")} ${path}${safetyBackupPath ? ` \xB7 ${this.uiLabel("Safety backup:", "Backup de seguran\xE7a:")} ${safetyBackupPath}` : ""}`)
+        ).open()
+      });
+      this.addCommand({
+        id: "open-forge-template",
+        name: this.uiLabel("Open template in Forge\u2026", "Abrir template no Forge\u2026"),
+        callback: () => {
+          new ForgeTemplatePickerModal(
+            this.app,
+            (file) => {
+              void this.openTemplateEditor(file);
+            },
+            normalizeForgeLanguage(this.settings.language)
+          ).open();
+        }
+      });
+      this.addCommand({
+        id: "create-statblock-from-template",
+        name: this.uiLabel("Create statblock from Forge template\u2026", "Criar statblock a partir de template Forge\u2026"),
+        callback: () => {
+          new ForgeTemplatePickerModal(
+            this.app,
+            (file) => {
+              void this.promptCreateStatblockFromTemplate(file);
+            },
+            normalizeForgeLanguage(this.settings.language),
+            true
+          ).open();
+        }
+      });
+      this.addCommand({
+        id: "delete-forge-template",
+        name: this.uiLabel("Delete template\u2026", "Excluir template\u2026"),
+        callback: () => {
+          new ForgeTemplatePickerModal(
+            this.app,
+            (file) => this.confirmDeleteTemplate(file),
+            normalizeForgeLanguage(this.settings.language)
+          ).open();
+        }
+      });
+      this.addCommand({
+        id: "render-current-statblock",
+        name: this.uiLabel("Render current note with a Forge template", "Visualizar nota atual com um template Forge"),
+        callback: () => this.renderCurrentNote()
+      });
+      this.registerDomEvent(document, "keydown", (event) => {
+        const activeView = this.app.workspace.getActiveViewOfType(TemplateEditorView);
+        if (!(activeView instanceof TemplateEditorView) || event.defaultPrevented || event.isComposing || event.repeat) return;
+        const target = event.target;
+        if (target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable="true"], .cm-editor'))) return;
+        if (!matchesForgeShortcut(event, this.settings.toggleStatblockModeShortcut, import_obsidian26.Platform.isMacOS)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        activeView.toggleStatblockMode();
+      });
+    }
     this.addSettingTab(new ForgeSettingTab(this.app, this));
     const refreshIfOpen = (file) => this.refreshOpenViews(file.path);
     this.registerEvent(this.app.vault.on("create", refreshIfOpen));
     this.registerEvent(this.app.vault.on("modify", refreshIfOpen));
     this.registerEvent(this.app.vault.on("delete", refreshIfOpen));
     this.registerEvent(this.app.vault.on("rename", refreshIfOpen));
-    let fileMenuRegistrationActive = true;
-    this.register(() => {
-      fileMenuRegistrationActive = false;
-    });
-    this.app.workspace.onLayoutReady(() => {
-      if (!fileMenuRegistrationActive) return;
-      this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
-        if (file instanceof import_obsidian24.TFolder) {
-          menu.addItem((item) => item.setTitle(this.uiLabel("Statblock Forge: Add statblock here", "Statblock Forge: Adicionar statblock aqui")).setIcon("file-plus").onClick(() => this.openForgeTemplatePickerForFolder(file)));
-          return;
-        }
-        if (!(file instanceof import_obsidian24.TFile) || file.extension.toLowerCase() !== "md") return;
-        const tokenAssessment = assessAtlasTokenCreation(this.app, file);
-        if (tokenAssessment.status === "ready") {
-          menu.addItem((item) => item.setTitle(this.uiLabel("Statblock Forge: Create Atlas token from this statblock", "Statblock Forge: Criar token Atlas a partir deste statblock")).setIcon("user-round-plus").onClick(() => {
-            void this.createAtlasTokenFromStatblock(file);
+    if (!import_obsidian26.Platform.isMobile) {
+      let fileMenuRegistrationActive = true;
+      this.register(() => {
+        fileMenuRegistrationActive = false;
+      });
+      this.app.workspace.onLayoutReady(() => {
+        if (!fileMenuRegistrationActive) return;
+        this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
+          if (file instanceof import_obsidian26.TFolder) {
+            menu.addItem((item) => item.setTitle(this.uiLabel("Statblock Forge: Add statblock here", "Statblock Forge: Adicionar statblock aqui")).setIcon("file-plus").onClick(() => this.openForgeTemplatePickerForFolder(file)));
+            return;
+          }
+          if (!(file instanceof import_obsidian26.TFile) || file.extension.toLowerCase() !== "md") return;
+          const tokenAssessment = assessAtlasTokenCreation(this.app, file);
+          if (tokenAssessment.status === "ready") {
+            menu.addItem((item) => item.setTitle(this.uiLabel("Statblock Forge: Create Atlas token from this statblock", "Statblock Forge: Criar token Atlas a partir deste statblock")).setIcon("user-round-plus").onClick(() => {
+              void this.createAtlasTokenFromStatblock(file);
+            }));
+          }
+          if (!readForgeTemplateLink(this.app, file)) return;
+          menu.addItem((item) => item.setTitle(this.uiLabel("Statblock Forge: Render statblock", "Statblock Forge: Visualizar statblock")).setIcon("scroll-text").onClick(() => {
+            void this.openLinkedForgeStatblock(file);
           }));
+          menu.addItem((item) => item.setTitle(this.uiLabel("Statblock Forge: Edit linked template", "Statblock Forge: Editar template vinculado")).setIcon("layout-template").onClick(() => {
+            void this.openLinkedForgeTemplate(file);
+          }));
+        }));
+      });
+      this.addCommand({
+        id: "edit-linked-forge-template",
+        name: this.uiLabel("Edit Forge template linked to current statblock note", "Editar template Forge vinculado \xE0 nota atual"),
+        callback: () => this.editLinkedForgeTemplateForCurrentNote()
+      });
+      this.addCommand({
+        id: "create-atlas-token-from-current-statblock",
+        name: this.uiLabel("Create Atlas token from current Forge statblock note", "Criar token Atlas a partir da nota atual"),
+        checkCallback: (checking) => {
+          const active = this.app.workspace.getActiveFile();
+          if (!(active instanceof import_obsidian26.TFile)) return false;
+          const assessment = assessAtlasTokenCreation(this.app, active);
+          if (assessment.status !== "ready") return false;
+          if (!checking) void this.createAtlasTokenFromStatblock(active);
+          return true;
         }
-        if (!readForgeTemplateLink(this.app, file)) return;
-        menu.addItem((item) => item.setTitle(this.uiLabel("Statblock Forge: Render statblock", "Statblock Forge: Visualizar statblock")).setIcon("scroll-text").onClick(() => {
-          void this.openLinkedForgeStatblock(file);
-        }));
-        menu.addItem((item) => item.setTitle(this.uiLabel("Statblock Forge: Edit linked template", "Statblock Forge: Editar template vinculado")).setIcon("layout-template").onClick(() => {
-          void this.openLinkedForgeTemplate(file);
-        }));
-      }));
-    });
-    this.addCommand({
-      id: "edit-linked-forge-template",
-      name: this.uiLabel("Edit Forge template linked to current statblock note", "Editar template Forge vinculado \xE0 nota atual"),
-      callback: () => this.editLinkedForgeTemplateForCurrentNote()
-    });
-    this.addCommand({
-      id: "create-atlas-token-from-current-statblock",
-      name: this.uiLabel("Create Atlas token from current Forge statblock note", "Criar token Atlas a partir da nota atual"),
-      checkCallback: (checking) => {
-        const active = this.app.workspace.getActiveFile();
-        if (!(active instanceof import_obsidian24.TFile)) return false;
-        const assessment = assessAtlasTokenCreation(this.app, active);
-        if (assessment.status !== "ready") return false;
-        if (!checking) void this.createAtlasTokenFromStatblock(active);
-        return true;
-      }
-    });
-    const ribbonButton = this.addRibbonIcon(
-      "layout-template",
-      this.uiLabel("Statblock Forge", "Statblock Forge"),
-      (event) => this.openRibbonMenu(event)
-    );
-    ribbonButton.setAttribute("aria-label", this.uiLabel("Statblock Forge actions", "A\xE7\xF5es do Statblock Forge"));
-    ribbonButton.addClass("statblock-forge-ribbon-icon");
-    this.app.workspace.onLayoutReady(() => {
-      window.setTimeout(() => this.promptForNextEditorRecoveryDraft(false), 250);
-    });
+      });
+      const ribbonButton = this.addRibbonIcon(
+        "layout-template",
+        this.uiLabel("Statblock Forge", "Statblock Forge"),
+        (event) => this.openRibbonMenu(event)
+      );
+      ribbonButton.setAttribute("aria-label", this.uiLabel("Statblock Forge actions", "A\xE7\xF5es do Statblock Forge"));
+      ribbonButton.addClass("statblock-forge-ribbon-icon");
+      this.app.workspace.onLayoutReady(() => {
+        window.setTimeout(() => this.promptForNextEditorRecoveryDraft(false), 250);
+      });
+    }
   }
   showNotice(message, duration) {
     const language = normalizeForgeLanguage(this.settings.language);
-    new import_obsidian24.Notice(translateForgeText(message, language), duration);
+    new import_obsidian26.Notice(translateForgeText(message, language), duration);
   }
   uiLabel(en, pt) {
     return normalizeForgeLanguage(this.settings.language) === "pt-BR" ? pt : en;
   }
   renderCurrentNote() {
     const source = this.app.workspace.getActiveFile();
-    if (!(source instanceof import_obsidian24.TFile) || !["md", "json"].includes(source.extension.toLowerCase())) {
+    if (!(source instanceof import_obsidian26.TFile) || !["md", "json"].includes(source.extension.toLowerCase())) {
       this.showNotice("Abra uma nota Markdown ou um arquivo JSON antes de renderizar.");
       return;
     }
@@ -40264,14 +40912,14 @@ var StatblockForgePlugin = class extends import_obsidian24.Plugin {
   }
   editLinkedForgeTemplateForCurrentNote() {
     const active = this.app.workspace.getActiveFile();
-    if (!(active instanceof import_obsidian24.TFile) || active.extension.toLowerCase() !== "md") {
+    if (!(active instanceof import_obsidian26.TFile) || active.extension.toLowerCase() !== "md") {
       this.showNotice("Abra uma nota Markdown publicada pelo Forge/Atlas primeiro.");
       return;
     }
     void this.openLinkedForgeTemplate(active);
   }
   openRibbonMenu(event) {
-    const menu = new import_obsidian24.Menu();
+    const menu = new import_obsidian26.Menu();
     menu.addItem((item) => item.setTitle(this.uiLabel("Create new template", "Criar novo template")).setIcon("file-plus").onClick(() => {
       void this.openTemplateEditor(null);
     }));
@@ -40295,14 +40943,14 @@ var StatblockForgePlugin = class extends import_obsidian24.Plugin {
       ).open();
     }));
     const active = this.app.workspace.getActiveFile();
-    if (active instanceof import_obsidian24.TFile && ["md", "json"].includes(active.extension.toLowerCase())) {
+    if (active instanceof import_obsidian26.TFile && ["md", "json"].includes(active.extension.toLowerCase())) {
       menu.addSeparator();
       menu.addItem((item) => item.setTitle(this.uiLabel("Render current note", "Visualizar nota atual")).setIcon("eye").onClick(() => this.renderCurrentNote()));
     }
-    if (active instanceof import_obsidian24.TFile && active.extension.toLowerCase() === "md" && readForgeTemplateLink(this.app, active)) {
+    if (active instanceof import_obsidian26.TFile && active.extension.toLowerCase() === "md" && readForgeTemplateLink(this.app, active)) {
       menu.addItem((item) => item.setTitle(this.uiLabel("Edit linked template", "Editar template vinculado")).setIcon("layout-template").onClick(() => this.editLinkedForgeTemplateForCurrentNote()));
     }
-    if (active instanceof import_obsidian24.TFile && active.extension.toLowerCase() === "md" && assessAtlasTokenCreation(this.app, active).status === "ready") {
+    if (active instanceof import_obsidian26.TFile && active.extension.toLowerCase() === "md" && assessAtlasTokenCreation(this.app, active).status === "ready") {
       menu.addItem((item) => item.setTitle(this.uiLabel("Create Atlas token", "Criar token Atlas")).setIcon("user-round-plus").onClick(() => {
         void this.createAtlasTokenFromStatblock(active);
       }));
@@ -40328,7 +40976,7 @@ var StatblockForgePlugin = class extends import_obsidian24.Plugin {
       this.app,
       (file) => {
         const currentFolder = folder.path ? this.app.vault.getAbstractFileByPath(folder.path) : this.app.vault.getRoot();
-        if (!(currentFolder instanceof import_obsidian24.TFolder)) {
+        if (!(currentFolder instanceof import_obsidian26.TFolder)) {
           this.showNotice("A pasta selecionada n\xE3o existe mais no Vault.");
           return;
         }
@@ -40345,7 +40993,7 @@ var StatblockForgePlugin = class extends import_obsidian24.Plugin {
     }
     try {
       const currentFile = this.app.vault.getAbstractFileByPath(file.path);
-      if (!(currentFile instanceof import_obsidian24.TFile) || currentFile.extension.toLowerCase() !== "forgetemplate") {
+      if (!(currentFile instanceof import_obsidian26.TFile) || currentFile.extension.toLowerCase() !== "forgetemplate") {
         throw new Error("O arquivo .forgetemplate selecionado n\xE3o existe mais no Vault.");
       }
       await this.app.vault.cachedRead(currentFile).then((text4) => parseTemplateFileText(text4, currentFile.extension));
@@ -40371,7 +41019,7 @@ var StatblockForgePlugin = class extends import_obsidian24.Plugin {
         targetFolderPath = destinationFolder.path;
       }
       const currentFile = this.app.vault.getAbstractFileByPath(file.path);
-      if (!(currentFile instanceof import_obsidian24.TFile) || currentFile.extension.toLowerCase() !== "forgetemplate") {
+      if (!(currentFile instanceof import_obsidian26.TFile) || currentFile.extension.toLowerCase() !== "forgetemplate") {
         throw new Error("O arquivo .forgetemplate selecionado n\xE3o existe mais no Vault.");
       }
       const parsed = parseTemplateFileText(await this.app.vault.cachedRead(currentFile), currentFile.extension);
@@ -40400,7 +41048,7 @@ var StatblockForgePlugin = class extends import_obsidian24.Plugin {
   }
   async createForgeCopyFromAtlas(source, overwrite) {
     const currentSource = this.app.vault.getAbstractFileByPath(source.path);
-    if (!(currentSource instanceof import_obsidian24.TFile) || currentSource.extension.toLowerCase() !== "atlastemplate") {
+    if (!(currentSource instanceof import_obsidian26.TFile) || currentSource.extension.toLowerCase() !== "atlastemplate") {
       throw new Error("O template Atlas de origem n\xE3o existe mais no Vault.");
     }
     const originalText = await this.app.vault.cachedRead(currentSource);
@@ -40411,7 +41059,7 @@ var StatblockForgePlugin = class extends import_obsidian24.Plugin {
       const configuredSidecarPath = `${this.settings.templateFolder}/.statblock-forge/layouts/${parsed.template.id}.json`;
       for (const sidecarPath of [.../* @__PURE__ */ new Set([sourceSidecarPath, configuredSidecarPath])]) {
         const sidecarFile = this.app.vault.getAbstractFileByPath(sidecarPath);
-        if (sidecarFile instanceof import_obsidian24.TFile) {
+        if (sidecarFile instanceof import_obsidian26.TFile) {
           sidecarText = await this.app.vault.cachedRead(sidecarFile);
           break;
         }
@@ -40433,7 +41081,7 @@ var StatblockForgePlugin = class extends import_obsidian24.Plugin {
       } : {}
     });
     const copiedFile = this.app.vault.getAbstractFileByPath(copied.file.path);
-    if (!(copiedFile instanceof import_obsidian24.TFile)) throw new Error("A c\xF3pia Forge n\xE3o foi encontrada no Vault.");
+    if (!(copiedFile instanceof import_obsidian26.TFile)) throw new Error("A c\xF3pia Forge n\xE3o foi encontrada no Vault.");
     const resultMessage = copied.overwrittenExisting ? `${this.uiLabel("Template replaced:", "Template substitu\xEDdo:")} ${copiedFile.path}. Backup: ${copied.backupPath ?? "indispon\xEDvel"}` : `${this.uiLabel("Created Forge copy:", "C\xF3pia Forge criada:")} ${copiedFile.path}`;
     this.showNotice(layoutResolution.warning ? `${resultMessage}. ${layoutResolution.warning}` : resultMessage, layoutResolution.warning ? 12e3 : 8e3);
     return copiedFile;
@@ -40594,13 +41242,13 @@ var StatblockForgePlugin = class extends import_obsidian24.Plugin {
   }
   async openStatblockView(source, template, initialData, options = {}) {
     if (source.extension.toLowerCase() === "md") {
-      const existing2 = this.app.workspace.getLeavesOfType("markdown").find((candidate) => candidate.view instanceof import_obsidian24.MarkdownView && candidate.view.file?.path === source.path);
+      const existing2 = this.app.workspace.getLeavesOfType("markdown").find((candidate) => candidate.view instanceof import_obsidian26.MarkdownView && candidate.view.file?.path === source.path);
       const leaf2 = existing2 ?? this.app.workspace.getLeaf("tab");
       if (!leaf2) {
         this.showNotice("Statblock Forge: n\xE3o foi poss\xEDvel abrir a nota do statblock.");
         return;
       }
-      if (!(leaf2.view instanceof import_obsidian24.MarkdownView && leaf2.view.file?.path === source.path)) {
+      if (!(leaf2.view instanceof import_obsidian26.MarkdownView && leaf2.view.file?.path === source.path)) {
         await leaf2.openFile(source, { active: true });
       }
       await leaf2.loadIfDeferred();
@@ -40702,7 +41350,9 @@ var StatblockForgePlugin = class extends import_obsidian24.Plugin {
         presentSharedRollResult: (result, footerMessage) => {
           new ForgeDiceRollResultModal(this.app, result, normalizeForgeLanguage(this.settings.language), footerMessage).open();
         },
-        refreshCharacter: (characterPath) => this.refreshCharacterViews(characterPath)
+        refreshCharacter: (characterPath) => this.refreshCharacterViews(characterPath),
+        getTemplateFolder: () => this.settings.templateFolder,
+        createRenderSurface: (container) => new StatblockRenderSurface(this.app, this, container, { showAtlasActions: false, showSheetWidthControl: false })
       });
     }
     return this.diceRollTogetherApi;
@@ -40889,7 +41539,7 @@ var StatblockForgePlugin = class extends import_obsidian24.Plugin {
     const leaf = this.app.workspace.getLeaf("tab");
     if (!leaf) throw new Error("N\xE3o foi poss\xEDvel abrir uma aba para recuperar o rascunho.");
     const source = draft.filePath ? this.app.vault.getAbstractFileByPath(draft.filePath) : null;
-    const sourceFile = source instanceof import_obsidian24.TFile ? source : null;
+    const sourceFile = source instanceof import_obsidian26.TFile ? source : null;
     await leaf.setViewState({
       type: STATBLOCK_FORGE_EDITOR_VIEW,
       state: sourceFile ? { file: sourceFile.path } : {},

@@ -43,6 +43,7 @@ import { DEFAULT_FORGE_SHEET_WIDTH, FORGE_STATBLOCK_SHEET_WIDTH_KEY, MAX_FORGE_S
 import { routeStatblockWheel } from './statblockWheelNavigation.ts';
 import { preserveUnchangedFieldCompendiumEntrySources } from '../statblocks/fieldCompendiumUsageModel.ts';
 import { SourceMetadataRefreshGate } from './sourceMetadataRefreshGate.ts';
+import { attachStatblockSheetViewport } from './statblockSheetViewport.ts';
 
 function atlasTokenLinkInspectionMessage(
   inspection: ReturnType<typeof inspectSelectedAtlasTokenLinks> | null,
@@ -109,11 +110,14 @@ export class StatblockRenderSurface {
   private imageSocketMenuClose: ((restoreFocus?: boolean) => void) | null = null;
   private restChooserClose: (() => void) | null = null;
   private diceLinkCleanup: (() => void) | null = null;
+  private sheetViewportCleanup: (() => void) | null = null;
+  private sheetZoom = 1;
 
   constructor(
     private readonly app: App,
     private readonly plugin: StatblockForgePlugin,
     private readonly contentEl: HTMLElement,
+    private readonly presentation: { showAtlasActions?: boolean; showSheetWidthControl?: boolean } = {},
   ) {
     // Give both the standalone ItemView and the embedded Markdown note panel
     // an explicit sizing context. Without a bounded flex host, a percentage-
@@ -156,6 +160,8 @@ export class StatblockRenderSurface {
     this.restChooserClose = null;
     this.diceLinkCleanup?.();
     this.diceLinkCleanup = null;
+    this.sheetViewportCleanup?.();
+    this.sheetViewportCleanup = null;
     this.refreshSequence += 1;
     this.contentEl.replaceChildren();
     this.contentEl.classList.remove('statblock-forge__render-host');
@@ -178,6 +184,8 @@ export class StatblockRenderSurface {
     this.restChooserClose = null;
     this.diceLinkCleanup?.();
     this.diceLinkCleanup = null;
+    this.sheetViewportCleanup?.();
+    this.sheetViewportCleanup = null;
     this.contentEl.replaceChildren();
 
     try {
@@ -245,10 +253,16 @@ export class StatblockRenderSurface {
   private renderSurface(template: ForgeTemplate, layout: ForgeLayoutDocument, source: LoadedStatblockSource, focusFirstEmpty = false): void {
     const language = normalizeForgeLanguage(this.plugin.settings.language);
     const root = el('div', 'statblock-forge statblock-forge__render-view');
+    if (this.presentation.showAtlasActions === false) {
+      // Embedded DRT sheets must preserve the Template's exact desktop layout;
+      // mobile users navigate the unchanged sheet with viewport zoom and pan.
+      root.classList.add('statblock-forge__render-view--fixed-layout');
+    }
     // Route wheel input through the nearest scrollable child, statblock surface,
     // and finally the Obsidian note pane. Alt selects horizontal scrolling;
     // Ctrl is reserved for image zoom where zooming is still possible.
     root.addEventListener('wheel', (event: WheelEvent) => {
+      if (event.ctrlKey) return;
       const scrolled = routeStatblockWheel(root, event.target, event);
       if (!scrolled) return;
       event.preventDefault();
@@ -257,7 +271,8 @@ export class StatblockRenderSurface {
 
     const sheetWidth = resolveForgeSheetWidth(source.raw[FORGE_STATBLOCK_SHEET_WIDTH_KEY], layout.sheetWidth);
     root.setCssProps({ ['--statblock-forge-sheet-width']: `${sheetWidth}px` });
-    const sheetWidthControl = this.renderSheetWidthControl(source, layout, root, language, sheetWidth);
+    const sheetWidthControl = this.presentation.showSheetWidthControl === false
+      ? null : this.renderSheetWidthControl(source, layout, root, language, sheetWidth);
     let editPanel: HTMLElement | null = null;
     let card: HTMLElement | null = null;
     const toggleEditPanel = (): void => {
@@ -267,13 +282,22 @@ export class StatblockRenderSurface {
         return;
       }
       editPanel = this.createFieldEditPanel(template, source, language, () => { editPanel = null; });
-      if (card?.isConnected) root.insertBefore(editPanel, card);
+      const placementTarget = card?.closest<HTMLElement>('.statblock-forge__sheet-viewport') ?? card;
+      if (placementTarget?.parentElement === root) root.insertBefore(editPanel, placementTarget);
       else root.prepend(editPanel);
     };
     const cardMenuLabel = language === 'pt-BR' ? 'Opções do statblock' : 'Statblock options';
     const cardMenu = renderStatblockCardActionsMenu({
       label: cardMenuLabel,
       actions: () => {
+        if (this.presentation.showAtlasActions === false) {
+          return [
+            { id: 'refresh', label: language === 'pt-BR' ? 'Atualizar statblock' : 'Refresh statblock', icon: 'refresh', run: () => this.refresh() },
+            { id: 'edit-values', label: editPanel?.isConnected
+              ? (language === 'pt-BR' ? 'Fechar formulário de valores' : 'Close values form')
+              : (language === 'pt-BR' ? 'Editar todos os valores' : 'Edit all values'), icon: 'edit', run: toggleEditPanel },
+          ];
+        }
         const tokenLinkInspection = inspectSelectedAtlasTokenLinks(this.app, source.path);
         const canLinkSelectedTokens = tokenLinkInspection.status === 'ready'
           && tokenLinkInspection.targets.some((target) => !target.alreadyLinkedToTarget);
@@ -377,7 +401,17 @@ export class StatblockRenderSurface {
     // The menu is not nested inside the rendered card, so Atlas styling and
     // clipping cannot suppress its pointer interaction.
     const recoveryActions = this.renderRecoveryActions(template, source, language);
-    root.append(sheetWidthControl, cardMenu, renderedCard);
+    const zoomToolbar = this.renderSheetZoomToolbar(language);
+    const sheetControls = el('div', 'statblock-forge__sheet-controls');
+    sheetControls.setAttribute('role', 'group');
+    sheetControls.setAttribute('aria-label', language === 'pt-BR' ? 'Controles da ficha' : 'Sheet controls');
+    sheetControls.append(cardMenu, zoomToolbar);
+    const sheetViewport = el('div', 'statblock-forge__sheet-viewport');
+    sheetViewport.setAttribute('role', 'region');
+    sheetViewport.setAttribute('aria-label', language === 'pt-BR' ? 'Ficha com zoom e movimentação' : 'Statblock zoom and pan viewport');
+    sheetViewport.append(renderedCard);
+    if (sheetWidthControl) root.append(sheetWidthControl);
+    root.append(sheetControls, sheetViewport);
     if (recoveryActions) {
       const body = renderedCard.querySelector('.atlas-statblock-body');
       const header = body?.firstElementChild;
@@ -385,6 +419,32 @@ export class StatblockRenderSurface {
       else root.insertBefore(recoveryActions, cardMenu);
     }
     this.contentEl.replaceChildren(root);
+    this.sheetViewportCleanup = attachStatblockSheetViewport(
+      sheetViewport, renderedCard, zoomToolbar, this.sheetZoom, (zoom) => { this.sheetZoom = zoom; },
+    );
+  }
+
+  private renderSheetZoomToolbar(language: 'en' | 'pt-BR'): HTMLElement {
+    const portuguese = language === 'pt-BR';
+    const toolbar = el('div', 'statblock-forge__sheet-zoom-toolbar');
+    const makeButton = (action: 'out' | 'fit' | 'reset' | 'in', label: string, title: string): HTMLButtonElement => {
+      const control = el('button', 'statblock-forge__sheet-zoom-button', label);
+      control.type = 'button';
+      control.dataset.forgeZoomAction = action;
+      control.title = title;
+      control.setAttribute('aria-label', title);
+      return control;
+    };
+    toolbar.append(
+      el('span', 'statblock-forge__sheet-zoom-caption', portuguese ? 'Zoom' : 'Zoom'),
+      makeButton('out', '−', portuguese ? 'Reduzir zoom' : 'Zoom out'),
+    );
+    const value = el('span', 'statblock-forge__sheet-zoom-value', '100%');
+    value.dataset.forgeZoomLabel = 'true';
+    toolbar.append(value, makeButton('fit', portuguese ? 'Ajustar' : 'Fit', portuguese ? 'Ajustar à largura disponível' : 'Fit to available width'),
+      makeButton('reset', '100%', portuguese ? 'Voltar a 100%' : 'Reset to 100%'),
+      makeButton('in', '+', portuguese ? 'Ampliar zoom' : 'Zoom in'));
+    return toolbar;
   }
 
   private renderSheetWidthControl(

@@ -4,6 +4,7 @@ import { DEFAULT_TOGGLE_STATBLOCK_MODE_SHORTCUT, matchesForgeShortcut, normalize
 import { TemplateEditorView, STATBLOCK_FORGE_EDITOR_VIEW } from './src/views/TemplateEditorView';
 import { StatblockCreationModal } from './src/views/StatblockCreationModal.ts';
 import { StatblockRenderView, STATBLOCK_FORGE_RENDER_VIEW } from './src/views/StatblockRenderView';
+import { StatblockRenderSurface } from './src/views/StatblockRenderSurface.ts';
 import { StatblockNotePanels } from './src/views/StatblockNotePanels.ts';
 import { ForgeTemplatePickerModal } from './src/views/StatblockFilePickers';
 import { TemplateDeletionModal } from './src/views/TemplateDeletionModal';
@@ -64,7 +65,7 @@ import {
   DICE_ROLL_TOGETHER_REST_STORE_KEY,
   emptyDiceTogetherRestStore,
   ForgeDiceRollTogetherApi,
-  type DiceTogetherForgeApiV2,
+  type DiceTogetherForgeApiV3,
   type DiceTogetherRestStoreV1,
 } from './src/integration/diceRollTogetherApi.ts';
 
@@ -150,172 +151,197 @@ export default class StatblockForgePlugin extends Plugin {
       toggleStatblockModeShortcut: normalizeForgeShortcut(storedSettings.toggleStatblockModeShortcut),
     };
 
-    // Atlas 0.17.0 owns the native Ctrl-hover lifecycle. Forge only intercepts
-    // Forge-native v2 token notes and supplies its renderer; all other previews
-    // continue through Atlas' original NotePreviewUIManager implementation.
-    startForgeAtlasPreviewBridge(this.app, this);
-    // Atlas Roles only list native .atlastemplate files. Keep an Atlas-native
-    // mirror for every saved Forge template so it appears in the Role picker.
-    const atlasRoleTemplateSync = new AtlasNativeRoleTemplateSync(this.app, () => this.statblockNotePanels?.refresh());
-    atlasRoleTemplateSync.start();
-    this.register(() => atlasRoleTemplateSync.stop());
-    const atlasResourceTokenSync = new AtlasForgeResourceTokenSync(this.app);
-    atlasResourceTokenSync.start();
-    this.register(() => atlasResourceTokenSync.stop());
-
-    this.registerView(STATBLOCK_FORGE_EDITOR_VIEW, (leaf) => new TemplateEditorView(leaf, this));
-    this.registerExtensions([FORGE_TEMPLATE_EXTENSION], STATBLOCK_FORGE_EDITOR_VIEW);
-    this.registerView(STATBLOCK_FORGE_RENDER_VIEW, (leaf) => new StatblockRenderView(leaf, this));
-    const templateLinkMaintenance = new ForgeTemplateLinkMaintenance({
-      listTemplates: async () => {
-        const templates = this.app.vault.getFiles().filter((file) => file.extension.toLowerCase() === FORGE_TEMPLATE_EXTENSION);
-        const records = await Promise.all(templates.map(async (file) => {
-          try {
-            const parsed = parseTemplateFileText(await this.app.vault.cachedRead(file), file.extension);
-            return parsed.fileFormat === 'forge' ? { path: file.path, templateId: parsed.template.id } : null;
-          } catch {
-            return null;
-          }
-        }));
-        return records.filter((record): record is { path: string; templateId: string } => record !== null);
-      },
-      listStatblockNotes: async () => this.app.vault.getMarkdownFiles().map((file) => ({
-        path: file.path,
-        frontmatter: this.app.metadataCache.getFileCache(file)?.frontmatter,
-      })),
-      updateNoteLink: async (notePath, update) => {
-        const note = this.app.vault.getAbstractFileByPath(notePath);
-        if (!(note instanceof TFile) || note.extension.toLowerCase() !== 'md') return false;
-        let changed = false;
-        await this.app.fileManager.processFrontMatter(note, (frontmatter: unknown) => {
-          if (isRecord(frontmatter)) changed = update(frontmatter);
-        });
-        return changed;
-      },
-      onTemplateTreeChanged: (callback) => {
-        const shouldRefresh = (file: TFile | TFolder): void => {
-          if (file instanceof TFolder || file.extension.toLowerCase() === FORGE_TEMPLATE_EXTENSION) callback();
-        };
-        const created = this.app.vault.on('create', shouldRefresh);
-        const renamed = this.app.vault.on('rename', shouldRefresh);
-        const metadataChanged = this.app.metadataCache.on('changed', (file) => {
-          if (file?.extension?.toLowerCase() !== 'md') return;
-          const link = readForgeTemplateLink(this.app, file);
-          if (!link) return;
-          const linkedTemplate = this.app.vault.getAbstractFileByPath(link.templatePath);
-          if (!(linkedTemplate instanceof TFile) || linkedTemplate.extension.toLowerCase() !== FORGE_TEMPLATE_EXTENSION) {
-            callback();
-            return;
-          }
-          void this.app.vault.cachedRead(linkedTemplate).then((text) => {
-            try {
-              const parsed = parseTemplateFileText(text, linkedTemplate.extension);
-              if (parsed.fileFormat !== 'forge' || parsed.template.id !== link.templateId) callback();
-            } catch {
-              callback();
-            }
-          }).catch(() => callback());
-        });
-        return () => {
-          this.app.vault.offref(created);
-          this.app.vault.offref(renamed);
-          this.app.metadataCache.offref(metadataChanged);
-        };
-      },
-      onReady: (callback) => this.app.workspace.onLayoutReady(callback),
-    }, (result) => {
-      if (result.notesUpdated > 0) {
-        this.showNotice(`${result.notesUpdated} ${this.uiLabel('statblock note link(s) were repaired after a template move or restore.', 'vínculo(s) de statblock foram corrigidos após mover ou restaurar um template.')}`);
-      }
-      if (result.ambiguousTemplates > 0 || result.failedNotes.length > 0) {
-        console.warn('Statblock Forge: template-link maintenance left ambiguous or failed references unchanged.', result);
-      }
-    }, (error) => console.warn('Statblock Forge: could not repair moved template links.', error));
-    templateLinkMaintenance.start();
-    this.register(() => templateLinkMaintenance.stop());
-
-    this.statblockNotePanels = new StatblockNotePanels(this.app, this);
+    // Start the canonical Markdown statblock renderer before optional Atlas
+    // integrations. A partially initialized Atlas runtime must never prevent
+    // Forge-linked notes from rendering in ordinary Markdown views.
+    this.statblockNotePanels = new StatblockNotePanels(this.app, this, { syncAtlasPicker: !Platform.isMobile });
     this.statblockNotePanels.start();
     this.register(() => { void this.statblockNotePanels?.stop(); this.statblockNotePanels = null; });
-    this.addCommand({
-      id: 'new-forge-template',
-      name: this.uiLabel('Create new Forge template', 'Criar novo template Forge'),
-      callback: () => { void this.openTemplateEditor(null); },
-    });
-    this.addCommand({
-      id: 'toggle-statblock-mode',
-      name: this.uiLabel('Toggle Statblock mode', 'Alternar Modo statblock'),
-      checkCallback: (checking) => {
+
+    if (!Platform.isMobile) {
+      // Atlas 0.17.0 owns the native Ctrl-hover lifecycle. Forge only intercepts
+      // Forge-native v2 token notes and supplies its renderer; all other previews
+      // continue through Atlas' original NotePreviewUIManager implementation.
+      try {
+        startForgeAtlasPreviewBridge(this.app, this);
+      } catch (error) {
+        // Atlas preview hooks are optional and cannot gate the canonical renderer.
+        console.error('[Statblock Forge] Atlas preview integration could not start:', error);
+      }
+      // Atlas Roles only list native .atlastemplate files. Keep an Atlas-native
+      // mirror for every saved Forge template so it appears in the Role picker.
+      try {
+        const atlasRoleTemplateSync = new AtlasNativeRoleTemplateSync(this.app, () => this.statblockNotePanels?.refresh());
+        atlasRoleTemplateSync.start();
+        this.register(() => atlasRoleTemplateSync.stop());
+      } catch (error) {
+        console.error('[Statblock Forge] Atlas Role synchronization could not start:', error);
+      }
+      try {
+        const atlasResourceTokenSync = new AtlasForgeResourceTokenSync(this.app);
+        atlasResourceTokenSync.start();
+        this.register(() => atlasResourceTokenSync.stop());
+      } catch (error) {
+        console.error('[Statblock Forge] Atlas Resource/token synchronization could not start:', error);
+      }
+
+      this.registerView(STATBLOCK_FORGE_EDITOR_VIEW, (leaf) => new TemplateEditorView(leaf, this));
+      this.registerExtensions([FORGE_TEMPLATE_EXTENSION], STATBLOCK_FORGE_EDITOR_VIEW);
+      this.registerView(STATBLOCK_FORGE_RENDER_VIEW, (leaf) => new StatblockRenderView(leaf, this));
+      const templateLinkMaintenance = new ForgeTemplateLinkMaintenance({
+        listTemplates: async () => {
+          const templates = this.app.vault.getFiles().filter((file) => file.extension.toLowerCase() === FORGE_TEMPLATE_EXTENSION);
+          const records = await Promise.all(templates.map(async (file) => {
+            try {
+              const parsed = parseTemplateFileText(await this.app.vault.cachedRead(file), file.extension);
+              return parsed.fileFormat === 'forge' ? { path: file.path, templateId: parsed.template.id } : null;
+            } catch {
+              return null;
+            }
+          }));
+          return records.filter((record): record is { path: string; templateId: string } => record !== null);
+        },
+        listStatblockNotes: async () => this.app.vault.getMarkdownFiles().map((file) => ({
+          path: file.path,
+          frontmatter: this.app.metadataCache.getFileCache(file)?.frontmatter,
+        })),
+        updateNoteLink: async (notePath, update) => {
+          const note = this.app.vault.getAbstractFileByPath(notePath);
+          if (!(note instanceof TFile) || note.extension.toLowerCase() !== 'md') return false;
+          let changed = false;
+          await this.app.fileManager.processFrontMatter(note, (frontmatter: unknown) => {
+            if (isRecord(frontmatter)) changed = update(frontmatter);
+          });
+          return changed;
+        },
+        onTemplateTreeChanged: (callback) => {
+          const shouldRefresh = (file: TFile | TFolder): void => {
+            if (file instanceof TFolder || file.extension.toLowerCase() === FORGE_TEMPLATE_EXTENSION) callback();
+          };
+          const created = this.app.vault.on('create', shouldRefresh);
+          const renamed = this.app.vault.on('rename', shouldRefresh);
+          const metadataChanged = this.app.metadataCache.on('changed', (file) => {
+            if (file?.extension?.toLowerCase() !== 'md') return;
+            const link = readForgeTemplateLink(this.app, file);
+            if (!link) return;
+            const linkedTemplate = this.app.vault.getAbstractFileByPath(link.templatePath);
+            if (!(linkedTemplate instanceof TFile) || linkedTemplate.extension.toLowerCase() !== FORGE_TEMPLATE_EXTENSION) {
+              callback();
+              return;
+            }
+            void this.app.vault.cachedRead(linkedTemplate).then((text) => {
+              try {
+                const parsed = parseTemplateFileText(text, linkedTemplate.extension);
+                if (parsed.fileFormat !== 'forge' || parsed.template.id !== link.templateId) callback();
+              } catch {
+                callback();
+              }
+            }).catch(() => callback());
+          });
+          return () => {
+            this.app.vault.offref(created);
+            this.app.vault.offref(renamed);
+            this.app.metadataCache.offref(metadataChanged);
+          };
+        },
+        onReady: (callback) => this.app.workspace.onLayoutReady(callback),
+      }, (result) => {
+        if (result.notesUpdated > 0) {
+          this.showNotice(`${result.notesUpdated} ${this.uiLabel('statblock note link(s) were repaired after a template move or restore.', 'vínculo(s) de statblock foram corrigidos após mover ou restaurar um template.')}`);
+        }
+        if (result.ambiguousTemplates > 0 || result.failedNotes.length > 0) {
+          console.warn('Statblock Forge: template-link maintenance left ambiguous or failed references unchanged.', result);
+        }
+      }, (error) => console.warn('Statblock Forge: could not repair moved template links.', error));
+      try {
+        templateLinkMaintenance.start();
+        this.register(() => templateLinkMaintenance.stop());
+      } catch (error) {
+        console.error('[Statblock Forge] Template link maintenance could not start:', error);
+      }
+    }
+
+    if (!Platform.isMobile) {
+      this.addCommand({
+        id: 'new-forge-template',
+        name: this.uiLabel('Create new Forge template', 'Criar novo template Forge'),
+        callback: () => { void this.openTemplateEditor(null); },
+      });
+      this.addCommand({
+        id: 'toggle-statblock-mode',
+        name: this.uiLabel('Toggle Statblock mode', 'Alternar Modo statblock'),
+        checkCallback: (checking) => {
+          const activeView = this.app.workspace.getActiveViewOfType(TemplateEditorView);
+          if (!(activeView instanceof TemplateEditorView)) return false;
+          if (!checking) activeView.toggleStatblockMode();
+          return true;
+        },
+      });
+      this.addCommand({
+        id: 'recover-unsaved-forge-template-drafts',
+        name: this.uiLabel('Recover unsaved Forge template drafts', 'Recuperar rascunhos não salvos de templates Forge'),
+        callback: () => this.promptForNextEditorRecoveryDraft(true),
+      });
+      this.addCommand({
+        id: 'recover-forge-template-backup',
+        name: this.uiLabel('Recover Forge template backup…', 'Recuperar backup de template Forge…'),
+        callback: () => new TemplateBackupManagerModal(
+          this.app,
+          this.settings.templateFolder,
+          normalizeForgeLanguage(this.settings.language),
+          (path, safetyBackupPath) => this.showNotice(`${this.uiLabel('Template restored from backup:', 'Template restaurado do backup:')} ${path}${safetyBackupPath ? ` · ${this.uiLabel('Safety backup:', 'Backup de segurança:')} ${safetyBackupPath}` : ''}`),
+        ).open(),
+      });
+      this.addCommand({
+        id: 'open-forge-template',
+        name: this.uiLabel('Open template in Forge…', 'Abrir template no Forge…'),
+        callback: () => {
+          new ForgeTemplatePickerModal(
+            this.app,
+            (file) => { void this.openTemplateEditor(file); },
+            normalizeForgeLanguage(this.settings.language),
+          ).open();
+        },
+      });
+      this.addCommand({
+        id: 'create-statblock-from-template',
+        name: this.uiLabel('Create statblock from Forge template…', 'Criar statblock a partir de template Forge…'),
+        callback: () => {
+          new ForgeTemplatePickerModal(
+            this.app,
+            (file) => { void this.promptCreateStatblockFromTemplate(file); },
+            normalizeForgeLanguage(this.settings.language),
+            true,
+          ).open();
+        },
+      });
+      this.addCommand({
+        id: 'delete-forge-template',
+        name: this.uiLabel('Delete template…', 'Excluir template…'),
+        callback: () => {
+          new ForgeTemplatePickerModal(
+            this.app,
+            (file) => this.confirmDeleteTemplate(file),
+            normalizeForgeLanguage(this.settings.language),
+          ).open();
+        },
+      });
+      this.addCommand({
+        id: 'render-current-statblock',
+        name: this.uiLabel('Render current note with a Forge template', 'Visualizar nota atual com um template Forge'),
+        callback: () => this.renderCurrentNote(),
+      });
+      this.registerDomEvent(document, 'keydown', (event: KeyboardEvent) => {
         const activeView = this.app.workspace.getActiveViewOfType(TemplateEditorView);
-        if (!(activeView instanceof TemplateEditorView)) return false;
-        if (!checking) activeView.toggleStatblockMode();
-        return true;
-      },
-    });
-    this.addCommand({
-      id: 'recover-unsaved-forge-template-drafts',
-      name: this.uiLabel('Recover unsaved Forge template drafts', 'Recuperar rascunhos não salvos de templates Forge'),
-      callback: () => this.promptForNextEditorRecoveryDraft(true),
-    });
-    this.addCommand({
-      id: 'recover-forge-template-backup',
-      name: this.uiLabel('Recover Forge template backup…', 'Recuperar backup de template Forge…'),
-      callback: () => new TemplateBackupManagerModal(
-        this.app,
-        this.settings.templateFolder,
-        normalizeForgeLanguage(this.settings.language),
-        (path, safetyBackupPath) => this.showNotice(`${this.uiLabel('Template restored from backup:', 'Template restaurado do backup:')} ${path}${safetyBackupPath ? ` · ${this.uiLabel('Safety backup:', 'Backup de segurança:')} ${safetyBackupPath}` : ''}`),
-      ).open(),
-    });
-    this.addCommand({
-      id: 'open-forge-template',
-      name: this.uiLabel('Open template in Forge…', 'Abrir template no Forge…'),
-      callback: () => {
-        new ForgeTemplatePickerModal(
-          this.app,
-          (file) => { void this.openTemplateEditor(file); },
-          normalizeForgeLanguage(this.settings.language),
-        ).open();
-      },
-    });
-    this.addCommand({
-      id: 'create-statblock-from-template',
-      name: this.uiLabel('Create statblock from Forge template…', 'Criar statblock a partir de template Forge…'),
-      callback: () => {
-        new ForgeTemplatePickerModal(
-          this.app,
-          (file) => { void this.promptCreateStatblockFromTemplate(file); },
-          normalizeForgeLanguage(this.settings.language),
-          true,
-        ).open();
-      },
-    });
-    this.addCommand({
-      id: 'delete-forge-template',
-      name: this.uiLabel('Delete template…', 'Excluir template…'),
-      callback: () => {
-        new ForgeTemplatePickerModal(
-          this.app,
-          (file) => this.confirmDeleteTemplate(file),
-          normalizeForgeLanguage(this.settings.language),
-        ).open();
-      },
-    });
-    this.addCommand({
-      id: 'render-current-statblock',
-      name: this.uiLabel('Render current note with a Forge template', 'Visualizar nota atual com um template Forge'),
-      callback: () => this.renderCurrentNote(),
-    });
-    this.registerDomEvent(document, 'keydown', (event: KeyboardEvent) => {
-      const activeView = this.app.workspace.getActiveViewOfType(TemplateEditorView);
-      if (!(activeView instanceof TemplateEditorView) || event.defaultPrevented || event.isComposing || event.repeat) return;
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable="true"], .cm-editor'))) return;
-      if (!matchesForgeShortcut(event, this.settings.toggleStatblockModeShortcut, Platform.isMacOS)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      activeView.toggleStatblockMode();
-    });
+        if (!(activeView instanceof TemplateEditorView) || event.defaultPrevented || event.isComposing || event.repeat) return;
+        const target = event.target;
+        if (target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable="true"], .cm-editor'))) return;
+        if (!matchesForgeShortcut(event, this.settings.toggleStatblockModeShortcut, Platform.isMacOS)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        activeView.toggleStatblockMode();
+      });
+    }
     this.addSettingTab(new ForgeSettingTab(this.app, this));
 
     const refreshIfOpen = (file: { path?: string }): void => this.refreshOpenViews(file.path);
@@ -323,6 +349,7 @@ export default class StatblockForgePlugin extends Plugin {
     this.registerEvent(this.app.vault.on('modify', refreshIfOpen));
     this.registerEvent(this.app.vault.on('delete', refreshIfOpen));
     this.registerEvent(this.app.vault.on('rename', refreshIfOpen));
+    if (!Platform.isMobile) {
     // Register after the initial plugin/layout setup so folder actions are
     // appended after handlers that Atlas registered during its onload phase.
     // This uses only Obsidian's public file-menu event and Menu.addItem API.
@@ -388,6 +415,7 @@ export default class StatblockForgePlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       window.setTimeout(() => this.promptForNextEditorRecoveryDraft(false), 250);
     });
+    }
 
   }
 
@@ -912,7 +940,7 @@ export default class StatblockForgePlugin extends Plugin {
   }
 
   /** Public, versioned integration provider consumed by Dice Roll Together. */
-  getDiceRollTogetherApi(): DiceTogetherForgeApiV2 {
+  getDiceRollTogetherApi(): DiceTogetherForgeApiV3 {
     if (!this.diceRollTogetherApi) {
       this.diceRollTogetherApi = new ForgeDiceRollTogetherApi({
         app: this.app,
@@ -929,6 +957,8 @@ export default class StatblockForgePlugin extends Plugin {
           new ForgeDiceRollResultModal(this.app, result, normalizeForgeLanguage(this.settings.language), footerMessage).open();
         },
         refreshCharacter: (characterPath: string) => this.refreshCharacterViews(characterPath),
+        getTemplateFolder: () => this.settings.templateFolder,
+        createRenderSurface: (container) => new StatblockRenderSurface(this.app, this, container, { showAtlasActions: false, showSheetWidthControl: false }),
       });
     }
     return this.diceRollTogetherApi;

@@ -3,7 +3,7 @@ import type StatblockForgePlugin from '../../main';
 import { createForgeLayout, headerFieldForPart, parseForgeLayout, type ForgeField, type ForgeTemplate, type JsonRecord } from '../templates/forgeTemplate.ts';
 import { parseTemplateFileText } from '../templates/forgeFileFormat.ts';
 import { applyPinnedTemplateImages } from '../templates/imageFieldModel.ts';
-import { readForgeTemplateLink, resolveForgeTemplateForNote } from './forgeTemplateLinkResolver.ts';
+import { readForgeTemplateLinkForNote, resolveForgeTemplateLink } from './forgeTemplateLinkResolver.ts';
 import { loadStatblockSource } from '../statblocks/statblockDataSources.ts';
 import { forgeRestDataWithResources, forgeTrackedResourceForField } from '../statblocks/forgeResourceValues.ts';
 import { renderStatblock } from '../render/statblockPreviewRenderer.ts';
@@ -73,8 +73,10 @@ interface ForgeResolvedSource {
 
 async function resolveForgeSource(app: App, plugin: StatblockForgePlugin, sourceId: string): Promise<ForgeResolvedSource | null> {
   const note = app.vault.getAbstractFileByPath(sourceId);
-  if (!(note instanceof TFile) || note.extension.toLowerCase() !== 'md' || !readForgeTemplateLink(app, note)) return null;
-  const templateResolution = await resolveForgeTemplateForNote(app, note);
+  if (!(note instanceof TFile) || note.extension.toLowerCase() !== 'md') return null;
+  const link = await readForgeTemplateLinkForNote(app, note);
+  if (!link) return null;
+  const templateResolution = await resolveForgeTemplateLink(app, link);
   if (templateResolution.status !== 'linked') return null;
 
   const templateFile = templateResolution.file;

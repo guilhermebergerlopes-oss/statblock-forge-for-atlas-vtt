@@ -3,7 +3,8 @@ import type StatblockForgePlugin from '../../main';
 import { createForgeLayout, headerFieldForPart, parseForgeLayout, type ForgeTemplate, type JsonRecord } from '../templates/forgeTemplate.ts';
 import { parseTemplateFileText } from '../templates/forgeFileFormat.ts';
 import { applyPinnedTemplateImages, pinnedTemplateImageValue } from '../templates/imageFieldModel.ts';
-import { readForgeTemplateLink, resolveForgeTemplateForNote } from './forgeTemplateLinkResolver.ts';
+import { readForgeTemplateLink, readForgeTemplateLinkForNote, resolveForgeTemplateLink } from './forgeTemplateLinkResolver.ts';
+import { readMarkdownFrontmatter } from '../statblocks/markdownFrontmatter.ts';
 import { loadStatblockSource } from '../statblocks/statblockDataSources.ts';
 import { forgeRestDataWithResources } from '../statblocks/forgeResourceValues.ts';
 import { projectForgeStatblockDataForLegacyNote } from './atlasTemplateAdapter.ts';
@@ -55,8 +56,10 @@ interface ForgeResolvedSource {
 
 async function resolveForgeSource(app: App, plugin: StatblockForgePlugin, sourceId: string): Promise<ForgeResolvedSource | null> {
   const note = app.vault.getAbstractFileByPath(sourceId);
-  if (!(note instanceof TFile) || note.extension.toLowerCase() !== 'md' || !readForgeTemplateLink(app, note)) return null;
-  const templateResolution = await resolveForgeTemplateForNote(app, note);
+  if (!(note instanceof TFile) || note.extension.toLowerCase() !== 'md') return null;
+  const link = await readForgeTemplateLinkForNote(app, note);
+  if (!link) return null;
+  const templateResolution = await resolveForgeTemplateLink(app, link);
   if (templateResolution.status !== 'linked') return null;
 
   const templateFile = templateResolution.file;
@@ -95,23 +98,20 @@ export async function readForgeStatblockPickerEntries(
   app: App,
   plugin: StatblockForgePlugin,
 ): Promise<ForgeStatblockPickerEntry[]> {
-  const files = app.vault.getMarkdownFiles().filter((file) => readForgeTemplateLink(app, file)?.version === 2);
-  // Atlas builds its Link Statblock rows from the note frontmatter, not from
-  // the resolved Forge data snapshot. Match that same source exactly: the
-  // snapshot can contain normalized/formula values which are not displayed by
-  // Atlas' statblockNoteEntries parser and therefore caused the Forge badge to
-  // miss otherwise valid rows.
-  const entries = files.map((file): ForgeStatblockPickerEntry => {
-    const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-    const fields: JsonRecord = frontmatter && typeof frontmatter === 'object'
-      ? { ...(frontmatter as Record<string, unknown>) }
-      : {};
+  const files = app.vault.getMarkdownFiles();
+  // Read the YAML directly. A closed note may not yet exist in MetadataCache,
+  // so the picker must not silently omit an otherwise valid Forge statblock.
+  const entries = (await Promise.all(files.map(async (file): Promise<ForgeStatblockPickerEntry | null> => {
+    const link = await readForgeTemplateLinkForNote(app, file);
+    if (link?.version !== 2) return null;
+    let fields: JsonRecord = {};
+    try { fields = { ...await readMarkdownFrontmatter(app, file) }; } catch { /* The link resolver already tried the cache fallback. */ }
     return {
       path: file.path,
       name: forgePickerScalar(fields.name) ?? file.basename,
       detail: forgePickerDetail({ path: file.path, fields }),
     };
-  });
+  }))).filter((entry): entry is ForgeStatblockPickerEntry => entry !== null);
   return entries.sort((left, right) => left.name.localeCompare(right.name));
 }
 
@@ -398,5 +398,13 @@ export function isForgeNativeV2Statblock(app: App, sourcePath: string): boolean 
   const file = app.vault.getAbstractFileByPath(sourcePath.split('#', 1)[0]!);
   if (!(file instanceof TFile)) return false;
   const link = readForgeTemplateLink(app, file);
+  return link?.version === 2 && !link.atlasTemplateId;
+}
+
+/** Async variant for renderer entry points; it works before MetadataCache has indexed the note. */
+export async function isForgeNativeV2StatblockFromSource(app: App, sourcePath: string): Promise<boolean> {
+  const file = app.vault.getAbstractFileByPath(sourcePath.split('#', 1)[0]!);
+  if (!(file instanceof TFile) || file.extension.toLowerCase() !== 'md') return false;
+  const link = await readForgeTemplateLinkForNote(app, file);
   return link?.version === 2 && !link.atlasTemplateId;
 }

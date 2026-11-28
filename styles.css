@@ -2032,7 +2032,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   overscroll-behavior-y: auto;
   scrollbar-width: thin;
 }
-.statblock-forge__render-view > .statblock-forge__final-card {
+.statblock-forge__render-view .statblock-forge__sheet-scale-wrapper > .statblock-forge__final-card {
   flex: 0 0 auto;
 }
 /* Keep folded-Section reflow from changing the browser's chosen scroll anchor.
@@ -6816,7 +6816,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
      the renderer preserves the containing scroll positions explicitly. */
   overflow-anchor: none;
 }
-.statblock-forge__render-view > .statblock-forge__final-card {
+.statblock-forge__render-view .statblock-forge__sheet-scale-wrapper > .statblock-forge__final-card {
   box-sizing: border-box;
   width: var(--statblock-forge-sheet-width, 560px);
   min-width: var(--statblock-forge-sheet-width, 560px);
@@ -7303,6 +7303,22 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   max-height: 100%;
   min-height: 0;
   overflow: hidden;
+}
+
+/* Stacked note mode: the render surface has intrinsic height, so its sheet
+   viewport must have a bounded height of its own. A flex: 1 1 0 viewport in
+   this auto-height column collapses to zero, leaving only the zoom toolbar
+   visible and pushing the Markdown properties below an empty area. */
+.workspace-leaf-content.statblock-forge__note-layout--stacked .statblock-forge__note-panel > .statblock-forge__render-view > .statblock-forge__sheet-controls + .statblock-forge__sheet-viewport {
+  flex: 0 0 auto;
+  width: 100%;
+  height: min(94vh, 88rem);
+  height: min(94dvh, 88rem);
+  min-height: min(86vh, 56rem);
+  min-height: min(86dvh, 56rem);
+  max-height: 94vh;
+  max-height: 94dvh;
+  overflow: auto;
 }
 
 /* Stacked note mode: keep natural content height and let the Obsidian view
@@ -9655,3 +9671,229 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__dice-display-preview-row { display: flex; align-items: center; gap: 0.65rem; min-height: 2rem; color: var(--text-muted); }
 .statblock-forge__dice-display-preview { display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; min-height: 1.75rem; padding: 0.1rem 0.35rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); color: var(--text-normal); font-size: var(--font-ui-small); }
 .statblock-forge__dice-display-preview .statblock-forge__dice-display-icon { width: 1.5rem; height: 1.5rem; }
+
+/* Identical-size statblock viewport with touch-friendly zoom and pan. */
+.statblock-forge__sheet-zoom-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.25rem 0 0.45rem;
+}
+.statblock-forge__sheet-zoom-caption,
+.statblock-forge__sheet-zoom-value {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.statblock-forge__sheet-zoom-value {
+  min-width: 3.2rem;
+  text-align: center;
+  color: var(--text-normal);
+}
+.statblock-forge__sheet-zoom-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.35rem;
+  min-height: 2.15rem;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  line-height: 1;
+  touch-action: manipulation;
+}
+.statblock-forge__sheet-zoom-button:disabled { opacity: 0.45; cursor: default; }
+.statblock-forge__sheet-viewport--panning,
+.statblock-forge__sheet-viewport--panning * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+.statblock-forge__sheet-viewport {
+  position: relative;
+  display: block;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: none;
+  scrollbar-width: thin;
+  overflow-anchor: none;
+}
+.statblock-forge__sheet-scale-wrapper {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  width: max-content;
+  min-width: 0;
+  overflow: visible;
+}
+.statblock-forge__sheet-scale-wrapper > .statblock-forge__final-card {
+  display: block;
+  flex: 0 0 auto;
+  transform-origin: top left;
+  margin: 0;
+}
+.statblock-forge__render-view > .statblock-forge__sheet-viewport {
+  flex: 1 1 0;
+}
+@media (max-width: 600px) {
+  .statblock-forge__sheet-zoom-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    justify-content: center;
+    padding: 0.35rem;
+    background: var(--background-primary);
+    border-bottom: 1px solid var(--background-modifier-border);
+  }
+  .statblock-forge__sheet-zoom-button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+}
+
+/* Embedded DRT sheets use the exact Template layout on narrow screens.
+   Mobile media queries must not reflow or resize the rendered statblock;
+   users navigate the original sheet with the surrounding zoom/pan viewport. */
+.statblock-forge__render-view--fixed-layout .statblock-forge__final-card {
+  padding: 0;
+}
+.statblock-forge__render-view--fixed-layout .atlas-statblock-body.statblock-forge__preview-body {
+  padding: 1rem;
+}
+.statblock-forge__render-view--fixed-layout .atlas-sb-header > .atlas-sb-item[data-block="image"] {
+  width: 4.5rem;
+  margin: 0 0 0.75rem 0.75rem;
+}
+.statblock-forge__render-view--fixed-layout .atlas-sb-header > .atlas-sb-item[data-block="image"] > .statblock-forge__header-token,
+.statblock-forge__render-view--fixed-layout .atlas-sb-header > .atlas-sb-item[data-block="image"] .statblock-forge__image-socket,
+.statblock-forge__render-view--fixed-layout .atlas-sb-header > .atlas-sb-item[data-block="image"] .statblock-forge__image-socket-frame {
+  width: 4.5rem;
+  max-width: 4.5rem;
+}
+.statblock-forge__render-view--fixed-layout .atlas-sb-header > .atlas-sb-item[data-block="image"] .statblock-forge__image-socket-prompt {
+  max-width: 4.5rem;
+}
+.statblock-forge__render-view--fixed-layout .atlas-sb-header:has(> .atlas-sb-item[data-block="image"]) .atlas-sb-header__subtitle,
+.statblock-forge__render-view--fixed-layout .atlas-sb-header:has(> .atlas-sb-item[data-block="image"]) > .atlas-sb-item[data-block="stat"] {
+  max-width: calc(100% - 5.25rem);
+}
+.statblock-forge__render-view--fixed-layout.statblock-forge .atlas-sb-pane-entry__part {
+  grid-template-columns: minmax(0, auto) minmax(4rem, auto);
+  flex: 0 1 11rem;
+  gap: 0.2rem 0.35rem;
+}
+.statblock-forge__render-view--fixed-layout.statblock-forge .atlas-sb-pane-entry__counter-part {
+  grid-template-columns: auto auto minmax(0, 1fr);
+}
+
+
+
+/* Visible diagnostics replace a silently missing Forge statblock with an actionable explanation. */
+.statblock-forge__note-diagnostic {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+  color: var(--text-normal);
+  background: var(--background-secondary);
+  border-inline-start: 3px solid var(--text-warning);
+}
+.statblock-forge__note-diagnostic p {
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.statblock-forge__note-diagnostic button {
+  min-height: 34px;
+  padding: 6px 12px;
+}
+
+
+/* Compact statblock controls: the actions menu and all zoom controls share one
+   toolbar row. The sheet viewport receives more of the available vertical space. */
+.statblock-forge__sheet-controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0.15rem 0 0.35rem;
+}
+.statblock-forge__sheet-controls > .statblock-forge__card-actions-row {
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 2.1rem;
+  margin: 0;
+}
+.statblock-forge__sheet-controls > .statblock-forge__sheet-zoom-toolbar {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  padding: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.statblock-forge__sheet-controls > .statblock-forge__sheet-zoom-toolbar::-webkit-scrollbar {
+  display: none;
+}
+.statblock-forge__sheet-controls .statblock-forge__sheet-zoom-value {
+  min-width: 2.8rem;
+}
+@media (max-width: 600px) {
+  .statblock-forge__sheet-controls {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    gap: 0.25rem;
+    padding: 0.2rem 0.1rem;
+    background: var(--background-primary);
+    border-bottom: 1px solid var(--background-modifier-border);
+  }
+  .statblock-forge__sheet-controls > .statblock-forge__sheet-zoom-toolbar {
+    position: static;
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    background: transparent;
+    border: 0;
+  }
+  .statblock-forge__sheet-controls .statblock-forge__card-actions-trigger {
+    width: 2.15rem;
+    height: 2.15rem;
+  }
+  .statblock-forge__sheet-controls .statblock-forge__sheet-zoom-button {
+    flex: 0 0 auto;
+    min-width: 2.15rem;
+    min-height: 2.15rem;
+    padding: 0.2rem 0.35rem;
+    font-size: var(--font-ui-small);
+  }
+  .statblock-forge__sheet-controls .statblock-forge__sheet-zoom-value,
+  .statblock-forge__sheet-controls .statblock-forge__card-actions-trigger {
+    flex: 0 0 auto;
+  }
+  .statblock-forge__sheet-controls .statblock-forge__sheet-zoom-caption {
+    display: none;
+  }
+}
+

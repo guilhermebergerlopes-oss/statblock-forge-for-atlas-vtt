@@ -1,7 +1,9 @@
-import { MarkdownView, TFile, type App, type WorkspaceLeaf } from 'obsidian';
+import { MarkdownView, Platform, TFile, type App, type WorkspaceLeaf } from 'obsidian';
 import type StatblockForgePlugin from '../../main';
 import { registerExistingForgeStatblocksInAtlasPicker, registerForgeStatblockNoteInAtlasPicker } from '../atlas/forgeAtlasStatblockRegistration.ts';
-import { readForgeTemplateLink, resolveForgeTemplateForNote } from '../atlas/forgeTemplateLinkResolver.ts';
+import { readForgeTemplateLinkForNote, resolveForgeTemplateLink } from '../atlas/forgeTemplateLinkResolver.ts';
+import { readMarkdownFrontmatter } from '../statblocks/markdownFrontmatter.ts';
+import { isRecord } from '../templates/forgeTemplate.ts';
 import type { JsonRecord } from '../templates/forgeTemplate.ts';
 import { StatblockRenderSurface } from './StatblockRenderSurface.ts';
 import { StatblockMarkdownFieldsPanel } from './StatblockMarkdownFieldsPanel.ts';
@@ -35,7 +37,12 @@ class StatblockNotePanel {
     this.host.setAttribute('aria-label', plugin.settings.language === 'pt-BR' ? 'Editor de statblock' : 'Statblock editor');
     this.view.contentEl.appendChild(this.host);
     this.view.containerEl.classList.add(NOTE_LAYOUT_CLASS);
-    this.surface = new StatblockRenderSurface(plugin.app, plugin, this.host);
+    this.surface = new StatblockRenderSurface(plugin.app, plugin, this.host, {
+      // Mobile renders Forge-native sheets but must not expose Atlas-only actions
+      // or controls that depend on the Atlas Desktop runtime.
+      showAtlasActions: !Platform.isMobile,
+      showSheetWidthControl: !Platform.isMobile,
+    });
     this.resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.measure());
     this.resizeObserver?.observe(this.view.contentEl);
     this.measure();
@@ -94,11 +101,20 @@ class StatblockNotePanel {
 export class StatblockNotePanels {
   private readonly panels = new Map<MarkdownView, StatblockNotePanel>();
   private readonly markdownPanels = new Map<MarkdownView, StatblockMarkdownFieldsPanel>();
+  private readonly diagnostics = new Map<MarkdownView, HTMLElement>();
   private readonly stops: Array<() => void> = [];
   private generation = 0;
   private started = false;
 
-  constructor(private readonly app: App, private readonly plugin: StatblockForgePlugin) {}
+  constructor(
+    private readonly app: App,
+    private readonly plugin: StatblockForgePlugin,
+    private readonly options: { syncAtlasPicker?: boolean } = {},
+  ) {}
+
+  private get shouldSyncAtlasPicker(): boolean {
+    return this.options.syncAtlasPicker ?? !Platform.isMobile;
+  }
 
   start(): void {
     if (this.started) return;
@@ -108,7 +124,7 @@ export class StatblockNotePanels {
     const active = this.app.workspace.on('active-leaf-change', refresh);
     const opened = this.app.workspace.on('file-open', refresh);
     const metadata = this.app.metadataCache.on('changed', (file) => {
-      this.registerStatblockForAtlasPicker(file);
+      if (this.shouldSyncAtlasPicker) this.registerStatblockForAtlasPicker(file);
       refresh(file.path);
     });
     const renamed = this.app.vault.on('rename', refresh);
@@ -124,9 +140,9 @@ export class StatblockNotePanels {
     const registerExisting = (): void => {
       if (!this.started) return;
       // Atlas' native Link Statblock dialog discovers notes with `statblock: true`.
-      // Migrate pre-marker Forge v2 notes from the always-started note-panel service,
-      // rather than relying on the optional Ctrl-hover preview bridge to be active.
-      void registerExistingForgeStatblocksInAtlasPicker(this.app).then((summary) => {
+      // This is a Desktop-only side effect; Mobile still runs the Forge note-panel
+      // renderer below, but must not attempt to register files in Atlas.
+      if (this.shouldSyncAtlasPicker) void registerExistingForgeStatblocksInAtlasPicker(this.app).then((summary) => {
         if (summary.registered > 0) {
           console.info(`[Statblock Forge] Registered ${summary.registered} existing Forge statblock(s) in Atlas' Link Statblock list.`);
         }
@@ -141,6 +157,9 @@ export class StatblockNotePanels {
       });
       refresh();
     };
+    // Run an immediate pass as well as the layout-ready pass. Notes opened before
+    // the initial layout event are therefore not dependent on a later tab change.
+    refresh();
     // `resolved` covers large Vaults where the initial metadata scan can finish
     // after workspace layout readiness. The registration helper coalesces both calls.
     const resolved = this.app.metadataCache.on('resolved', registerExisting);
@@ -149,7 +168,7 @@ export class StatblockNotePanels {
   }
 
   private registerStatblockForAtlasPicker(file: TFile): void {
-    if (!this.started || file.extension.toLowerCase() !== 'md') return;
+    if (!this.started || !this.shouldSyncAtlasPicker || file.extension.toLowerCase() !== 'md') return;
     void registerForgeStatblockNoteInAtlasPicker(this.app, file).then((result) => {
       if (result === 'conflict') {
         console.warn(`[Statblock Forge] Could not add "${file.path}" to Atlas' Link Statblock list because it already has a different \`statblock\` value. The existing value was preserved.`);
@@ -166,6 +185,8 @@ export class StatblockNotePanels {
     this.panels.clear();
     for (const panel of this.markdownPanels.values()) panel.detach();
     this.markdownPanels.clear();
+    for (const panel of this.diagnostics.values()) panel.remove();
+    this.diagnostics.clear();
     this.started = false;
   }
 
@@ -187,6 +208,11 @@ export class StatblockNotePanels {
       if (seen.has(view)) continue;
       this.markdownPanels.delete(view);
       panel.detach();
+    }
+    for (const [view, panel] of this.diagnostics) {
+      if (seen.has(view)) continue;
+      this.diagnostics.delete(view);
+      panel.remove();
     }
   }
 
@@ -224,7 +250,7 @@ export class StatblockNotePanels {
   ): Promise<boolean> {
     const view = leaf.view;
     if (!(view instanceof MarkdownView) || source.extension.toLowerCase() !== 'md') return false;
-    const link = readForgeTemplateLink(this.app, source);
+    const link = await readForgeTemplateLinkForNote(this.app, source);
     const manual = link?.version !== 2;
     const markdownPanel = this.markdownPanels.get(view);
     if (markdownPanel) {
@@ -250,6 +276,7 @@ export class StatblockNotePanels {
     const file = view.file;
     const current = this.panels.get(view);
     if (!(file instanceof TFile) || file.extension.toLowerCase() !== 'md') {
+      this.clearDiagnostic(view);
       if (current) {
         this.panels.delete(view);
         await current.detach();
@@ -268,11 +295,30 @@ export class StatblockNotePanels {
     if (changedPath === file.path && current?.belongsTo(file.path)
       && current.consumeOwnSourceMetadataRefresh(file.path)) return;
 
-    const link = readForgeTemplateLink(this.app, file);
+    let noteFrontmatter: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    let frontmatterReadError: unknown = null;
+    try { noteFrontmatter = await readMarkdownFrontmatter(this.app, file); } catch (error) { frontmatterReadError = error; }
+    if (generation !== this.generation || view.file?.path !== file.path) return;
+    const hasExplicitForgeLink = isRecord(noteFrontmatter) && Object.prototype.hasOwnProperty.call(noteFrontmatter, 'statblock-forge');
+    const link = await readForgeTemplateLinkForNote(this.app, file);
+    if (generation !== this.generation || view.file?.path !== file.path) return;
+    if (!link) {
+      if (hasExplicitForgeLink) this.showDiagnostic(view, this.plugin.settings.language === 'pt-BR'
+        ? 'O vínculo do Template Forge nesta nota é inválido. Confira statblock-forge.format, version, templatePath e templateId.'
+        : 'The Forge Template link in this note is invalid. Check statblock-forge.format, version, templatePath and templateId.');
+      else if (frontmatterReadError && !isRecord(this.app.metadataCache.getFileCache(file)?.frontmatter)) {
+        const detail = frontmatterReadError instanceof Error ? frontmatterReadError.message : String(frontmatterReadError);
+        this.showDiagnostic(view, this.plugin.settings.language === 'pt-BR'
+          ? `Não foi possível ler as propriedades YAML desta nota: ${detail}`
+          : `The note's YAML properties could not be read: ${detail}`);
+      } else this.clearDiagnostic(view);
+    } else {
+      this.clearDiagnostic(view);
+    }
     // Atlas-linked v1 notes use Atlas' native card. Atlas does not expose a
     // public renderer-extension API, so Forge adds a small Markdown-only editor
     // beneath the native card instead of mounting a duplicate full statblock.
-    if (link?.version === 1) {
+    if (link?.version === 1 && this.shouldSyncAtlasPicker) {
       if (current && current.manual && current.belongsTo(file.path)) {
         const markdownPanel = this.markdownPanels.get(view);
         if (markdownPanel) {
@@ -286,9 +332,10 @@ export class StatblockNotePanels {
         this.panels.delete(view);
         await current.detach();
       }
-      const resolution = await resolveForgeTemplateForNote(this.app, file);
+      const resolution = await resolveForgeTemplateLink(this.app, link);
       if (generation !== this.generation || view.file?.path !== file.path) return;
       if (resolution.status !== 'linked') {
+        this.showResolutionDiagnostic(view, resolution);
         const markdownPanel = this.markdownPanels.get(view);
         if (markdownPanel) {
           this.markdownPanels.delete(view);
@@ -307,6 +354,7 @@ export class StatblockNotePanels {
         this.markdownPanels.delete(view);
         existingMarkdownPanel.detach();
       }
+      this.clearDiagnostic(view);
       const markdownPanel = new StatblockMarkdownFieldsPanel(view, this.app, file, resolution.file, this.plugin.settings.language);
       this.markdownPanels.set(view, markdownPanel);
       return;
@@ -317,7 +365,8 @@ export class StatblockNotePanels {
       this.markdownPanels.delete(view);
       markdownPanel.detach();
     }
-    if (!link || link.version !== 2) {
+    const renderForgeNativeOnMobile = link?.version === 1 && !this.shouldSyncAtlasPicker;
+    if (!link || (link.version !== 2 && !renderForgeNativeOnMobile)) {
       if (current && current.manual && current.belongsTo(file.path)) {
         if (changedPath === file.path) await current.refresh();
         return;
@@ -329,9 +378,10 @@ export class StatblockNotePanels {
       return;
     }
 
-    const resolution = await resolveForgeTemplateForNote(this.app, file);
+    const resolution = await resolveForgeTemplateLink(this.app, link);
     if (generation !== this.generation || view.file?.path !== file.path) return;
     if (resolution.status !== 'linked') {
+      this.showResolutionDiagnostic(view, resolution);
       const latest = this.panels.get(view);
       if (latest && !latest.manual) {
         this.panels.delete(view);
@@ -355,6 +405,56 @@ export class StatblockNotePanels {
       this.panels.delete(view);
       await latest.detach();
     }
+    this.clearDiagnostic(view);
     this.panels.set(view, new StatblockNotePanel(view, this.plugin, file, resolution.file, undefined, false));
+  }
+
+  private clearDiagnostic(view: MarkdownView): void {
+    const panel = this.diagnostics.get(view);
+    if (!panel) return;
+    this.diagnostics.delete(view);
+    panel.remove();
+    if (!this.panels.has(view) && !this.markdownPanels.has(view)) {
+      view.containerEl.classList.remove(NOTE_LAYOUT_CLASS, NOTE_STACKED_CLASS);
+    }
+  }
+
+  private showDiagnostic(view: MarkdownView, message: string): void {
+    this.clearDiagnostic(view);
+    const panel = document.createElement('aside');
+    panel.className = 'statblock-forge__note-panel statblock-forge__note-diagnostic';
+    panel.setAttribute('role', 'status');
+    const heading = document.createElement('strong');
+    heading.textContent = this.plugin.settings.language === 'pt-BR' ? 'Statblock Forge não conseguiu carregar esta ficha' : 'Statblock Forge could not load this sheet';
+    const detail = document.createElement('p');
+    detail.textContent = message;
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = this.plugin.settings.language === 'pt-BR' ? 'Tentar novamente' : 'Try again';
+    retry.addEventListener('click', () => this.refresh(view.file?.path));
+    panel.append(heading, detail, retry);
+    view.contentEl.appendChild(panel);
+    view.containerEl.classList.add(NOTE_LAYOUT_CLASS);
+    view.containerEl.classList.toggle(NOTE_STACKED_CLASS, view.contentEl.clientWidth > 0 && view.contentEl.clientWidth < 1100);
+    this.diagnostics.set(view, panel);
+  }
+
+  private showResolutionDiagnostic(
+    view: MarkdownView,
+    resolution: Awaited<ReturnType<typeof resolveForgeTemplateLink>>,
+  ): void {
+    if (resolution.status === 'missing') {
+      this.showDiagnostic(view, this.plugin.settings.language === 'pt-BR'
+        ? `O Template "${resolution.link.templatePath}" (ID ${resolution.link.templateId}) não está instalado neste Vault. Baixe-o pela sessão do DRT ou restaure-o na pasta de Templates do Forge.`
+        : `The linked Template "${resolution.link.templatePath}" (ID ${resolution.link.templateId}) is not installed in this Vault. Download it from the DRT session or restore it to the Forge Template folder.`);
+    } else if (resolution.status === 'ambiguous') {
+      this.showDiagnostic(view, this.plugin.settings.language === 'pt-BR'
+        ? `Mais de um Template instalado possui o ID ${resolution.link.templateId}. Mantenha apenas um arquivo .forgetemplate correspondente. Candidatos: ${resolution.candidates.join(', ')}`
+        : `More than one installed Template has ID ${resolution.link.templateId}. Keep only one matching .forgetemplate file. Candidates: ${resolution.candidates.join(', ')}`);
+    } else {
+      this.showDiagnostic(view, this.plugin.settings.language === 'pt-BR'
+        ? 'Não foi possível resolver o vínculo do Template Forge. Confira o YAML da nota e o arquivo .forgetemplate instalado.'
+        : 'The Forge Template link could not be resolved. Check the note frontmatter and the installed .forgetemplate file.');
+    }
   }
 }

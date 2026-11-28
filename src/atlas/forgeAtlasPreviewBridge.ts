@@ -1,7 +1,7 @@
 import type { App, EventRef, WorkspaceLeaf } from 'obsidian';
 import type StatblockForgePlugin from '../../main';
 import { getAtlasMapViewContexts, inspectAtlasRuntime } from './atlasRuntime.ts';
-import { isForgeNativeV2Statblock } from './atlasForgePreviewRenderer.ts';
+import { isForgeNativeV2StatblockFromSource } from './atlasForgePreviewRenderer.ts';
 import { startForgeAtlasStatblockLinkDialogBridge } from './forgeStatblockLinkDialogBridge.ts';
 import type { AtlasDiceTokenRollContextLike } from './atlasDiceRuntime.ts';
 import {
@@ -101,7 +101,7 @@ export function installForgePreviewHooksForManager(
     }
 
     const sourcePath = notePathWithoutHeading(pin.notePath);
-    if (!isForgeNativeV2Statblock(app, sourcePath)) {
+    if (!await isForgeNativeV2StatblockFromSource(app, sourcePath)) {
       return originalShowOrCreatePreview.call(manager, pin, screenX, screenY, sourceLeaf, originContext);
     }
 

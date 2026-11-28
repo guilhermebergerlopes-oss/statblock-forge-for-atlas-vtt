@@ -1,8 +1,11 @@
 import { sha256Hex } from '../utils/sha256.ts';
-import type { App, TFile } from 'obsidian';
+import { TFile, TFolder, type App } from 'obsidian';
 import { headerFieldForPart, isRecord, type ForgeField, type ForgeTemplate, type JsonRecord } from '../templates/forgeTemplate.ts';
 import { parseTemplateFileText } from '../templates/forgeFileFormat.ts';
-import { resolveForgeTemplateForNote } from '../atlas/forgeTemplateLinkResolver.ts';
+import { createTemplateBackupEnvelope, serializeTemplateBackup } from '../templates/templateBackup.ts';
+import { resolveForgeTemplateLink } from '../atlas/forgeTemplateLinkResolver.ts';
+import { forgeStatblockTemplateLinkFromFrontmatter } from '../statblocks/forgeTemplateLink.ts';
+import { readMarkdownFrontmatter } from '../statblocks/markdownFrontmatter.ts';
 import { createLoadedStatblockSource } from '../statblocks/statblockDataSources.ts';
 import { forgeRestDataWithResources, FORGE_RESOURCE_VALUES_KEY, forgeTrackedResourceForField } from '../statblocks/forgeResourceValues.ts';
 import { diceFieldFormula, diceFieldFormulaReferences, hasDiceFieldFormula, resolveDiceFieldFormula } from '../statblocks/diceFieldFormulaModel.ts';
@@ -194,6 +197,43 @@ export interface DiceTogetherSharedRollPresentationRequest {
   result: DiceTogetherAtlasRollResult;
 }
 
+/** A signed-by-digest, portable copy of a GM-approved Forge Template. */
+export interface DiceTogetherSessionTemplatePackageV1 {
+  version: 1;
+  templateId: string;
+  templateName: string;
+  fileName: string;
+  templateFingerprint: string;
+  sha256: string;
+  sizeBytes: number;
+  contents: string;
+}
+
+export interface DiceTogetherSessionTemplateInstallInspectionV1 {
+  status: 'new' | 'identical' | 'conflict';
+  targetPath: string;
+  existingPath?: string;
+  existingTemplateId?: string;
+  existingName?: string;
+  existingSha256?: string;
+}
+
+export interface DiceTogetherSessionTemplateInstallResultV1 {
+  path: string;
+  replaced: boolean;
+  backupPath?: string;
+}
+
+
+export interface DiceTogetherMountedStatblockHandle {
+  refresh(): Promise<void>;
+  dispose(): Promise<void>;
+}
+
+interface DiceTogetherRenderSurfaceAdapter extends DiceTogetherMountedStatblockHandle {
+  loadPaths(sourcePath: string, templatePath: string): Promise<void>;
+}
+
 export interface DiceTogetherForgeApiV3 extends Omit<DiceTogetherForgeApiV1, 'apiVersion' | 'readCharacter' | 'prepareDiceFieldRoll'> {
   readonly apiVersion: 3;
   listTemplateRollContractDescriptors(options?: { offset?: number; limit?: number }): Promise<DiceTogetherTemplateRollDescriptorPageV1>;
@@ -213,10 +253,18 @@ export interface DiceTogetherForgeApiV3 extends Omit<DiceTogetherForgeApiV1, 'ap
   } | null>;
   /** Returns all resolvable reference candidates without requiring every optional character value to exist locally. */
   collectDiceFieldReferenceCandidates(characterId: string, fieldKey: string): Promise<DiceTogetherFieldReferenceCandidatesV3 | null>;
+  /** Exports the exact Template selected for this session as a permanent-install package. */
+  exportSessionTemplatePackage(templateId: string): Promise<DiceTogetherSessionTemplatePackageV1 | null>;
+  /** Checks ID/path collisions before the player is asked to confirm replacement. */
+  inspectSessionTemplateInstall(pkg: DiceTogetherSessionTemplatePackageV1): Promise<DiceTogetherSessionTemplateInstallInspectionV1>;
+  /** Installs a session Template into the normal Forge Template folder, creating a backup on replacement. */
+  installSessionTemplatePackage(pkg: DiceTogetherSessionTemplatePackageV1, overwrite?: { path: string; sha256: string }): Promise<DiceTogetherSessionTemplateInstallResultV1>;
   /** Optional: rolls via Atlas DiceTool so Atlas shows and logs the exact same GM result. */
   rollOnAtlas?(request: DiceTogetherAtlasRollRequest): Promise<DiceTogetherAtlasRollResult | null> | DiceTogetherAtlasRollResult | null;
   /** Optional: presents the host-authoritative result in the originating player's Forge window. */
   showDiceRollTogetherResult?(request: DiceTogetherSharedRollPresentationRequest): void;
+  /** Mounts the canonical Forge renderer into a caller-owned host; the caller must dispose the returned handle. */
+  mountCharacterStatblock?(characterId: string, container: HTMLElement): Promise<DiceTogetherMountedStatblockHandle>;
   /** Refreshes the local Forge render surface after a remote Rest updates the source note. */
   refreshCharacter?(characterId: string): Promise<void> | void;
 }
@@ -386,6 +434,21 @@ function makeSnapshotTemplate(template: ForgeTemplate): DiceTogetherCharacterSna
   };
 }
 
+function safeTemplateFileName(value: string): string {
+  const cleaned = value.normalize('NFKC').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').replace(/\s+/g, ' ').trim();
+  const base = cleaned.replace(/\.forgetemplate$/i, '').replace(/[. ]+$/g, '').slice(0, 100);
+  if (!base || base === '.' || base === '..') throw new Error('The session Template filename is invalid.');
+  return base;
+}
+
+function normalizeTemplateInstallFolder(value: string): string {
+  const normalized = value.replace(/\\/g, '/').split('/').filter(Boolean).join('/');
+  if (!normalized || normalized.split('/').some((part) => part === '.' || part === '..')) {
+    throw new Error('The Forge Template folder setting is invalid.');
+  }
+  return normalized;
+}
+
 /**
  * Public, versioned integration provider for Dice Roll Together. It only exposes
  * Forge-native Markdown statblocks and persists Rest with a write-ahead journal.
@@ -398,7 +461,10 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
   private readonly getLanguage: () => 'en' | 'pt-BR';
   private readonly presentSharedRollResult?: ForgeSharedRollResultPresenter;
   private readonly onRefreshCharacter?: (characterId: string) => Promise<void> | void;
+  private readonly getTemplateFolder: () => string;
+  private readonly createRenderSurface?: (container: HTMLElement) => DiceTogetherRenderSurfaceAdapter;
   private readonly characterTails = new Map<string, Promise<void>>();
+  private readonly embeddedSurfaces = new Map<string, Set<DiceTogetherRenderSurfaceAdapter>>();
   private templateDescriptorCache: { signature: string; items: DiceTogetherTemplateRollDescriptorV1[] } | null = null;
   private recovering: Promise<void> | null = null;
 
@@ -409,6 +475,8 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
     getLanguage?: () => 'en' | 'pt-BR';
     presentSharedRollResult?: ForgeSharedRollResultPresenter;
     refreshCharacter?: (characterId: string) => Promise<void> | void;
+    getTemplateFolder?: () => string;
+    createRenderSurface?: (container: HTMLElement) => DiceTogetherRenderSurfaceAdapter;
   }) {
     this.app = input.app;
     this.store = readStore(input.initialStore);
@@ -416,11 +484,195 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
     this.getLanguage = input.getLanguage ?? (() => 'en');
     this.presentSharedRollResult = input.presentSharedRollResult;
     this.onRefreshCharacter = input.refreshCharacter;
+    this.getTemplateFolder = input.getTemplateFolder ?? (() => 'atlas-vtt/statblock-templates');
+    this.createRenderSurface = input.createRenderSurface;
   }
 
   async refreshCharacter(characterId: string): Promise<void> {
     if (!text(characterId, 2048)) return;
     await this.onRefreshCharacter?.(characterId);
+    const surfaces = [...(this.embeddedSurfaces.get(characterId) ?? [])];
+    await Promise.all(surfaces.map(async (surface) => {
+      try { await surface.refresh(); }
+      catch (error) { console.error('Statblock Forge: an embedded character sheet could not refresh after a remote update.', error); }
+    }));
+  }
+
+  /** Mounts the same canonical statblock renderer used by Forge views into the DRT player sheet tab. */
+  async mountCharacterStatblock(characterId: string, container: HTMLElement): Promise<DiceTogetherMountedStatblockHandle> {
+    if (!text(characterId, 2048)) throw new Error('The selected Forge character ID is invalid.');
+    if (!container || typeof container.replaceChildren !== 'function') throw new Error('A valid statblock render container is required.');
+    if (!this.createRenderSurface) throw new Error('This Statblock Forge build does not expose embedded statblock rendering.');
+    const context = await this.loadContext(characterId);
+    if (!context) throw new Error('The selected Forge character or its linked Template is not available in this Vault.');
+    const surface = this.createRenderSurface(container);
+    try {
+      await surface.loadPaths(context.note.path, context.templateFile.path);
+    } catch (error) {
+      await surface.dispose().catch(() => undefined);
+      throw error;
+    }
+    let disposed = false;
+    const mounted = this.embeddedSurfaces.get(characterId) ?? new Set<DiceTogetherRenderSurfaceAdapter>();
+    mounted.add(surface);
+    this.embeddedSurfaces.set(characterId, mounted);
+    return {
+      refresh: async () => { if (!disposed) await surface.refresh(); },
+      dispose: async () => {
+        if (disposed) return;
+        disposed = true;
+        const current = this.embeddedSurfaces.get(characterId);
+        current?.delete(surface);
+        if (current?.size === 0) this.embeddedSurfaces.delete(characterId);
+        await surface.dispose();
+      },
+    };
+  }
+
+  /** Export one trusted Forge Template without including character data or local Dice Set files. */
+  async exportSessionTemplatePackage(templateId: string): Promise<DiceTogetherSessionTemplatePackageV1 | null> {
+    if (!text(templateId, 128)) return null;
+    const matches: TFile[] = [];
+    for (const file of this.app.vault.getFiles()) {
+      if (file.extension.toLowerCase() !== 'forgetemplate') continue;
+      try {
+        const parsed = parseTemplateFileText(await this.app.vault.cachedRead(file), file.extension);
+        if (parsed.fileFormat === 'forge' && parsed.template.id === templateId) matches.push(file);
+      } catch { /* A malformed unrelated Template does not block this export. */ }
+    }
+    if (matches.length > 1) throw new Error(`The GM Vault contains duplicate Forge Template IDs: ${templateId}.`);
+    const file = matches[0];
+    if (!file) return null;
+    const contents = await this.app.vault.cachedRead(file);
+    const parsed = parseTemplateFileText(contents, file.extension);
+    if (parsed.fileFormat !== 'forge' || parsed.template.id !== templateId) throw new Error('The selected file is not a valid Forge Template.');
+    const contract = await this.buildTemplateRollContract(parsed.template, file.basename, { requireDiceSet: false });
+    const sizeBytes = new TextEncoder().encode(contents).byteLength;
+    if (sizeBytes < 1 || sizeBytes > 512 * 1024) throw new Error('This Template is larger than the 512 KB session-download limit.');
+    return {
+      version: 1,
+      templateId,
+      templateName: file.basename.slice(0, 120),
+      fileName: `${safeTemplateFileName(file.basename)}.forgetemplate`,
+      templateFingerprint: contract.fingerprint,
+      sha256: hash(contents),
+      sizeBytes,
+      contents,
+    };
+  }
+
+  async inspectSessionTemplateInstall(pkg: DiceTogetherSessionTemplatePackageV1): Promise<DiceTogetherSessionTemplateInstallInspectionV1> {
+    await this.validateSessionTemplatePackage(pkg);
+    const folder = normalizeTemplateInstallFolder(this.getTemplateFolder());
+    const fileName = `${safeTemplateFileName(pkg.fileName.replace(/\.forgetemplate$/i, ''))}.forgetemplate`;
+    const targetPath = `${folder}/${fileName}`;
+    const byId: TFile[] = [];
+    for (const file of this.app.vault.getFiles()) {
+      if (file.extension.toLowerCase() !== 'forgetemplate') continue;
+      try {
+        const parsed = parseTemplateFileText(await this.app.vault.cachedRead(file), file.extension);
+        if (parsed.fileFormat === 'forge' && parsed.template.id === pkg.templateId) byId.push(file);
+      } catch { /* Leave malformed files untouched; the target path check below still protects collisions. */ }
+    }
+    if (byId.length > 1) throw new Error(`Multiple installed Templates use ID ${pkg.templateId}; resolve the duplicate before downloading.`);
+    const sameIdFile = byId[0] ?? null;
+    const targetItem = this.app.vault.getAbstractFileByPath(targetPath);
+    const existingFile = sameIdFile ?? (targetItem instanceof TFile ? targetItem : null);
+    if (targetItem instanceof TFolder && !sameIdFile) throw new Error('A folder already occupies the Template destination path.');
+    if (!existingFile) {
+      return { status: 'new', targetPath };
+    }
+    const existingContents = await this.app.vault.cachedRead(existingFile);
+    const existingSha256 = hash(existingContents);
+    let existingTemplateId: string | undefined;
+    let existingName = existingFile.basename;
+    try {
+      const parsed = parseTemplateFileText(existingContents, existingFile.extension);
+      if (parsed.fileFormat === 'forge') {
+        existingTemplateId = parsed.template.id;
+        existingName = parsed.template.name || existingFile.basename;
+      }
+    } catch { /* Invalid file can still be replaced only after explicit confirmation. */ }
+    if (existingSha256 === pkg.sha256) {
+      return { status: 'identical', targetPath: existingFile.path, existingPath: existingFile.path, existingTemplateId, existingName, existingSha256 };
+    }
+    return { status: 'conflict', targetPath: existingFile.path, existingPath: existingFile.path, existingTemplateId, existingName, existingSha256 };
+  }
+
+  async installSessionTemplatePackage(
+    pkg: DiceTogetherSessionTemplatePackageV1,
+    overwrite?: { path: string; sha256: string },
+  ): Promise<DiceTogetherSessionTemplateInstallResultV1> {
+    const inspection = await this.inspectSessionTemplateInstall(pkg);
+    if (inspection.status === 'identical') return { path: inspection.targetPath, replaced: false };
+    const folder = normalizeTemplateInstallFolder(this.getTemplateFolder());
+    await this.ensureTemplateFolder(folder);
+    if (inspection.status === 'conflict') {
+      if (!overwrite || overwrite.path !== inspection.existingPath || overwrite.sha256 !== inspection.existingSha256) {
+        throw new Error('Replacing an existing Template requires an explicit confirmation for the current file version.');
+      }
+      const existing = this.app.vault.getAbstractFileByPath(inspection.existingPath ?? '');
+      if (!(existing instanceof TFile)) throw new Error('The existing Template changed before replacement. Nothing was modified.');
+      const previousContents = await this.app.vault.read(existing);
+      if (hash(previousContents) !== overwrite.sha256) throw new Error('The existing Template changed after confirmation. Nothing was modified.');
+      const backupDirectory = `${folder}/.statblock-forge/backups`;
+      await this.ensureTemplateFolder(backupDirectory);
+      const backupStamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const backupBase = `${safeTemplateFileName(existing.basename)}-${backupStamp}-${overwrite.sha256.slice(0, 8)}`;
+      let backupPath = `${backupDirectory}/${backupBase}.forgetemplate.bak`;
+      let backupSuffix = 2;
+      while (this.app.vault.getAbstractFileByPath(backupPath)) {
+        backupPath = `${backupDirectory}/${backupBase}-${backupSuffix++}.forgetemplate.bak`;
+      }
+      const backupEnvelope = createTemplateBackupEnvelope(existing.path, previousContents, new Date());
+      await this.app.vault.create(backupPath, serializeTemplateBackup(backupEnvelope));
+      try {
+        await this.app.vault.modify(existing, pkg.contents);
+        const written = await this.app.vault.read(existing);
+        if (hash(written) !== pkg.sha256) throw new Error('The installed Template failed its SHA-256 verification.');
+      } catch (error) {
+        await this.app.vault.modify(existing, previousContents).catch(() => undefined);
+        throw new Error(`Template replacement failed; the previous file was restored when possible. Backup: ${backupPath}. ${error instanceof Error ? error.message : String(error)}`);
+      }
+      return { path: existing.path, replaced: true, backupPath };
+    }
+    const targetPath = inspection.targetPath;
+    if (this.app.vault.getAbstractFileByPath(targetPath)) throw new Error('The Template destination changed during download. Inspect it again before retrying.');
+    const created = await this.app.vault.create(targetPath, pkg.contents);
+    const written = await this.app.vault.read(created);
+    if (hash(written) !== pkg.sha256) {
+      await this.app.vault.delete(created).catch(() => undefined);
+      throw new Error('The installed Template failed its SHA-256 verification and was removed.');
+    }
+    return { path: created.path, replaced: false };
+  }
+
+  private async validateSessionTemplatePackage(pkg: DiceTogetherSessionTemplatePackageV1): Promise<void> {
+    if (!pkg || pkg.version !== 1 || !text(pkg.templateId, 128) || !text(pkg.templateName, 120)
+      || !text(pkg.fileName, 160) || !/^[a-f0-9]{64}$/.test(pkg.templateFingerprint)
+      || !/^[a-f0-9]{64}$/.test(pkg.sha256) || typeof pkg.contents !== 'string') {
+      throw new Error('The downloaded session Template package is invalid.');
+    }
+    const bytes = new TextEncoder().encode(pkg.contents).byteLength;
+    if (bytes !== pkg.sizeBytes || bytes < 1 || bytes > 512 * 1024 || hash(pkg.contents) !== pkg.sha256) {
+      throw new Error('The downloaded Template failed its size or SHA-256 integrity check.');
+    }
+    const parsed = parseTemplateFileText(pkg.contents, 'forgetemplate');
+    if (parsed.fileFormat !== 'forge' || parsed.template.id !== pkg.templateId) throw new Error('The downloaded file does not contain the advertised Forge Template ID.');
+    const contract = await this.buildTemplateRollContract(parsed.template, pkg.templateName, { requireDiceSet: false });
+    if (contract.fingerprint !== pkg.templateFingerprint) throw new Error('The downloaded Template does not match the GM-approved execution fingerprint.');
+  }
+
+  private async ensureTemplateFolder(path: string): Promise<void> {
+    const parts = path.split('/').filter(Boolean);
+    let current = '';
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part;
+      const item = this.app.vault.getAbstractFileByPath(current);
+      if (item instanceof TFolder) continue;
+      if (item) throw new Error(`A file blocks the Template folder path: ${current}`);
+      await this.app.vault.createFolder(current);
+    }
   }
 
   /**
@@ -928,14 +1180,17 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
     if (!text(characterId, 2048)) return null;
     const candidate = this.app.vault.getAbstractFileByPath(characterId);
     if (!isMarkdownFile(candidate)) return null;
-    await this.app.vault.cachedRead(candidate);
-    const resolution = await resolveForgeTemplateForNote(this.app, candidate);
+    // Read YAML from the note itself. `cachedRead()` does not guarantee that
+    // MetadataCache has indexed a closed character note, so relying on
+    // getFileCache() here silently omitted otherwise valid Forge characters.
+    const frontmatter = await readMarkdownFrontmatter(this.app, candidate);
+    const link = forgeStatblockTemplateLinkFromFrontmatter(frontmatter);
+    if (!link) return null;
+    const resolution = await resolveForgeTemplateLink(this.app, link);
     if (resolution.status !== 'linked' || !isForgeTemplateFile(resolution.file)) return null;
     const templateText = await this.app.vault.cachedRead(resolution.file);
     const parsed = parseTemplateFileText(templateText, resolution.file.extension);
     if (parsed.fileFormat !== 'forge') return null;
-    const frontmatter = this.app.metadataCache.getFileCache(candidate)?.frontmatter;
-    if (!isPlainRecord(frontmatter)) return null;
     const loaded = createLoadedStatblockSource({
       path: candidate.path,
       basename: candidate.basename,

@@ -2,6 +2,7 @@ import type { App, TFile } from 'obsidian';
 import { parseTemplateFileText } from '../templates/forgeFileFormat.ts';
 import { createForgeStatblockTemplateLink, forgeStatblockTemplateLinkFromFrontmatter, type ForgeStatblockTemplateLink } from '../statblocks/forgeTemplateLink.ts';
 import { isRecord } from '../templates/forgeTemplate.ts';
+import { readMarkdownFrontmatter } from '../statblocks/markdownFrontmatter.ts';
 
 const atlasRoleTemplateLinks = new WeakMap<App, Map<string, ForgeStatblockTemplateLink>>();
 
@@ -41,9 +42,7 @@ export type ForgeTemplateLinkResolution =
   | { status: 'ambiguous'; link: ForgeStatblockTemplateLink; candidates: string[] }
   | { status: 'invalid'; link: null };
 
-export function readForgeTemplateLink(app: App, note: TFile): ForgeStatblockTemplateLink | null {
-  if (note.extension.toLowerCase() !== 'md') return null;
-  const frontmatter = app.metadataCache.getFileCache(note)?.frontmatter;
+function forgeTemplateLinkFromFrontmatter(app: App, frontmatter: unknown): ForgeStatblockTemplateLink | null {
   if (!isRecord(frontmatter)) return null;
 
   // An explicit Forge link always wins. Never infer a second link over a
@@ -64,6 +63,22 @@ export function readForgeTemplateLink(app: App, note: TFile): ForgeStatblockTemp
   const atlasTemplateId = frontmatter['atlas-template'];
   if (typeof atlasTemplateId !== 'string' || !atlasTemplateId.trim()) return null;
   return atlasRoleTemplateLinks.get(app)?.get(atlasTemplateId.trim()) ?? null;
+}
+
+export function readForgeTemplateLink(app: App, note: TFile): ForgeStatblockTemplateLink | null {
+  if (note.extension.toLowerCase() !== 'md') return null;
+  return forgeTemplateLinkFromFrontmatter(app, app.metadataCache.getFileCache(note)?.frontmatter);
+}
+
+/** Resolve the note's link from its source YAML even when Obsidian has not indexed it yet. */
+export async function readForgeTemplateLinkForNote(app: App, note: TFile): Promise<ForgeStatblockTemplateLink | null> {
+  if (note.extension.toLowerCase() !== 'md') return null;
+  try {
+    const frontmatter = await readMarkdownFrontmatter(app, note);
+    return forgeTemplateLinkFromFrontmatter(app, frontmatter);
+  } catch {
+    return readForgeTemplateLink(app, note);
+  }
 }
 
 async function templateFileMatches(app: App, file: TFile, link: ForgeStatblockTemplateLink): Promise<boolean> {
@@ -98,6 +113,6 @@ export async function resolveForgeTemplateLink(
 }
 
 export async function resolveForgeTemplateForNote(app: App, note: TFile): Promise<ForgeTemplateLinkResolution> {
-  const link = readForgeTemplateLink(app, note);
+  const link = await readForgeTemplateLinkForNote(app, note);
   return link ? resolveForgeTemplateLink(app, link) : { status: 'invalid', link: null };
 }

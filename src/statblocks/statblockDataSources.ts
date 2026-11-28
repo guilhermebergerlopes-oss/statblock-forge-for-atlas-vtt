@@ -1,4 +1,5 @@
 import type { TFile, App } from 'obsidian';
+import { readMarkdownFrontmatter } from './markdownFrontmatter.ts';
 import { bindStatblockData, unwrapStatblockJson, type StatblockDataBinding } from '../render/statblockDataModel.ts';
 import { isRecord, type ForgeField, type ForgeTemplate, type JsonRecord } from '../templates/forgeTemplate.ts';
 import { restoreForgeStatblockDataFromLegacyNote } from '../atlas/atlasTemplateAdapter.ts';
@@ -81,11 +82,7 @@ export async function loadStatblockSource(
   let format: StatblockSourceFormat;
 
   if (file.extension.toLowerCase() === 'md') {
-    const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
-    if (!isRecord(frontmatter)) {
-      throw new Error('A nota não possui propriedades YAML legíveis. Salve a nota e tente novamente.');
-    }
-    raw = frontmatter;
+    raw = await readMarkdownFrontmatter(app, file);
     format = 'markdown-frontmatter';
   } else if (file.extension.toLowerCase() === 'json') {
     const parsed: unknown = JSON.parse(await app.vault.read(file));
