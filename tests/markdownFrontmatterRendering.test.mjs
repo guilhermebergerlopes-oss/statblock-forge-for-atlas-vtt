@@ -9,9 +9,10 @@ const apiPath = new URL('src/integration/diceRollTogetherApi.ts', root);
 const resolverPath = new URL('src/atlas/forgeTemplateLinkResolver.ts', root);
 const panelsPath = new URL('src/views/StatblockNotePanels.ts', root);
 
-test('Markdown frontmatter is parsed from source content when MetadataCache has not indexed the note', async () => {
+test('Markdown frontmatter is read from the current Vault contents, even before MetadataCache has indexed a newly created note', async () => {
   const source = await readFile(frontmatterPath, 'utf8');
-  assert.match(source, /app\.vault\.cachedRead\(file\)/);
+  assert.match(source, /app\.vault\.read\(file\)/);
+  assert.doesNotMatch(source, /app\.vault\.cachedRead\(file\)/);
   assert.match(source, /parseYaml\(match\[1\]/);
   assert.match(source, /metadata cache has already indexed the file/);
 });
@@ -58,4 +59,23 @@ test('Atlas sheet and token preview sources resolve links from note YAML, not sy
   assert.match(preview, /await readForgeTemplateLinkForNote\(app, note\)/);
   assert.match(preview, /await readMarkdownFrontmatter\(app, file\)/);
   assert.match(bridge, /await isForgeNativeV2StatblockFromSource\(app, sourcePath\)/);
+});
+
+
+test('newly created Forge statblocks are verified from the saved Markdown source before being opened', async () => {
+  const creator = await readFile(new URL('../src/statblocks/forgeStatblockNoteCreator.ts', import.meta.url), 'utf8');
+  assert.match(creator, /serializeForgeFrontmatter\(/);
+  assert.match(creator, /await app\.vault\.create\(notePath, note\)/);
+  assert.match(creator, /await readMarkdownFrontmatter\(app, statblockFile\)/);
+});
+
+test('ordinary Markdown notes without a Statblock marker are silently ignored when no YAML block exists', async () => {
+  const frontmatter = await readFile(frontmatterPath, 'utf8');
+  const panels = await readFile(panelsPath, 'utf8');
+  assert.match(frontmatter, /frontmatterSourceDeclaresStatblock/);
+  assert.match(frontmatter, /statblock-forge/);
+  assert.ok(frontmatter.includes('statblock[ \\t]*:'), 'the raw YAML marker detector must check the top-level statblock property');
+  assert.match(panels, /malformedSourceDeclaresStatblock/);
+  assert.match(panels, /cachedFrontmatter\.statblock === true/);
+  assert.match(panels, /frontmatterReadError && \(malformedSourceDeclaresStatblock/);
 });

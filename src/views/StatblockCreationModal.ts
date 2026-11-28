@@ -1,4 +1,4 @@
-import { Modal, type App } from 'obsidian';
+import { Modal, Platform, type App } from 'obsidian';
 import { translateForgeText, type ForgeLanguage } from '../i18n/localization.ts';
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
@@ -85,7 +85,9 @@ export class StatblockCreationModal extends Modal {
         createButton.click();
       }
     });
-    window.setTimeout(() => nameInput.focus(), 0);
+    // Do not open the mobile keyboard automatically; the dialog remains fully
+    // touch-accessible and the player can tap the name field when ready.
+    if (!Platform.isMobile) window.setTimeout(() => nameInput.focus(), 0);
   }
 
   onClose(): void {

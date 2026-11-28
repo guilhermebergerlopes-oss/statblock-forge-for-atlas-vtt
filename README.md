@@ -1,7 +1,7 @@
 Statblock Forge for Atlas VTT is a community extension. It is not made, endorsed or supported by Atlas VTT or Atlas Online.
 Support: https://github.com/guilhermebergerlopes-oss/statblock-forge-for-atlas-vtt/issues
 
-# Statblock Forge for Atlas VTT 0.7.0
+# Statblock Forge for Atlas VTT 0.7.1
 
 Create reusable tabletop RPG Templates and character, creature, or NPC statblocks.
 
@@ -20,7 +20,7 @@ Create reusable tabletop RPG Templates and character, creature, or NPC statblock
 ## Requirements
 - Obsidian 1.8.7 or later.
 - Desktop: Template editor, template management, Atlas integration and GM-side tools.
-- Mobile: viewing and interacting with existing Forge statblocks, including the DRT embedded character view. Template editing and Atlas-specific integrations remain Desktop-only.
+- Mobile: create statblocks from installed `.forgetemplate` files, view and interact with Forge statblocks (including the DRT embedded character view), and use zoom/pan on the unchanged Template layout. Template editing and Atlas-specific integrations remain Desktop-only.
 
 ## Build from source
 Requires Node.js 22 or later.
@@ -38,5 +38,8 @@ The build creates `main.js`; include it with `manifest.json` and `styles.css` in
 Statblock Forge exposes an API v3 package exporter and permanent installer for GM-selected session Templates. The package contains the native `.forgetemplate` file (including its Forge layout metadata), not character notes. When a Template ID or destination path conflicts with an installed file, Dice Roll Together must request explicit confirmation; Forge then stores a restorable `.forgetemplate.bak` backup before replacement.
 
 ## Obsidian Mobile
+
+Use the **Create statblock from Forge template…** command or the **Create statblock** ribbon action to create a permanent Markdown character note from any installed `.forgetemplate`. The note is saved in the configured statblock folder, opened with the canonical Forge renderer, and can then be submitted to the GM for approval through Dice Roll Together.
+
 
 The Forge renderer and DRT embedded character-sheet runtime are available on Obsidian Mobile. The Template editor, Atlas token/Role integrations, Atlas preview bridges, and standalone Desktop workflows remain Desktop-only. Mobile players should install the same approved `.forgetemplate` from the DRT session catalog before opening their character sheet.

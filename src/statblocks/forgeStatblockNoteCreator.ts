@@ -1,6 +1,7 @@
 import type { App } from 'obsidian';
 import { cloneJson, headerFieldForPart, isRecord, slugify, type ForgeTemplate, type JsonRecord } from '../templates/forgeTemplate.ts';
 import { createForgeStatblockTemplateLink, FORGE_ATLAS_STATBLOCK_DISCOVERY_KEY, FORGE_STATBLOCK_LINK_KEY, type ForgeStatblockTemplateLink } from './forgeTemplateLink.ts';
+import { readMarkdownFrontmatter } from './markdownFrontmatter.ts';
 
 export interface CreateForgeStatblockNoteRequest {
   app: App;
@@ -124,5 +125,12 @@ export async function createForgeStatblockNoteFromTemplate(
   await ensureFolder(app, request.statblockFolder);
   const notePath = uniqueNotePath(app, request.statblockFolder, displayName);
   const statblockFile = await app.vault.create(notePath, note);
+  // Verify the persisted note through Vault.read before opening its MarkdownView.
+  // This catches YAML serialization problems and avoids depending on a stale
+  // metadata/cachedRead snapshot immediately after Vault.create.
+  const savedFrontmatter = await readMarkdownFrontmatter(app, statblockFile);
+  if (savedFrontmatter[FORGE_STATBLOCK_LINK_KEY] === undefined) {
+    throw new Error('A ficha foi criada, mas o vínculo com o Template não pôde ser confirmado no YAML salvo.');
+  }
   return { statblockFile, forgeLink };
 }

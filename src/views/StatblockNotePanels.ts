@@ -2,7 +2,7 @@ import { MarkdownView, Platform, TFile, type App, type WorkspaceLeaf } from 'obs
 import type StatblockForgePlugin from '../../main';
 import { registerExistingForgeStatblocksInAtlasPicker, registerForgeStatblockNoteInAtlasPicker } from '../atlas/forgeAtlasStatblockRegistration.ts';
 import { readForgeTemplateLinkForNote, resolveForgeTemplateLink } from '../atlas/forgeTemplateLinkResolver.ts';
-import { readMarkdownFrontmatter } from '../statblocks/markdownFrontmatter.ts';
+import { frontmatterSourceDeclaresStatblock, MarkdownFrontmatterReadError, readMarkdownFrontmatter } from '../statblocks/markdownFrontmatter.ts';
 import { isRecord } from '../templates/forgeTemplate.ts';
 import type { JsonRecord } from '../templates/forgeTemplate.ts';
 import { StatblockRenderSurface } from './StatblockRenderSurface.ts';
@@ -295,9 +295,17 @@ export class StatblockNotePanels {
     if (changedPath === file.path && current?.belongsTo(file.path)
       && current.consumeOwnSourceMetadataRefresh(file.path)) return;
 
-    let noteFrontmatter: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    const cachedFrontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    let noteFrontmatter: unknown = cachedFrontmatter;
     let frontmatterReadError: unknown = null;
-    try { noteFrontmatter = await readMarkdownFrontmatter(this.app, file); } catch (error) { frontmatterReadError = error; }
+    let malformedSourceDeclaresStatblock = false;
+    try {
+      noteFrontmatter = await readMarkdownFrontmatter(this.app, file);
+    } catch (error) {
+      frontmatterReadError = error;
+      malformedSourceDeclaresStatblock = error instanceof MarkdownFrontmatterReadError
+        && frontmatterSourceDeclaresStatblock(error.sourceText);
+    }
     if (generation !== this.generation || view.file?.path !== file.path) return;
     const hasExplicitForgeLink = isRecord(noteFrontmatter) && Object.prototype.hasOwnProperty.call(noteFrontmatter, 'statblock-forge');
     const link = await readForgeTemplateLinkForNote(this.app, file);
@@ -306,7 +314,9 @@ export class StatblockNotePanels {
       if (hasExplicitForgeLink) this.showDiagnostic(view, this.plugin.settings.language === 'pt-BR'
         ? 'O vínculo do Template Forge nesta nota é inválido. Confira statblock-forge.format, version, templatePath e templateId.'
         : 'The Forge Template link in this note is invalid. Check statblock-forge.format, version, templatePath and templateId.');
-      else if (frontmatterReadError && !isRecord(this.app.metadataCache.getFileCache(file)?.frontmatter)) {
+      else if (frontmatterReadError && (malformedSourceDeclaresStatblock
+        || (isRecord(cachedFrontmatter) && (cachedFrontmatter.statblock === true
+          || Object.prototype.hasOwnProperty.call(cachedFrontmatter, 'statblock-forge'))))) {
         const detail = frontmatterReadError instanceof Error ? frontmatterReadError.message : String(frontmatterReadError);
         this.showDiagnostic(view, this.plugin.settings.language === 'pt-BR'
           ? `Não foi possível ler as propriedades YAML desta nota: ${detail}`

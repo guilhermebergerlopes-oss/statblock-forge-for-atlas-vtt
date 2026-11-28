@@ -304,18 +304,6 @@ export default class StatblockForgePlugin extends Plugin {
         },
       });
       this.addCommand({
-        id: 'create-statblock-from-template',
-        name: this.uiLabel('Create statblock from Forge template…', 'Criar statblock a partir de template Forge…'),
-        callback: () => {
-          new ForgeTemplatePickerModal(
-            this.app,
-            (file) => { void this.promptCreateStatblockFromTemplate(file); },
-            normalizeForgeLanguage(this.settings.language),
-            true,
-          ).open();
-        },
-      });
-      this.addCommand({
         id: 'delete-forge-template',
         name: this.uiLabel('Delete template…', 'Excluir template…'),
         callback: () => {
@@ -342,6 +330,15 @@ export default class StatblockForgePlugin extends Plugin {
         activeView.toggleStatblockMode();
       });
     }
+
+    // Creating a statblock from an installed Forge Template is safe on both
+    // Desktop and Mobile. Only the Template editor itself remains Desktop-only.
+    this.addCommand({
+      id: 'create-statblock-from-template',
+      name: this.uiLabel('Create statblock from Forge template…', 'Criar statblock a partir de template Forge…'),
+      callback: () => this.openCreateStatblockPicker(),
+    });
+
     this.addSettingTab(new ForgeSettingTab(this.app, this));
 
     const refreshIfOpen = (file: { path?: string }): void => this.refreshOpenViews(file.path);
@@ -417,6 +414,18 @@ export default class StatblockForgePlugin extends Plugin {
     });
     }
 
+    if (Platform.isMobile) {
+      // Mobile players can create notes from installed Forge Templates without
+      // loading the Desktop-only Template editor or Atlas integrations.
+      const createStatblockRibbon = this.addRibbonIcon(
+        'scroll-text',
+        this.uiLabel('Create statblock', 'Criar statblock'),
+        () => this.openCreateStatblockPicker(),
+      );
+      createStatblockRibbon.setAttribute('aria-label', this.uiLabel('Create statblock from a Forge Template', 'Criar statblock a partir de um template Forge'));
+      createStatblockRibbon.addClass('statblock-forge-create-ribbon-icon');
+    }
+
   }
 
   private showNotice(message: string, duration?: number): void {
@@ -465,14 +474,7 @@ export default class StatblockForgePlugin extends Plugin {
     menu.addItem((item) => item
       .setTitle(this.uiLabel('Create statblock', 'Criar statblock'))
       .setIcon('scroll-text')
-      .onClick(() => {
-        new ForgeTemplatePickerModal(
-          this.app,
-          (file) => { void this.promptCreateStatblockFromTemplate(file); },
-          normalizeForgeLanguage(this.settings.language),
-          true,
-        ).open();
-      }));
+      .onClick(() => this.openCreateStatblockPicker()));
 
     const active = this.app.workspace.getActiveFile();
     if (active instanceof TFile && ['md', 'json'].includes(active.extension.toLowerCase())) {
@@ -496,6 +498,23 @@ export default class StatblockForgePlugin extends Plugin {
         .onClick(() => { void this.createAtlasTokenFromStatblock(active); }));
     }
     menu.showAtMouseEvent(event);
+  }
+
+  private openCreateStatblockPicker(): void {
+    const forgeTemplates = this.app.vault.getFiles().filter((file) => file.extension.toLowerCase() === FORGE_TEMPLATE_EXTENSION);
+    if (forgeTemplates.length === 0) {
+      this.showNotice(this.uiLabel(
+        'No .forgetemplate files were found. Download a Template from the session or install one in your Vault first.',
+        'Nenhum arquivo .forgetemplate foi encontrado. Baixe um Template da sessão ou instale um no Vault primeiro.',
+      ), 8000);
+      return;
+    }
+    new ForgeTemplatePickerModal(
+      this.app,
+      (file) => { void this.promptCreateStatblockFromTemplate(file); },
+      normalizeForgeLanguage(this.settings.language),
+      true,
+    ).open();
   }
 
   private confirmDeleteTemplate(file: TFile): void {
