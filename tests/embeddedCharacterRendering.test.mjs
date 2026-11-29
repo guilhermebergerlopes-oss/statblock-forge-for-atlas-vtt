@@ -65,3 +65,15 @@ test('DRT embedded statblocks use identical fixed typography tokens and Template
   assert.match(parity, /flex:\s*0 1 11rem/);
 });
 
+
+
+test('embedded DRT checkboxes and Boxes indicators keep Desktop dimensions on Mobile', async () => {
+  const styles = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  const start = styles.lastIndexOf('/* Match compact interactive controls to the Desktop statblock baseline inside DRT.');
+  assert.notEqual(start, -1, 'fixed-size controls must be defined after responsive/theme rules');
+  const parity = styles.slice(start);
+  assert.match(parity, /--checkbox-size:\s*16px/);
+  assert.match(parity, /preview-checkboxes-list[\s\S]*?input\[type="checkbox"\][\s\S]*?width:\s*16px !important;[\s\S]*?height:\s*16px !important;/);
+  assert.match(parity, /button\.atlas-sb-track-box[\s\S]*?width:\s*12px !important;[\s\S]*?height:\s*12px !important;[\s\S]*?min-height:\s*12px !important;/);
+  assert.match(parity, /ability-counter\.is-boxes[\s\S]*?width:\s*9\.28px !important;[\s\S]*?height:\s*9\.28px !important;/);
+});

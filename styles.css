@@ -9987,3 +9987,61 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__render-view--fixed-layout.statblock-forge .atlas-sb-pane-entry__counter-part {
   grid-template-columns: auto auto minmax(0, 1fr);
 }
+
+
+/* Match compact interactive controls to the Desktop statblock baseline inside DRT.
+   Obsidian Mobile themes can enlarge native checkboxes and impose button hit-area
+   minimums. Those touch-target rules must not change the Template's visual geometry;
+   the surrounding sheet viewport remains responsible for touch navigation/zoom. */
+.statblock-forge__render-view--fixed-layout {
+  --checkbox-size: 16px;
+}
+.statblock-forge__render-view--fixed-layout .statblock-forge__preview-checkboxes-list
+  > .statblock-forge__preview-checkbox-option > input[type="checkbox"] {
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px !important;
+  min-height: 16px !important;
+  max-width: 16px;
+  max-height: 16px;
+  flex: 0 0 16px;
+  box-sizing: border-box;
+  margin: 0 !important;
+  padding: 0 !important;
+  transform: none !important;
+  zoom: 1;
+}
+.statblock-forge__render-view--fixed-layout.statblock-forge
+  button.atlas-sb-track-box.statblock-forge__track-box {
+  flex: 0 0 12px !important;
+  width: 12px !important;
+  height: 12px !important;
+  min-width: 12px !important;
+  min-height: 12px !important;
+  max-width: 12px;
+  max-height: 12px;
+  box-sizing: border-box;
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 0 !important;
+  transform: none !important;
+}
+.statblock-forge__render-view--fixed-layout .statblock-forge__track-preview.is-boxes
+  .statblock-forge__track-boxes {
+  gap: 4px;
+}
+.statblock-forge__render-view--fixed-layout.statblock-forge
+  .statblock-forge__ability-counter.is-boxes > .statblock-forge__ability-counter-mark {
+  flex: 0 0 9.28px !important;
+  width: 9.28px !important;
+  height: 9.28px !important;
+  min-width: 9.28px !important;
+  min-height: 9.28px !important;
+  max-width: 9.28px;
+  max-height: 9.28px;
+  box-sizing: border-box;
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 0 !important;
+  transform: none !important;
+}
