@@ -43,3 +43,25 @@ test('embedded sheet values editor is inserted outside the transformed viewport 
   assert.match(source, /const placementTarget = card\?\.closest<HTMLElement>\('\.statblock-forge__sheet-viewport'\) \?\? card/);
   assert.match(source, /placementTarget\?\.parentElement === root\) root\.insertBefore\(editPanel, placementTarget\)/);
 });
+
+test('DRT embedded statblocks use identical fixed typography tokens and Template geometry on Desktop and Mobile', async () => {
+  const styles = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  const start = styles.lastIndexOf('/* DRT embedded statblocks: one deterministic desktop-size rendering baseline.');
+  assert.notEqual(start, -1, 'the shared cross-platform render baseline must be present');
+  const parity = styles.slice(start);
+  assert.match(parity, /--font-ui-smaller:\s*11px/);
+  assert.match(parity, /--font-ui-small:\s*13px/);
+  assert.match(parity, /--font-ui-medium:\s*15px/);
+  assert.match(parity, /--font-ui-large:\s*20px/);
+  assert.match(parity, /--font-ui-larger:\s*24px/);
+  assert.match(parity, /--font-text-size:\s*16px/);
+  assert.match(parity, /font-size:\s*13px/);
+  assert.match(parity, /-webkit-text-size-adjust:\s*none/);
+  assert.match(parity, /text-size-adjust:\s*none/);
+  assert.match(parity, /width:\s*var\(--statblock-forge-sheet-width,\s*560px\)/);
+  assert.match(parity, /min-width:\s*var\(--statblock-forge-sheet-width,\s*560px\)/);
+  assert.match(parity, /padding:\s*1rem/);
+  assert.match(parity, /width:\s*4\.5rem/);
+  assert.match(parity, /flex:\s*0 1 11rem/);
+});
+

@@ -9920,3 +9920,70 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   }
 }
 
+
+/* DRT embedded statblocks: one deterministic desktop-size rendering baseline.
+   This class is mounted by Statblock Forge's API for both DRT Desktop and
+   DRT Mobile. It deliberately pins the UI typography tokens that the canonical
+   renderer consumes, so platform-specific Obsidian/WebView UI scales cannot
+   change the size of labels, values, headings or inline controls. The sheet
+   width and Template geometry remain authored in CSS pixels/rem and are never
+   fitted to the narrow Mobile viewport; only the surrounding viewport zooms. */
+.statblock-forge__render-view--fixed-layout {
+  --font-ui-smaller: 11px;
+  --font-ui-small: 13px;
+  --font-ui-medium: 15px;
+  --font-ui-large: 20px;
+  --font-ui-larger: 24px;
+  --font-smaller: 11px;
+  --font-small: 13px;
+  --font-smallest: 10px;
+  --font-text-size: 16px;
+  --line-height-normal: 1.5;
+  --line-height-tight: 1.25;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+
+.statblock-forge__render-view--fixed-layout .statblock-forge__final-card.atlas-statblock {
+  box-sizing: border-box;
+  width: var(--statblock-forge-sheet-width, 560px);
+  min-width: var(--statblock-forge-sheet-width, 560px);
+  max-width: none;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+
+/* Reassert the desktop geometry after every viewport media query. */
+.statblock-forge__render-view--fixed-layout .atlas-statblock-body.statblock-forge__preview-body {
+  padding: 1rem;
+}
+.statblock-forge__render-view--fixed-layout .atlas-sb-header > .atlas-sb-item[data-block="image"] {
+  width: 4.5rem;
+  margin: 0 0 0.75rem 0.75rem;
+}
+.statblock-forge__render-view--fixed-layout .atlas-sb-header > .atlas-sb-item[data-block="image"] > .statblock-forge__header-token,
+.statblock-forge__render-view--fixed-layout .atlas-sb-header > .atlas-sb-item[data-block="image"] .statblock-forge__image-socket,
+.statblock-forge__render-view--fixed-layout .atlas-sb-header > .atlas-sb-item[data-block="image"] .statblock-forge__image-socket-frame {
+  width: 4.5rem;
+  max-width: 4.5rem;
+}
+.statblock-forge__render-view--fixed-layout .atlas-sb-header > .atlas-sb-item[data-block="image"] .statblock-forge__image-socket-prompt {
+  max-width: 4.5rem;
+}
+.statblock-forge__render-view--fixed-layout .atlas-sb-header:has(> .atlas-sb-item[data-block="image"]) .atlas-sb-header__subtitle,
+.statblock-forge__render-view--fixed-layout .atlas-sb-header:has(> .atlas-sb-item[data-block="image"]) > .atlas-sb-item[data-block="stat"] {
+  max-width: calc(100% - 5.25rem);
+}
+.statblock-forge__render-view--fixed-layout.statblock-forge .atlas-sb-pane-entry__part {
+  grid-template-columns: minmax(0, auto) minmax(4rem, auto);
+  flex: 0 1 11rem;
+  gap: 0.2rem 0.35rem;
+}
+.statblock-forge__render-view--fixed-layout.statblock-forge .atlas-sb-pane-entry__counter-part {
+  grid-template-columns: auto auto minmax(0, 1fr);
+}
