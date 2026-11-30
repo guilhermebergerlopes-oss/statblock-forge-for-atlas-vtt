@@ -69,4 +69,11 @@ test('Counter row editor exposes a per-row Full/Empty starting-state selector', 
   assert.match(editor, /\{ value: 'full', label: 'Full' \}/);
   assert.match(editor, /\{ value: 'empty', label: 'Empty' \}/);
   assert.match(editor, /row\.startFull = false/);
+  assert.match(editor, /statblock-forge__counter-preset-name/);
+  assert.match(editor, /statblock-forge__counter-preset-maximum/);
+  assert.match(editor, /statblock-forge__counter-preset-start/);
+  assert.match(editor, /statblock-forge__counter-preset-recovery/);
+  const styles = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
+  assert.match(styles, /\.statblock-forge__counter-preset-name \{ grid-column: 1 \/ 3; \}/);
+  assert.match(styles, /\.statblock-forge__counter-preset-recovery \{ grid-column: 2 \/ 4; \}/);
 });

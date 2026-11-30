@@ -1,11 +1,14 @@
 /** Dynamic formulas for Dice Fields. References follow the shared Number/Rating formula resolver. */
 import type { ForgeField } from '../templates/forgeTemplate.ts';
+import { MAX_MATH_FORMULA_LENGTH } from '../templates/formulaLimits.ts';
 import { isFormulaCapableNumericField } from '../templates/numericFieldModel.ts';
 import { isDiceFieldValue } from './diceFieldEditorModel.ts';
 import { writtenAdvantage } from './atlasDiceEngine/writtenAdvantage.ts';
 import { normalizeDiceCountExpressions } from './atlasDiceEngine/parseFormula.ts';
+import { resolveConditionalDiceFormula, validateConditionalDiceFormula } from './atlasDiceEngine/conditionalDiceFormula.ts';
 
-export const MAX_DICE_FIELD_FORMULA_LENGTH = 500;
+/** Keep Dice Formula editor/storage limits aligned with Number/Rating formulas. */
+export const MAX_DICE_FIELD_FORMULA_LENGTH = MAX_MATH_FORMULA_LENGTH;
 const EXPLICIT_AT_REFERENCE = /^@([A-Za-z_][A-Za-z0-9_.]*)/;
 const BRACED_REFERENCE = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 const BARE_PATH_SEGMENT = /^[A-Za-z0-9_]+/;
@@ -101,7 +104,8 @@ export function hasDiceFieldFormula(field: ForgeField): boolean {
 }
 
 export function setDiceFieldFormula(field: ForgeField, formula: string): boolean {
-  const clean = formula.trim().slice(0, MAX_DICE_FIELD_FORMULA_LENGTH);
+  const clean = formula.trim();
+  if (clean.length > MAX_DICE_FIELD_FORMULA_LENGTH) return false;
   if (diceFieldFormula(field) === clean) return false;
   if (clean) field.diceFormula = clean;
   else delete field.diceFormula;
@@ -258,7 +262,8 @@ export function isDiceFieldFormulaSyntaxValid(formula: string, fields: readonly 
     .replace(/([dD])\s+(?=\d|%|[fF])/g, '$1');
   const modifiersResolved = resolveDiceModifierExpressions(replaced);
   if (modifiersResolved === null || /[{}]/.test(modifiersResolved)) return false;
-  return isDiceFieldValue(normalizeDiceCountExpressions(modifiersResolved));
+  return validateConditionalDiceFormula(modifiersResolved, (branch) =>
+    isDiceFieldValue(normalizeDiceCountExpressions(branch)));
 }
 
 /**
@@ -298,8 +303,10 @@ export function resolveDiceFieldFormula(
   // An unmatched brace is almost certainly a misspelled or malformed placeholder.
   if (transformed.invalid || /[{}]/.test(normalized)) return '';
   const modifiersResolved = resolveDiceModifierExpressions(normalized);
-  if (modifiersResolved === null || !isDiceFieldValue(normalizeDiceCountExpressions(modifiersResolved))) return '';
-  const resolved = normalizeDiceCountExpressions(modifiersResolved);
+  if (modifiersResolved === null) return '';
+  const selected = resolveConditionalDiceFormula(modifiersResolved);
+  if (selected === null || !isDiceFieldValue(normalizeDiceCountExpressions(selected))) return '';
+  const resolved = normalizeDiceCountExpressions(selected);
   return writtenSide.word ? `${resolved} ${writtenSide.word}` : resolved;
 }
 

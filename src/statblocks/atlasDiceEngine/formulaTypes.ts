@@ -9,7 +9,7 @@ import type { Comparison } from './diceComparison.ts';
 import type { Explosion } from './diceExplosion.ts';
 
 export const FORMULA_LIMITS = {
-  characters: 100,
+  characters: 5000,
   /**
    * A bonus completed with the dice set's dice: what was written (at most `characters`) and the dice
    * put before it. A shared roll's formula is read up to as many (`MAX_ROLL_FORMULA`).

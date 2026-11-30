@@ -54,10 +54,17 @@ test('touch dragging is tracked in capture phase without excluding interactive s
   const source = await readFile(new URL('../src/views/statblockSheetViewport.ts', import.meta.url), 'utf8');
   const pointerDown = source.match(/const onPointerDown = \(event: PointerEvent\): void => \{([\s\S]*?)\n  \};/)?.[1] ?? '';
   assert.match(pointerDown, /pointerType !== 'touch'/);
+  assert.match(pointerDown, /closest\('\[data-forge-block-height-resize-handle\]'\)/);
   assert.doesNotMatch(pointerDown, /isInteractiveTarget\(event\.target\)/);
   assert.match(source, /viewport\.addEventListener\('pointerdown', onPointerDown, true\)/);
   assert.match(source, /ownerDocument\.addEventListener\('pointermove', onPointerMove, \{ capture: true, passive: false \}\)/);
   assert.match(source, /STATBLOCK_SHEET_PAN_START_DISTANCE/);
+});
+
+test('touch sheet pan leaves adjustable-height grips to their own resize gesture', async () => {
+  const source = await readFile(new URL('../src/views/statblockSheetViewport.ts', import.meta.url), 'utf8');
+  const pointerDown = source.match(/const onPointerDown = \(event: PointerEvent\): void => \{([\s\S]*?)\n  \};/)?.[1] ?? '';
+  assert.match(pointerDown, /closest\('\[data-forge-block-height-resize-handle\]'\)\) return/);
 });
 
 test('dragging from an interactive control suppresses its synthetic click, while a tap stays untouched', async () => {

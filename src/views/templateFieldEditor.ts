@@ -26,8 +26,11 @@ import {
   setDiceFieldDisplayText,
 } from '../statblocks/diceFieldDisplayModel.ts';
 import { ATLAS_DICE_ICON_DATA_URLS } from '../render/atlasDiceIconAssets.ts';
+import { createDefaultPostRollRule, isPostRollRules, type PostRollComparisonOperator, type PostRollRule } from '../statblocks/postRollRules.ts';
 import { FIELD_CATEGORY_DEFAULT_TYPES, fieldTypesForCategory, resolveFieldCategory, type ForgeFieldCategory } from '../templates/fieldCategoryModel.ts';
 import { renderChoiceFieldSettings } from './templateChoiceFieldSettings.ts';
+import { renderTemplateForgeLookupEditor } from './templateForgeLookupEditor.ts';
+import { removeForgeLookupField, renameForgeLookupFieldReferences } from '../templates/forgeLookupFieldModel.ts';
 import { normalizeForgeLanguage, translateForgeText, type ForgeLanguage } from '../i18n/localization.ts';
 import {
   FIELD_MEANING_OPTIONS,
@@ -38,6 +41,7 @@ import {
   inputText,
   textareaInput,
   labeledControl,
+  numberInput,
   selectInput,
 } from './templateEditorDom.ts';
 import type { ComponentHelpGroup } from './componentHelp.ts';
@@ -73,7 +77,7 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-export function renderNumericFieldFormulaEditor(context: Pick<TemplateFieldEditorContext, 'renderPreviewOnly' | 'language' | 'template'>, field: ForgeField): HTMLElement {
+export function renderNumericFieldFormulaEditor(context: Pick<TemplateFieldEditorContext, 'render' | 'renderPreviewOnly' | 'language' | 'template'>, field: ForgeField): HTMLElement {
   const panel = el('div', 'statblock-forge__numeric-field-formula-editor');
   if (field.type === 'number' || field.type === 'rating') {
     const formula = textareaInput(typeof field.formula === 'string' ? field.formula : '', 'Formula', 5);
@@ -182,8 +186,188 @@ export function renderNumericFieldFormulaEditor(context: Pick<TemplateFieldEdito
       displayHint,
     );
     panel.append(displaySettings);
+    panel.append(renderPostRollRulesEditor(context, field));
   }
   return panel;
+}
+
+const POST_ROLL_RULE_TYPES: Array<{ value: PostRollRule['type']; label: string }> = [
+  { value: 'success-count', label: 'Count successes' },
+  { value: 'cancel-successes', label: 'Successes and failures' },
+  { value: 'matching-sets', label: 'Matching sets' },
+  { value: 'sum-combination', label: 'Dice combinations by sum' },
+  { value: 'total-threshold', label: 'Total sum / raises' },
+  { value: 'highest-lowest', label: 'Highest or lowest die' },
+  { value: 'sequence', label: 'Number sequences' },
+];
+
+const COMPARISON_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: '=', label: '=' },
+  { value: '<', label: '<' },
+  { value: '<=', label: '<=' },
+  { value: '>', label: '>' },
+  { value: '>=', label: '>=' },
+];
+
+function postRollRulesForField(field: ForgeField): PostRollRule[] {
+  return isPostRollRules(field.postRollRules) ? field.postRollRules : [];
+}
+
+function renderPostRollRulesEditor(
+  context: Pick<TemplateFieldEditorContext, 'render' | 'renderPreviewOnly' | 'language'>,
+  field: ForgeField,
+): HTMLElement {
+  const language = contextLanguage(context);
+  const section = el('section', 'statblock-forge__post-roll-rules');
+  const heading = el('div', 'statblock-forge__post-roll-heading');
+  heading.append(el('h4', '', translateForgeText('Post-Roll Rules', language)));
+  const add = button(translateForgeText('Add rule', language), () => {
+    const rules = postRollRulesForField(field);
+    if (rules.length >= 12) {
+      context.renderPreviewOnly();
+      return;
+    }
+    const id = `postroll-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    field.postRollRules = [...rules, createDefaultPostRollRule('success-count', id)];
+    context.render();
+  }, true);
+  add.disabled = postRollRulesForField(field).length >= 12;
+  heading.append(add);
+  section.append(heading);
+  section.append(el('small', 'statblock-forge__detail', translateForgeText(
+    'Rules are evaluated after the dice finish rolling. They use individual die results and are included in the GM-approved Template.', language,
+  )));
+
+  const rules = postRollRulesForField(field);
+  if (rules.length === 0) {
+    section.append(el('small', 'statblock-forge__detail', translateForgeText('No post-roll rules configured.', language)));
+    return section;
+  }
+
+  const updateRule = (index: number, updater: (rule: PostRollRule) => PostRollRule): void => {
+    const next = [...postRollRulesForField(field)];
+    const current = next[index];
+    if (!current) return;
+    next[index] = updater(current);
+    field.postRollRules = next;
+    context.renderPreviewOnly();
+  };
+
+  rules.forEach((rule, index) => {
+    const card = el('div', 'statblock-forge__post-roll-rule');
+    const toolbar = el('div', 'statblock-forge__post-roll-rule-toolbar');
+    const typeSelect = selectInput(rule.type, POST_ROLL_RULE_TYPES.map((item) => ({
+      value: item.value,
+      label: translateForgeText(item.label, language),
+    })));
+    typeSelect.addEventListener('change', () => {
+      const nextType = typeSelect.value as PostRollRule['type'];
+      updateRule(index, (current) => createDefaultPostRollRule(nextType, current.id));
+      context.render();
+    });
+    toolbar.append(labeledControl(translateForgeText('Rule type', language), typeSelect));
+    toolbar.append(button(translateForgeText('Remove', language), () => {
+      field.postRollRules = postRollRulesForField(field).filter((item) => item.id !== rule.id);
+      context.render();
+    }, true));
+    card.append(toolbar);
+
+    const addNumber = (label: string, value: number, min: number, max: number, onChange: (current: PostRollRule, value: number) => PostRollRule): void => {
+      const input = numberInput(value, min, max);
+      input.addEventListener('change', () => {
+        const parsed = Number(input.value);
+        if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+          input.value = String(value);
+          return;
+        }
+        updateRule(index, (current) => onChange(current, parsed));
+      });
+      card.append(labeledControl(translateForgeText(label, language), input));
+    };
+    const addComparison = (prefix: string, comparison: { operator: PostRollComparisonOperator; value: number }, onChange: (current: PostRollRule, next: { operator: PostRollComparisonOperator; value: number }) => PostRollRule): void => {
+      const wrapper = el('div', 'statblock-forge__post-roll-comparison');
+      const operator = selectInput(comparison.operator, COMPARISON_OPTIONS);
+      const target = numberInput(comparison.value, 0, 100000);
+      const save = (): void => {
+        const parsed = Number(target.value);
+        if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 100000) {
+          target.value = String(comparison.value);
+          return;
+        }
+        updateRule(index, (current) => onChange(current, { operator: operator.value as PostRollComparisonOperator, value: parsed }));
+      };
+      operator.addEventListener('change', save);
+      target.addEventListener('change', save);
+      wrapper.append(
+        labeledControl(translateForgeText(`${prefix} operator`, language), operator),
+        labeledControl(translateForgeText(`${prefix} value`, language), target),
+      );
+      card.append(wrapper);
+    };
+
+    switch (rule.type) {
+      case 'success-count':
+        addComparison('Success when', rule.when, (current, when) => current.type === 'success-count' || current.type === 'highest-lowest' ? { ...current, when } : current);
+        addNumber('Successes per die', rule.successesPerDie, 1, 1000, (current, successesPerDie) => current.type === 'success-count' ? { ...current, successesPerDie } : current);
+        break;
+      case 'cancel-successes':
+        addComparison('Success when', rule.successWhen, (current, successWhen) => current.type === 'cancel-successes' ? { ...current, successWhen } : current);
+        addComparison('Failure when', rule.failureWhen, (current, failureWhen) => current.type === 'cancel-successes' ? { ...current, failureWhen } : current);
+        addNumber('Successes per success die', rule.successesPerSuccess, 1, 1000, (current, successesPerSuccess) => current.type === 'cancel-successes' ? { ...current, successesPerSuccess } : current);
+        addNumber('Successes cancelled per failure die', rule.cancelsPerFailure, 1, 1000, (current, cancelsPerFailure) => current.type === 'cancel-successes' ? { ...current, cancelsPerFailure } : current);
+        break;
+      case 'matching-sets': {
+        addNumber('Dice per set', rule.matchSize, 2, 20, (current, matchSize) => current.type === 'matching-sets' ? { ...current, matchSize } : current);
+        const face = numberInput(rule.face ?? 1, 1, 100000);
+        face.value = rule.face === null ? '' : String(rule.face);
+        face.placeholder = translateForgeText('Any face', language);
+        face.addEventListener('change', () => {
+          const parsed = face.value.trim() === '' ? null : Number(face.value);
+          if (parsed !== null && (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 100000)) {
+            face.value = rule.face === null ? '' : String(rule.face);
+            return;
+          }
+          updateRule(index, (current) => current.type === 'matching-sets' ? { ...current, face: parsed } : current);
+        });
+        card.append(labeledControl(translateForgeText('Match this face (blank = any)', language), face));
+        addNumber('Successes per set', rule.successesPerSet, 1, 1000, (current, successesPerSet) => current.type === 'matching-sets' ? { ...current, successesPerSet } : current);
+        break;
+      }
+      case 'sum-combination':
+        addNumber('Target sum', rule.target, 1, 100000, (current, target) => current.type === 'sum-combination' ? { ...current, target } : current);
+        addNumber('Successes per combination', rule.successesPerGroup, 1, 1000, (current, successesPerGroup) => current.type === 'sum-combination' ? { ...current, successesPerGroup } : current);
+        break;
+      case 'total-threshold':
+        addNumber('Initial threshold', rule.target, 0, 100000, (current, target) => current.type === 'total-threshold' ? { ...current, target } : current);
+        addNumber('Raise step', rule.step, 1, 100000, (current, step) => current.type === 'total-threshold' ? { ...current, step } : current);
+        addNumber('Successes per threshold', rule.successesPerStep, 1, 1000, (current, successesPerStep) => current.type === 'total-threshold' ? { ...current, successesPerStep } : current);
+        break;
+      case 'highest-lowest': {
+        const pick = selectInput(rule.pick, [
+          { value: 'highest', label: translateForgeText('Highest', language) },
+          { value: 'lowest', label: translateForgeText('Lowest', language) },
+        ]);
+        pick.addEventListener('change', () => updateRule(index, (current) => current.type === 'highest-lowest' ? { ...current, pick: pick.value as 'highest' | 'lowest' } : current));
+        card.append(labeledControl(translateForgeText('Select die', language), pick));
+        addComparison('Result when', rule.when, (current, when) => current.type === 'highest-lowest' ? { ...current, when } : current);
+        addNumber('Successes', rule.successes, 1, 1000, (current, successes) => current.type === 'highest-lowest' ? { ...current, successes } : current);
+        break;
+      }
+      case 'sequence': {
+        addNumber('Sequence length', rule.length, 2, 20, (current, length) => current.type === 'sequence' ? { ...current, length } : current);
+        const direction = selectInput(rule.direction, [
+          { value: 'ascending', label: translateForgeText('Ascending', language) },
+          { value: 'descending', label: translateForgeText('Descending', language) },
+        ]);
+        direction.addEventListener('change', () => updateRule(index, (current) => current.type === 'sequence' ? { ...current, direction: direction.value as 'ascending' | 'descending' } : current));
+        card.append(labeledControl(translateForgeText('Direction', language), direction));
+        addNumber('Successes per sequence', rule.successesPerSequence, 1, 1000, (current, successesPerSequence) => current.type === 'sequence' ? { ...current, successesPerSequence } : current);
+        break;
+      }
+    }
+    section.append(card);
+  });
+  return section;
 }
 
 function contextLanguage(context: Pick<TemplateFieldEditorContext, 'language'>): ForgeLanguage {
@@ -396,6 +580,7 @@ export function renderTemplateFieldCard(context: TemplateFieldEditorContext, fie
         renameAbilityPartAppearanceField(layout, previousKey, field.key);
         renamePinnedTemplateImageField(layout, previousKey, field.key);
         renameFieldCompendiumIdentity(layout, previousKey, field.key);
+        renameForgeLookupFieldReferences(layout, previousKey, field.key);
         const kind = layout.fieldKinds?.[previousKey];
         if (kind && layout.fieldKinds) {
           delete layout.fieldKinds[previousKey];
@@ -421,6 +606,7 @@ export function renderTemplateFieldCard(context: TemplateFieldEditorContext, fie
         changeTemplateFieldType(template, field.key, nextType);
         const currentLayout = context.getLayout();
         if (nextType !== 'image') removePinnedTemplateImageField(currentLayout, field.key);
+        if (nextType !== 'text') removeForgeLookupField(currentLayout, field.key);
         // Type changes remain inside the selected Category; do not discard
         // that Category and silently fall back to an unrelated block family.
         if (currentLayout) {
@@ -454,6 +640,7 @@ export function renderTemplateFieldCard(context: TemplateFieldEditorContext, fie
   }
 
   if (field.type === 'number' || field.type === 'rating' || field.type === 'dice') card.append(renderNumericFieldFormulaEditor(context, field));
+  if (field.type === 'text') card.append(renderTemplateForgeLookupEditor(context, field));
 
   // Markdown is the only scalar Field whose useful template value is a
   // multiline document. Expose that sample directly in Properties instead of

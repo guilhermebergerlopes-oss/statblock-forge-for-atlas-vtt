@@ -192,6 +192,10 @@ export function attachStatblockSheetViewport(
 
   const onPointerDown = (event: PointerEvent): void => {
     if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+    // Adjustable block resizing owns its pointer stream. Do not register it as
+    // a sheet-pan gesture: the pan handler stops propagation during pointermove
+    // and would otherwise prevent the block's resize handler from seeing it.
+    if (asElement(event.target)?.closest('[data-forge-block-height-resize-handle]')) return;
     const interactiveTarget = asElement(event.target)?.closest(
       'button, input, textarea, select, option, a, [contenteditable="true"], [role="button"], [data-forge-interactive]'
     ) ?? null;

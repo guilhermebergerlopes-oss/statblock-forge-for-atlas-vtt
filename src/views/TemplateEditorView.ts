@@ -45,6 +45,7 @@ import {
   validateLayoutDocument,
 } from '../templates/layoutEditorModel';
 import { abilityFieldsForField } from '../templates/abilityTabsModel.ts';
+import { removeForgeLookupField } from '../templates/forgeLookupFieldModel.ts';
 import {
   addFieldCompendiumItem, compendiumCategories, compendiumSummary, ensureFieldId, fieldCompendiumItems, isCollectionFieldType,
   removeFieldCompendium, removeFieldCompendiumItem, updateFieldCompendiumItem,
@@ -111,6 +112,7 @@ import {
   type TemplateFieldEditorContext,
 } from './templateFieldEditor.ts';
 import { renderTemplateHeaderFields } from './templateHeaderEditor.ts';
+import { renderTemplateLookupsEditor } from './templateLookupsEditor.ts';
 import { renderBlockStructureProperties } from './templateBlockStructureInspector.ts';
 import { renderLineBlockOptions } from './templateLineBlockInspector.ts';
 import { renderCheckboxFieldOptions } from './templateCheckboxFieldEditor.ts';
@@ -224,7 +226,7 @@ export class TemplateEditorView extends FileView {
   private selectedBlockId: string | null = null;
   private selectedBlockIds: string[] = [];
   private lineAddingValueForBlockId: string | null = null;
-  private sidebarMode: 'fields' | 'field' | 'options' | 'json' | 'rests' | 'dice' = 'fields';
+  private sidebarMode: 'fields' | 'field' | 'options' | 'json' | 'rests' | 'dice' | 'lookups' = 'fields';
   private sidebarTab: 'structure' | 'properties' | 'appearance' | 'compendium' = 'structure';
   private compendiumFieldKey: string | null = null;
   private compendiumFieldId: string | null = null;
@@ -575,7 +577,7 @@ export class TemplateEditorView extends FileView {
     return createForgeLayout(template);
   }
 
-  private setSidebarMode(mode: 'fields' | 'field' | 'options' | 'json' | 'rests' | 'dice'): void {
+  private setSidebarMode(mode: 'fields' | 'field' | 'options' | 'json' | 'rests' | 'dice' | 'lookups'): void {
     this.sidebarMode = mode;
     this.sidebarTab = mode === 'field' || mode === 'options' ? 'properties' : 'structure';
   }
@@ -1176,6 +1178,8 @@ export class TemplateEditorView extends FileView {
       sidebar.append(appearanceHeading, this.renderThemeAppearanceSettings());
     } else if (this.sidebarTab === 'properties') {
       sidebar.append(this.renderPropertiesPanel());
+    } else if (this.sidebarMode === 'lookups') {
+      sidebar.append(this.renderLookupsSidebar());
     } else {
       sidebar.append(this.sidebarMode === 'json' ? this.renderJsonSidebar()
         : this.sidebarMode === 'rests' ? this.renderRecoverySidebar()
@@ -1349,6 +1353,7 @@ export class TemplateEditorView extends FileView {
     }, true));
     toolActions.append(button('Rest', () => this.openRestSidebar(), true));
     toolActions.append(button('Set Dice', () => { void this.openDiceSidebar(); }, true));
+    toolActions.append(button('Lookups', () => this.openLookupsSidebar(), true));
     if (this.file) {
       if (this.file.extension === FORGE_TEMPLATE_EXTENSION) {
       }
@@ -1869,6 +1874,22 @@ export class TemplateEditorView extends FileView {
     actions.append(button('Done', () => this.closeJsonSidebar()));
     panel.append(editor, status, actions);
     return panel;
+  }
+
+  private openLookupsSidebar(): void {
+    if (this.jsonDraftText !== null && this.jsonDraftText !== this.jsonAppliedText && !this.applyJsonDraft()) return;
+    this.setSidebarMode('lookups');
+    this.render();
+  }
+
+  private renderLookupsSidebar(): HTMLElement {
+    return renderTemplateLookupsEditor({
+      template: this.template as ForgeTemplate,
+      render: () => this.render(),
+      renderPreviewOnly: () => this.renderPreviewOnly(),
+      showNotice: (message) => this.showNotice(message),
+      confirmDelete: (itemName, onConfirm) => this.confirmDelete(itemName, onConfirm),
+    });
   }
 
   private openRestSidebar(): void {
@@ -2744,7 +2765,20 @@ export class TemplateEditorView extends FileView {
     const inspectorLanguage = normalizeForgeLanguage(this.plugin.settings.language);
     const widthLabel = translateForgeText('Width (12 parts)', inspectorLanguage);
     const heightLabel = translateForgeText(`Altura (linhas — até ${MAX_BLOCK_ROWS.toLocaleString('pt-BR')})`, inspectorLanguage);
-    panel.append(labeledControl(widthLabel, span), labeledControl(heightLabel, rows));
+    const adjustableHeight = toggleControl(
+      translateForgeText('Adjustable height in statblock', inspectorLanguage),
+      meta.adjustableHeight === true,
+      (enabled) => {
+        if (enabled) meta.adjustableHeight = true;
+        else delete meta.adjustableHeight;
+        this.renderPreviewOnly();
+      },
+    );
+    adjustableHeight.title = translateForgeText(
+      'Drag vertically to increase or decrease this block height. Other blocks keep their columns and are pushed down only when they collide.',
+      inspectorLanguage,
+    );
+    panel.append(labeledControl(widthLabel, span), labeledControl(heightLabel, rows), adjustableHeight);
 
     panel.append(renderBlockAppearanceInspector({
       context: blockInspectorContext,
@@ -3724,7 +3758,8 @@ export class TemplateEditorView extends FileView {
     for (const fieldKey of tableDataFields) {
       if (remainingTableDataFields.has(fieldKey)) continue;
       try {
-        removeTemplateField(this.template, fieldKey);
+        removeTemplateField(this.template, fieldKey, this.layout);
+        removeForgeLookupField(this.layout, fieldKey);
         removeFieldCompendium(this.layout, fieldKey);
         if (this.layout.fieldKinds) delete this.layout.fieldKinds[fieldKey];
       } catch (error) {
@@ -3758,9 +3793,10 @@ export class TemplateEditorView extends FileView {
       ? this.fieldKeysForBlock(previouslySelectedBlock).includes(key)
       : false;
     try {
-      removeTemplateField(template, key);
+      removeTemplateField(template, key, this.layout);
       if (this.layout) {
         removeAbilityPartAppearanceField(this.layout, key);
+        removeForgeLookupField(this.layout, key);
         removePinnedTemplateImageField(this.layout, key);
         removeFieldCompendium(this.layout, key);
         if (this.layout.fieldKinds) delete this.layout.fieldKinds[key];

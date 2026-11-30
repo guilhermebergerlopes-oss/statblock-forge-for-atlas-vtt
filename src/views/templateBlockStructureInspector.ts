@@ -18,7 +18,7 @@ import {
 } from '../templates/layoutEditorModel.ts';
 import { canWrapEntriesBlockInTabs, isTabSection, moveTab, addTabToContainer, removeTab, renameTab } from '../templates/tabsEditorModel.ts';
 import { abilityFieldsForTabs, addAbilityTab, isAbilitiesTabs, moveAbilityTab, removeAbilityTab, splitEntriesIntoAbilityTabs } from '../templates/abilityTabsModel.ts';
-import { setTitleField, setTitleLevel, setTitlePattern, titleFieldsForTemplate } from '../templates/titleEditorModel.ts';
+import { setTitleField, setTitleLevel, setBlockPattern, setTitlePattern, titleFieldsForTemplate } from '../templates/titleEditorModel.ts';
 import { el, button, inputText, textareaInput, selectInput, labeledControl } from './templateEditorDom.ts';
 
 export interface TemplateBlockStructureInspectorContext {
@@ -85,8 +85,16 @@ export function renderBlockStructureProperties(
     });
     panel.append(
       labeledControl('Heading level', level),
-      labeledControl('Pattern', pattern, 'Optional. Use {fieldKey} to include values from other fields; leave empty to show the linked field.'),
+      labeledControl('Pattern', pattern, 'Optional. Use {fieldKey} to include values from other fields, or {fieldKey|lookup:tableName} to resolve a Lookup.'),
     );
+  } else if (['stat', 'line', 'text'].includes(block.type)) {
+    const pattern = textareaInput(String(block.pattern ?? ''), 'Ex.: {fatigue|lookup:fatigueStatus}', 3);
+    pattern.addEventListener('change', () => {
+      try { setBlockPattern(template, block.id, pattern.value); context.renderPreviewOnly(); }
+      catch (error) { context.showNotice(error instanceof Error ? error.message : String(error)); }
+    });
+    panel.append(labeledControl('Pattern', pattern,
+      'Optional. Replaces the displayed value/body with an Atlas Pattern. Use {fieldKey|lookup:tableName} for a text lookup; manage tables in Tools → Lookups.'));
   }
 
   if (block.type === 'heading' || block.type === 'text' || block.type === 'entries' || block.type === 'tabs' || block.type === 'section') {

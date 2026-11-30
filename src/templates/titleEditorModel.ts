@@ -40,9 +40,18 @@ export function setTitleLevel(template: ForgeTemplate, blockId: string, level: n
   block.level = level;
 }
 
-/** Stores an optional native pattern; an empty value removes the property. */
-export function setTitlePattern(template: ForgeTemplate, blockId: string, pattern: string): void {
-  const block = titleBlock(template, blockId);
+/** Stores an optional Atlas Pattern on a supported value/text block. */
+export function setBlockPattern(template: ForgeTemplate, blockId: string, pattern: string): void {
+  const block = findLayoutBlock(template, blockId);
+  if (!block || !['title', 'stat', 'line', 'text'].includes(block.type)) {
+    throw new Error('This block does not support a Pattern.');
+  }
   if (pattern.trim().length === 0) delete block.pattern;
   else block.pattern = pattern;
+}
+
+/** Backward-compatible Title Pattern setter. */
+export function setTitlePattern(template: ForgeTemplate, blockId: string, pattern: string): void {
+  const block = titleBlock(template, blockId);
+  setBlockPattern(template, blockId, pattern);
 }

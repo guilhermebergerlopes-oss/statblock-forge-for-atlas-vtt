@@ -958,13 +958,66 @@ function serializeForgeJsonFieldTypes(value) {
   mapLayoutCompendiumFieldTypes(value, mapper);
 }
 
+// src/statblocks/inlineListFieldEditorModel.ts
+function scalarText(value) {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+function splitInlineListText(value) {
+  const result = [];
+  const closers = [];
+  const openers = { "(": ")", "[": "]", "{": "}" };
+  let item = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index] ?? "";
+    if (character === "\\") {
+      const next = value[index + 1];
+      if (next === "," || next === "\\") {
+        item += next;
+        index += 1;
+      } else item += character;
+      continue;
+    }
+    if (openers[character]) closers.push(openers[character]);
+    else if (character === closers[closers.length - 1]) closers.pop();
+    const separator = character === "\n" || character === "," && closers.length === 0;
+    if (separator) {
+      if (item.trim()) result.push(item.trim());
+      item = "";
+      if (character === "\n") closers.length = 0;
+    } else item += character;
+  }
+  if (item.trim()) result.push(item.trim());
+  return result;
+}
+function inlineListItems(value) {
+  if (Array.isArray(value)) return value.map(scalarText).map((item) => item.trim()).filter(Boolean);
+  if (value === null || value === void 0) return [];
+  return splitInlineListText(scalarText(value));
+}
+function unescapeInlineListItem(value) {
+  return value.replace(/\\([\\,])/g, "$1").trim();
+}
+function addInlineListItem(value, item) {
+  const clean = unescapeInlineListItem(item);
+  return clean ? [...inlineListItems(value), clean] : inlineListItems(value);
+}
+function removeInlineListItem(value, index) {
+  return inlineListItems(value).filter((_item, itemIndex) => itemIndex !== index);
+}
+
 // src/templates/gridLayout.ts
 function toggleDenseLayout(layout) {
   layout.dense = layout.dense !== true;
   return layout.dense;
 }
-function captureGridPlacementAnchors(blocks, layout, sample) {
-  const denseLayout = { ...layout, dense: true, blocks: { ...layout.blocks } };
+function captureGridPlacementAnchors(blocks, layout, sample, useDensePlacement = true) {
+  const placementLayout = {
+    ...layout,
+    dense: useDensePlacement,
+    blocks: { ...layout.blocks }
+  };
   const globalColumns = clamp2(layout.columns, 4, MAX_GRID_COLUMN_COUNT, DEFAULT_GRID_COLUMN_COUNT);
   const captureNested = (block) => {
     if (!Array.isArray(block.blocks)) return;
@@ -990,7 +1043,7 @@ function captureGridPlacementAnchors(blocks, layout, sample) {
     }
   };
   const captureGrid = (siblings) => {
-    const placements = packPhysicalGrid(siblings, denseLayout, false, sample);
+    const placements = packPhysicalGrid(siblings, placementLayout, false, sample);
     for (const placement of placements) {
       const metadata = layout.blocks[placement.id] ?? {
         span: placement.span,
@@ -1024,6 +1077,55 @@ function clamp2(value, min, max, fallback) {
 }
 function cellMask(x, span) {
   return (1 << span) - 1 << x;
+}
+function estimateTagLines(items, look, width) {
+  if (items.length === 0) return 0;
+  const charUnits = 0.135;
+  if (look === "bullets" || look === "numbered") {
+    const textWidth = Math.max(0.75, width - 0.42);
+    return items.reduce((lines2, item) => lines2 + Math.max(1, Math.ceil(Array.from(item).length * charUnits / textWidth)), 0);
+  }
+  if (look === "comma") {
+    const totalUnits = items.reduce((total, item) => total + Array.from(item).length * charUnits, 0) + Math.max(0, items.length - 1) * 0.42;
+    return Math.max(1, Math.ceil(totalUnits / Math.max(0.75, width)));
+  }
+  let lines = 1;
+  let used = 0;
+  const gap = 0.08;
+  for (const item of items) {
+    const chipWidth = Array.from(item).length * charUnits + 0.34;
+    const itemLines = Math.max(1, Math.ceil(chipWidth / Math.max(0.75, width)));
+    if (itemLines > 1) {
+      if (used > 0) lines += 1;
+      lines += itemLines - 1;
+      used = chipWidth % Math.max(0.75, width);
+      continue;
+    }
+    if (used > 0 && used + gap + chipWidth > width) {
+      lines += 1;
+      used = chipWidth;
+    } else {
+      used += (used > 0 ? gap : 0) + chipWidth;
+    }
+  }
+  return lines;
+}
+function requiredRowsForTags(block, layout, metadataRows, sample) {
+  const fieldKey = typeof block.field === "string" ? block.field : "";
+  if (!fieldKey || !sample) return metadataRows;
+  const items = inlineListItems(sample[fieldKey]);
+  if (items.length === 0) return metadataRows;
+  const columns = clamp2(layout.columns, 4, MAX_GRID_COLUMN_COUNT, DEFAULT_GRID_COLUMN_COUNT);
+  const logicalSpan = clamp2(layout.blocks[block.id]?.span, 1, GRID_COLUMN_COUNT, GRID_COLUMN_COUNT);
+  const width = Math.max(0.75, Math.round(logicalSpan * columns / GRID_COLUMN_COUNT));
+  const requestedLook = typeof block.look === "string" ? block.look : "chips";
+  const look = ["chips", "bullets", "numbered", "comma"].includes(requestedLook) ? requestedLook : "chips";
+  const lines = estimateTagLines(items, look, width);
+  const hasHeading = block.labelPlacement !== "none" && block.label !== "";
+  const headingHeight = hasHeading ? 0.29 + 0.07 : 0;
+  const lineHeight = look === "chips" ? 0.4 : 0.29;
+  const contentRows = Math.ceil(headingHeight + lines * lineHeight);
+  return Math.max(metadataRows, clamp2(contentRows, 1, MAX_BLOCK_ROWS, metadataRows));
 }
 var RowMaskTree = class {
   constructor(maxRows) {
@@ -1147,6 +1249,9 @@ function requiredRowsForBlock(block, layout, sectionInsideTabs = false, omittedI
     const requiredLineRows = requiredRowsForRowLines(lines, layout, omittedIds, sample).reduce((totalRows, lineRows) => totalRows + lineRows, 0);
     const descendantsChanged = hasOmittedDescendant(block, omittedIds);
     return Math.max(descendantsChanged ? 1 : metadataRows, requiredLineRows || (descendantsChanged ? 1 : 2));
+  }
+  if (block.type === "tags") {
+    return requiredRowsForTags(block, layout, metadataRows, sample);
   }
   if (block.type === "tabs") {
     const sections = children.filter((child) => child.type === "section");
@@ -1307,7 +1412,7 @@ function packPhysicalGrid(blocks, layout, sectionInsideTabs = false, sample) {
     }
     occupy(finalX, finalY, span, rows);
     placements.push({ id: block.id, x: finalX, y: finalY, span, rows });
-    if (!layout.dense) {
+    if (!layout.dense && !hasStableAnchor) {
       const stableMetadata = layout.blocks[block.id] ?? {
         span,
         rows,
@@ -1659,6 +1764,7 @@ function createForgeLayout(template) {
     fieldKinds: {},
     pinnedImageFields: [],
     fieldIds: normalizeFieldIds({}, template.fields),
+    forgeLookups: {},
     compendiumByFieldId: {},
     compendiumSourceByFieldId: {}
   };
@@ -1707,7 +1813,7 @@ function parseForgeLayout(text4, template) {
     if (!isRecord3(parsed) || parsed.format !== "statblock-forge-layout" || parsed.version !== 1 || parsed.templateId !== template.id || !isRecord3(parsed.blocks)) return createForgeLayout(template);
     normalizeForgeJsonFieldTypes(parsed);
     const defaults = createForgeLayout(template);
-    const knownRootKeys = /* @__PURE__ */ new Set(["format", "version", "templateId", "columns", "dense", "sheetWidth", "themeId", "themeOverrides", "customTheme", "frame", "tokenAppearance", "blocks", "containers", "abilityParts", "fieldTypography", "fieldKinds", "pinnedImageFields", "fieldIds", "compendiumByFieldId", "compendiumSourceByFieldId"]);
+    const knownRootKeys = /* @__PURE__ */ new Set(["format", "version", "templateId", "columns", "dense", "sheetWidth", "themeId", "themeOverrides", "customTheme", "frame", "tokenAppearance", "blocks", "containers", "abilityParts", "fieldTypography", "fieldKinds", "pinnedImageFields", "fieldIds", "forgeLookups", "compendiumByFieldId", "compendiumSourceByFieldId"]);
     const futureRootProperties = Object.fromEntries(Object.entries(parsed).filter(([key]) => !knownRootKeys.has(key)));
     const customTheme = normalizeForgeCustomTheme(parsed.customTheme);
     const frame = normalizeForgeCustomBorder(parsed.frame);
@@ -1738,6 +1844,33 @@ function parseForgeLayout(text4, template) {
     });
     base.fieldIds = normalizeFieldIds(parsed.fieldIds, template.fields);
     const validFieldIds = new Set(Object.values(base.fieldIds));
+    const rawForgeLookups = isRecord3(parsed.forgeLookups) ? parsed.forgeLookups : {};
+    base.forgeLookups = Object.fromEntries(Object.entries(rawForgeLookups).flatMap(([fieldId, rawDefinition]) => {
+      if (!validFieldIds.has(fieldId) || !isRecord3(rawDefinition)) return [];
+      const targetKey = Object.entries(base.fieldIds ?? {}).find(([, id]) => id === fieldId)?.[0];
+      const targetField = template.fields.find((field) => field.key === targetKey);
+      if (targetField?.type !== "text") return [];
+      const sourceField = typeof rawDefinition.sourceField === "string" ? rawDefinition.sourceField.trim() : "";
+      if (sourceField && (!template.fields.some((field) => field.key === sourceField) || sourceField === targetKey)) return [];
+      const rules = (Array.isArray(rawDefinition.rules) ? rawDefinition.rules : []).slice(0, 100).flatMap((rawRule, index) => {
+        if (!isRecord3(rawRule)) return [];
+        const operator = rawRule.operator;
+        if (!["equals", "not-equals", "greater-than", "greater-or-equal", "less-than", "less-or-equal", "contains", "is-empty", "is-not-empty"].includes(String(operator))) return [];
+        return [{
+          id: typeof rawRule.id === "string" && rawRule.id.trim() ? rawRule.id.trim().slice(0, 64) : `rule_${index + 1}`,
+          operator,
+          value: typeof rawRule.value === "string" ? rawRule.value.slice(0, 5e3) : "",
+          ...rawRule.conditionMode === "formula" ? { conditionMode: "formula" } : {},
+          ...typeof rawRule.condition === "string" ? { condition: rawRule.condition.slice(0, 5e3) } : {},
+          output: typeof rawRule.output === "string" ? rawRule.output.slice(0, 5e3) : ""
+        }];
+      });
+      return [[fieldId, {
+        sourceField,
+        rules,
+        ...typeof rawDefinition.fallback === "string" ? { fallback: rawDefinition.fallback.slice(0, 5e3) } : {}
+      }]];
+    }));
     base.fieldTypography = normalizeFieldTypographyMap(parsed.fieldTypography, validFieldIds);
     base.compendiumByFieldId = normalizeFieldCompendium(
       parsed.compendiumByFieldId,
@@ -2529,6 +2662,10 @@ function isSupportedTemplatePath(path) {
 var strings = {
   "Could not save:": { en: "Could not save:", "pt-BR": "N\xE3o foi poss\xEDvel salvar:" },
   "When Empty": { en: "When Empty", "pt-BR": "Quando vazio" },
+  "Adjustable height in statblock": { en: "Adjustable height in statblock", "pt-BR": "Altura Ajust\xE1vel no statblock" },
+  "Drag vertically to increase or decrease this block height. Other blocks keep their columns and are pushed down only when they collide.": { en: "Drag vertically to increase or decrease this block height. Other blocks keep their columns and are pushed down only when they collide.", "pt-BR": "Arraste na vertical para aumentar ou diminuir a altura deste bloco. Os outros blocos mant\xEAm suas colunas e s\xF3 s\xE3o empurrados para baixo quando h\xE1 colis\xE3o." },
+  "Adjust block height": { en: "Adjust block height", "pt-BR": "Ajustar altura do bloco" },
+  "Block height": { en: "Block height", "pt-BR": "Altura do bloco" },
   "Use Forge default": { en: "Use Forge default", "pt-BR": "Padr\xE3o do Forge" },
   "Fallback": { en: "Fallback", "pt-BR": "Fallback" },
   "Fallback text": { en: "Fallback text", "pt-BR": "Texto alternativo" },
@@ -2552,6 +2689,46 @@ var strings = {
     en: "The original formula remains unchanged and clickable; only its visible label is replaced.",
     "pt-BR": "A f\xF3rmula original permanece inalterada e clic\xE1vel; somente o texto vis\xEDvel \xE9 substitu\xEDdo."
   },
+  "Post-Roll Rules": { en: "Post-Roll Rules", "pt-BR": "Regras p\xF3s-rolagem" },
+  "Rules are evaluated after the dice finish rolling. They use individual die results and are included in the GM-approved Template.": { en: "Rules are evaluated after the dice finish rolling. They use individual die results and are included in the GM-approved Template.", "pt-BR": "As regras s\xE3o avaliadas depois que os dados terminam de rolar. Elas usam os resultados individuais e fazem parte do Template aprovado pelo GM." },
+  "No post-roll rules configured.": { en: "No post-roll rules configured.", "pt-BR": "Nenhuma regra p\xF3s-rolagem configurada." },
+  "Rule type": { en: "Rule type", "pt-BR": "Tipo de regra" },
+  "Count successes": { en: "Count successes", "pt-BR": "Contar sucessos" },
+  "Successes and failures": { en: "Successes and failures", "pt-BR": "Sucessos e falhas" },
+  "Matching sets": { en: "Matching sets", "pt-BR": "Conjuntos iguais" },
+  "Dice combinations by sum": { en: "Dice combinations by sum", "pt-BR": "Combina\xE7\xF5es de dados pela soma" },
+  "Total sum / raises": { en: "Total sum / raises", "pt-BR": "Soma total / aumentos" },
+  "Highest or lowest die": { en: "Highest or lowest die", "pt-BR": "Dado mais alto ou mais baixo" },
+  "Number sequences": { en: "Number sequences", "pt-BR": "Sequ\xEAncias num\xE9ricas" },
+  "Success when": { en: "Success when", "pt-BR": "Sucesso quando" },
+  "Failure when": { en: "Failure when", "pt-BR": "Falha quando" },
+  "Success when operator": { en: "Success when operator", "pt-BR": "Operador de sucesso" },
+  "Success when value": { en: "Success when value", "pt-BR": "Valor de sucesso" },
+  "Failure when operator": { en: "Failure when operator", "pt-BR": "Operador de falha" },
+  "Failure when value": { en: "Failure when value", "pt-BR": "Valor de falha" },
+  "Successes per die": { en: "Successes per die", "pt-BR": "Sucessos por dado" },
+  "Successes per success die": { en: "Successes per success die", "pt-BR": "Sucessos por dado de sucesso" },
+  "Successes cancelled per failure die": { en: "Successes cancelled per failure die", "pt-BR": "Sucessos cancelados por dado de falha" },
+  "Dice per set": { en: "Dice per set", "pt-BR": "Dados por conjunto" },
+  "Any face": { en: "Any face", "pt-BR": "Qualquer face" },
+  "Match this face (blank = any)": { en: "Match this face (blank = any)", "pt-BR": "Face correspondente (vazio = qualquer)" },
+  "Successes per set": { en: "Successes per set", "pt-BR": "Sucessos por conjunto" },
+  "Target sum": { en: "Target sum", "pt-BR": "Soma-alvo" },
+  "Successes per combination": { en: "Successes per combination", "pt-BR": "Sucessos por combina\xE7\xE3o" },
+  "Initial threshold": { en: "Initial threshold", "pt-BR": "Limite inicial" },
+  "Raise step": { en: "Raise step", "pt-BR": "Intervalo de aumento" },
+  "Successes per threshold": { en: "Successes per threshold", "pt-BR": "Sucessos por limite" },
+  "Highest": { en: "Highest", "pt-BR": "Mais alto" },
+  "Lowest": { en: "Lowest", "pt-BR": "Mais baixo" },
+  "Select die": { en: "Select die", "pt-BR": "Selecionar dado" },
+  "Result when operator": { en: "Result when operator", "pt-BR": "Operador do resultado" },
+  "Result when value": { en: "Result when value", "pt-BR": "Valor do resultado" },
+  "Successes": { en: "Successes", "pt-BR": "Sucessos" },
+  "Sequence length": { en: "Sequence length", "pt-BR": "Tamanho da sequ\xEAncia" },
+  "Ascending": { en: "Ascending", "pt-BR": "Crescente" },
+  "Descending": { en: "Descending", "pt-BR": "Decrescente" },
+  "Direction": { en: "Direction", "pt-BR": "Dire\xE7\xE3o" },
+  "Successes per sequence": { en: "Successes per sequence", "pt-BR": "Sucessos por sequ\xEAncia" },
   "Choices": { en: "Choices", "pt-BR": "Op\xE7\xF5es" },
   "Small, Medium, Large": { en: "Small, Medium, Large", "pt-BR": "Pequeno, M\xE9dio, Grande" },
   "Pick several": { en: "Pick several", "pt-BR": "Escolher v\xE1rias" },
@@ -2646,6 +2823,7 @@ var strings = {
   "Remove Field": { en: "Remove Field", "pt-BR": "Remover Field" },
   "Delete Block": { en: "Delete Block", "pt-BR": "Excluir bloco" },
   "Rules": { en: "Rules", "pt-BR": "Regras" },
+  "Rule": { en: "Rule", "pt-BR": "Regra" },
   "Restore to full": { en: "Restore to maximum", "pt-BR": "Recuperar at\xE9 o m\xE1ximo" },
   "Restore formula": { en: "Restore an amount", "pt-BR": "Recuperar uma quantidade" },
   "Restore a share": { en: "Restore a fraction", "pt-BR": "Recuperar uma fra\xE7\xE3o" },
@@ -2690,6 +2868,44 @@ var strings = {
   "Action name": { en: "Action name", "pt-BR": "Nome da a\xE7\xE3o" },
   "Optional player-facing description": { en: "Optional description", "pt-BR": "Descri\xE7\xE3o opcional" },
   "May be taken for another character": { en: "Can be used for another character", "pt-BR": "Pode ser usado em outro personagem" },
+  "Forge Lookup": { en: "Forge Lookup", "pt-BR": "Lookup do Forge" },
+  "Condition mode": { en: "Condition mode", "pt-BR": "Modo da condi\xE7\xE3o" },
+  "Simple condition": { en: "Simple condition", "pt-BR": "Condi\xE7\xE3o simples" },
+  "Condition Formula": { en: "Condition Formula", "pt-BR": "F\xF3rmula da condi\xE7\xE3o" },
+  "Use arithmetic, comparisons, parentheses, &&, ||, !, and nested ternaries. A rule matches only when the formula resolves to true or a non-zero number.": {
+    en: "Use arithmetic, comparisons, parentheses, &&, ||, !, and nested ternaries. A rule matches only when the formula resolves to true or a non-zero number.",
+    "pt-BR": "Use opera\xE7\xF5es matem\xE1ticas, compara\xE7\xF5es, par\xEAnteses, &&, ||, ! e tern\xE1rios aninhados. A regra corresponde apenas quando a f\xF3rmula resulta em verdadeiro ou em um n\xFAmero diferente de zero."
+  },
+  "The Forge layout is not available.": { en: "The Forge layout is not available.", "pt-BR": "O layout do Forge n\xE3o est\xE1 dispon\xEDvel." },
+  "Compute this Text Field from another Field using ordered conditions. The result is read-only in each statblock.": { en: "Compute this Text Field from another Field using ordered conditions. The result is read-only in each statblock.", "pt-BR": "Calcule este Text Field a partir de outro Field usando condi\xE7\xF5es ordenadas. O resultado n\xE3o pode ser editado diretamente no statblock." },
+  "Use as a computed Lookup Field": { en: "Use as a computed Lookup Field", "pt-BR": "Usar como Field de Lookup calculado" },
+  "When enabled, this Text Field is calculated by Forge and cannot be edited directly on a statblock.": { en: "When enabled, this Text Field is calculated by Forge and cannot be edited directly on a statblock.", "pt-BR": "Quando ativado, este Text Field \xE9 calculado pelo Forge e n\xE3o pode ser editado diretamente no statblock." },
+  "\u2014 Select a Field \u2014": { en: "\u2014 Select a Field \u2014", "pt-BR": "\u2014 Selecione um Field \u2014" },
+  "Source Field": { en: "Source Field", "pt-BR": "Field de origem" },
+  "Rules": { en: "Rules", "pt-BR": "Regras" },
+  "Rules are checked from top to bottom. The first matching rule supplies the displayed text.": { en: "Rules are checked from top to bottom. The first matching rule supplies the displayed text.", "pt-BR": "As regras s\xE3o verificadas de cima para baixo. A primeira condi\xE7\xE3o correspondente determina o texto exibido." },
+  "Condition": { en: "Condition", "pt-BR": "Condi\xE7\xE3o" },
+  "Equals": { en: "Equals", "pt-BR": "\xC9 igual a" },
+  "Does not equal": { en: "Does not equal", "pt-BR": "\xC9 diferente de" },
+  "Greater than": { en: "Greater than", "pt-BR": "Maior que" },
+  "Greater than or equal": { en: "Greater than or equal", "pt-BR": "Maior ou igual a" },
+  "Less than": { en: "Less than", "pt-BR": "Menor que" },
+  "Less than or equal": { en: "Less than or equal", "pt-BR": "Menor ou igual a" },
+  "Contains": { en: "Contains", "pt-BR": "Cont\xE9m" },
+  "Is empty": { en: "Is empty", "pt-BR": "Est\xE1 vazio" },
+  "Is not empty": { en: "Is not empty", "pt-BR": "N\xE3o est\xE1 vazio" },
+  "Value / Formula": { en: "Value / Formula", "pt-BR": "Valor / F\xF3rmula" },
+  "Match value": { en: "Match value", "pt-BR": "Valor correspondente" },
+  "Output text": { en: "Output text", "pt-BR": "Texto de sa\xEDda" },
+  "Displayed text": { en: "Displayed text", "pt-BR": "Texto exibido" },
+  "Exact value": { en: "Exact value", "pt-BR": "Valor exato" },
+  "Exact value or Number Formula": { en: "Exact value or Number Formula", "pt-BR": "Valor exato ou Number Formula" },
+  "Leave empty to show the source value": { en: "Leave empty to show the source value", "pt-BR": "Deixe vazio para exibir o valor de origem" },
+  "Numeric conditions accept Number Formulas and Field references, for example {fatigueMaximum} * 0.5.": { en: "Numeric conditions accept Number Formulas and Field references, for example {fatigueMaximum} * 0.5.", "pt-BR": "Condi\xE7\xF5es num\xE9ricas aceitam Number Formulas e refer\xEAncias a Fields, por exemplo {fatigueMaximum} * 0.5." },
+  "Move rule up": { en: "Move rule up", "pt-BR": "Mover regra para cima" },
+  "Move rule down": { en: "Move rule down", "pt-BR": "Mover regra para baixo" },
+  "Remove Lookup rule": { en: "Remove Lookup rule", "pt-BR": "Remover regra de Lookup" },
+  "A Forge Lookup can contain up to 100 rules.": { en: "A Forge Lookup can contain up to 100 rules.", "pt-BR": "Um Lookup do Forge pode conter at\xE9 100 regras." },
   "Add rule": { en: "Add rule", "pt-BR": "Adicionar regra" },
   "Add action": { en: "Add action", "pt-BR": "Adicionar a\xE7\xE3o" },
   "Add choice step": { en: "Add choice step", "pt-BR": "Adicionar etapa de escolha" },
@@ -2906,6 +3122,36 @@ var strings = {
   "Title \xB7 configure field": { en: "Title \xB7 configure field", "pt-BR": "T\xEDtulo \xB7 configurar campo" },
   "Heading level": { en: "Heading level", "pt-BR": "N\xEDvel do t\xEDtulo" },
   "Pattern": { en: "Pattern", "pt-BR": "Padr\xE3o" },
+  "Lookups": { en: "Lookups", "pt-BR": "Lookups" },
+  "Create reusable value-to-text tables. Use them in a block Pattern with {fieldKey|lookup:tableName}.": {
+    en: "Create reusable value-to-text tables. Use them in a block Pattern with {fieldKey|lookup:tableName}.",
+    "pt-BR": "Crie tabelas reutiliz\xE1veis que convertem valores em textos. Use-as no Padr\xE3o de um bloco com {fieldKey|lookup:tableName}."
+  },
+  "The template lookups property is not a valid object. Open Edit JSON to repair it without losing the original data.": {
+    en: "The template lookups property is not a valid object. Open Edit JSON to repair it without losing the original data.",
+    "pt-BR": "A propriedade lookups do template n\xE3o \xE9 um objeto v\xE1lido. Abra Editar JSON para corrigir sem perder os dados originais."
+  },
+  "Lookup name, e.g. xp": { en: "Lookup name, e.g. xp", "pt-BR": "Nome do Lookup, ex.: xp" },
+  "Add Lookup": { en: "Add Lookup", "pt-BR": "Adicionar Lookup" },
+  "No lookup tables yet. Add one above to map exact Field values to display text.": {
+    en: "No lookup tables yet. Add one above to map exact Field values to display text.",
+    "pt-BR": "Ainda n\xE3o h\xE1 tabelas Lookup. Adicione uma acima para associar valores exatos de Fields a textos exibidos."
+  },
+  "Lookup name": { en: "Lookup name", "pt-BR": "Nome do Lookup" },
+  "Input value": { en: "Input value", "pt-BR": "Valor de entrada" },
+  "Output text": { en: "Output text", "pt-BR": "Texto de sa\xEDda" },
+  "Exact input value": { en: "Exact input value", "pt-BR": "Valor exato de entrada" },
+  "Displayed text": { en: "Displayed text", "pt-BR": "Texto exibido" },
+  "Delete lookup entry": { en: "Delete lookup entry", "pt-BR": "Excluir entrada do Lookup" },
+  "Pattern example": { en: "Pattern example", "pt-BR": "Exemplo de Padr\xE3o" },
+  'If cr is 1, the xp table returns the text stored under key "1". If a key is not found, its original value is shown.': {
+    en: 'If cr is 1, the xp table returns the text stored under key "1". If a key is not found, its original value is shown.',
+    "pt-BR": 'Se cr for 1, a tabela xp retorna o texto associado \xE0 chave "1". Se a chave n\xE3o existir, o valor original ser\xE1 exibido.'
+  },
+  "Optional. Replaces the displayed value/body with an Atlas Pattern. Use {fieldKey|lookup:tableName} for a text lookup; manage tables in Tools \u2192 Lookups.": {
+    en: "Optional. Replaces the displayed value/body with an Atlas Pattern. Use {fieldKey|lookup:tableName} for a text lookup; manage tables in Tools \u2192 Lookups.",
+    "pt-BR": "Opcional. Substitui o valor/conte\xFAdo exibido por um Padr\xE3o do Atlas. Use {fieldKey|lookup:tableName} para consultar um texto; gerencie as tabelas em Ferramentas \u2192 Lookups."
+  },
   "Ex.: {name} \u2014 {type}": { en: "E.g. {name} \u2014 {type}", "pt-BR": "Ex.: {name} \u2014 {type}" },
   "Optional. Use {fieldKey} to include values from other fields; leave empty to show the linked field.": { en: "Optional. Use {fieldKey} to include values from other fields; leave empty to show the linked field.", "pt-BR": "Opcional. Use {fieldKey} para incluir valores de outros campos; deixe vazio para exibir o campo vinculado." },
   "(selecione um campo In-line)": { en: "(select an In-line field)", "pt-BR": "(selecione um campo In-line)" },
@@ -5115,7 +5361,7 @@ function rollExplosions(die, explosion, random = Math.random) {
 
 // src/statblocks/atlasDiceEngine/formulaTypes.ts
 var FORMULA_LIMITS = {
-  characters: 100,
+  characters: 5e3,
   /**
    * A bonus completed with the dice set's dice: what was written (at most `characters`) and the dice
    * put before it. A shared roll's formula is read up to as many (`MAX_ROLL_FORMULA`).
@@ -8289,6 +8535,273 @@ function canvasSelectionHandlePosition(nestingDepth, blockWidthPx) {
   };
 }
 
+// src/templates/forgeLookupFieldModel.ts
+var FORGE_LOOKUP_OPERATORS = [
+  "equals",
+  "not-equals",
+  "greater-than",
+  "greater-or-equal",
+  "less-than",
+  "less-or-equal",
+  "contains",
+  "is-empty",
+  "is-not-empty"
+];
+var FORGE_LOOKUP_CONDITION_MODES = ["simple", "formula"];
+function isRecord5(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function cleanText(value, maxLength = 5e3) {
+  return typeof value === "string" ? value.slice(0, maxLength) : "";
+}
+function isForgeLookupOperator(value) {
+  return typeof value === "string" && FORGE_LOOKUP_OPERATORS.includes(value);
+}
+function normalizeForgeLookupDefinition(value) {
+  if (!isRecord5(value)) return null;
+  const sourceField = cleanText(value.sourceField, 40).trim();
+  const rules = [];
+  const usedIds = /* @__PURE__ */ new Set();
+  for (const [index, raw] of (Array.isArray(value.rules) ? value.rules : []).slice(0, 100).entries()) {
+    if (!isRecord5(raw) || !isForgeLookupOperator(raw.operator)) continue;
+    const baseId = cleanText(raw.id, 64).trim() || `rule_${index + 1}`;
+    let id = baseId;
+    let suffix = 2;
+    while (usedIds.has(id)) id = `${baseId.slice(0, 58)}_${suffix++}`;
+    usedIds.add(id);
+    rules.push({
+      id,
+      operator: raw.operator,
+      value: cleanText(raw.value),
+      ...raw.conditionMode === "formula" ? { conditionMode: "formula" } : {},
+      ...raw.conditionMode === "formula" && typeof raw.condition === "string" ? { condition: cleanText(raw.condition) } : {},
+      output: cleanText(raw.output)
+    });
+  }
+  return {
+    sourceField,
+    rules,
+    ...typeof value.fallback === "string" ? { fallback: cleanText(value.fallback) } : {}
+  };
+}
+function forgeLookupDefinitionForField(layout, field) {
+  if (!layout || !field || field.type !== "text") return null;
+  const fieldId = layout.fieldIds?.[field.key];
+  if (!fieldId || !isRecord5(layout.forgeLookups)) return null;
+  return normalizeForgeLookupDefinition(layout.forgeLookups[fieldId]);
+}
+function isForgeLookupField(layout, field) {
+  return forgeLookupDefinitionForField(layout, field) !== null;
+}
+function setForgeLookupDefinition(layout, field, definition) {
+  if (field.type !== "text") throw new Error("Forge Lookup s\xF3 pode ser aplicado a Text Fields.");
+  layout.forgeLookups ?? (layout.forgeLookups = {});
+  const fieldId = ensureFieldId(layout, field);
+  if (definition) {
+    const normalized = normalizeForgeLookupDefinition(definition);
+    if (!normalized) throw new Error("Configura\xE7\xE3o do Forge Lookup inv\xE1lida.");
+    if (normalized.sourceField && normalized.sourceField === field.key) {
+      throw new Error("Um Forge Lookup n\xE3o pode usar o pr\xF3prio Field como origem.");
+    }
+    if (normalized.rules.some((rule) => rule.conditionMode === "formula" && formulaReferencesField(rule.condition ?? "", field.key))) {
+      throw new Error("Uma Condition Formula do Forge Lookup n\xE3o pode referenciar o pr\xF3prio Text Field.");
+    }
+    layout.forgeLookups[fieldId] = normalized;
+  } else {
+    delete layout.forgeLookups[fieldId];
+  }
+  if (Object.keys(layout.forgeLookups).length === 0) delete layout.forgeLookups;
+}
+function renameForgeLookupFieldReferences(layout, from, to) {
+  if (!layout?.forgeLookups) return;
+  for (const definition of Object.values(layout.forgeLookups)) {
+    if (definition.sourceField === from) definition.sourceField = to;
+    for (const rule of definition.rules ?? []) {
+      rule.value = replaceExplicitFormulaReference(rule.value, from, to);
+      if (typeof rule.condition === "string") {
+        rule.condition = replaceFormulaFieldReference(rule.condition, from, to);
+      }
+    }
+  }
+}
+function removeForgeLookupField(layout, fieldKey) {
+  if (!layout?.forgeLookups) return;
+  const fieldId = layout.fieldIds?.[fieldKey];
+  if (fieldId) delete layout.forgeLookups[fieldId];
+  if (Object.keys(layout.forgeLookups).length === 0) delete layout.forgeLookups;
+}
+function forgeLookupDependencyKeys(definition, knownFieldKeys) {
+  const result = /* @__PURE__ */ new Set();
+  if (definition.sourceField && knownFieldKeys.has(definition.sourceField)) result.add(definition.sourceField);
+  for (const rule of definition.rules) {
+    const references = rule.conditionMode === "formula" ? formulaReferenceKeys(rule.condition ?? "", knownFieldKeys) : ["equals", "not-equals", "greater-than", "greater-or-equal", "less-than", "less-or-equal"].includes(rule.operator) ? explicitFormulaReferences(rule.value) : [];
+    for (const key of references) {
+      if (knownFieldKeys.has(key)) result.add(key);
+    }
+  }
+  return [...result];
+}
+function resolveForgeLookupValue(definition, sample, evaluateFormula2) {
+  const source = definition.sourceField ? sample[definition.sourceField] : void 0;
+  const asText = (value) => value === void 0 || value === null ? "" : String(value);
+  const numericSource = toNumber(source);
+  for (const rule of definition.rules) {
+    const output = rule.output;
+    const expected = rule.value;
+    let matches = false;
+    if (rule.conditionMode === "formula") {
+      const condition = rule.condition?.trim() ?? "";
+      const result = condition ? evaluateFormula2(condition, sample) : null;
+      matches = result !== null && Number.isFinite(result) && result !== 0;
+      if (matches) return output;
+      continue;
+    }
+    switch (rule.operator) {
+      case "is-empty":
+        matches = source === void 0 || source === null || source === "";
+        break;
+      case "is-not-empty":
+        matches = !(source === void 0 || source === null || source === "");
+        break;
+      case "equals":
+      case "not-equals": {
+        const numericExpected = numericSource === null ? null : toNumber(expected) ?? (expected.trim() ? evaluateFormula2(expected, sample) : null);
+        if (numericSource !== null && numericExpected !== null && Number.isFinite(numericExpected)) {
+          matches = rule.operator === "equals" ? numericSource === numericExpected : numericSource !== numericExpected;
+        } else {
+          matches = rule.operator === "equals" ? asText(source) === expected : asText(source) !== expected;
+        }
+        break;
+      }
+      case "contains":
+        matches = asText(source).toLocaleLowerCase().includes(expected.toLocaleLowerCase());
+        break;
+      case "greater-than":
+      case "greater-or-equal":
+      case "less-than":
+      case "less-or-equal": {
+        if (numericSource === null || !expected.trim()) break;
+        const limit = toNumber(expected) ?? evaluateFormula2(expected, sample);
+        if (limit === null || !Number.isFinite(limit)) break;
+        if (rule.operator === "greater-than") matches = numericSource > limit;
+        else if (rule.operator === "greater-or-equal") matches = numericSource >= limit;
+        else if (rule.operator === "less-than") matches = numericSource < limit;
+        else matches = numericSource <= limit;
+        break;
+      }
+    }
+    if (matches) return output;
+  }
+  if (typeof definition.fallback === "string" && definition.fallback.length > 0) return definition.fallback;
+  return asText(source);
+}
+function toNumber(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value !== "string" || !value.trim()) return null;
+  const number = Number(value.trim());
+  return Number.isFinite(number) ? number : null;
+}
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function replaceExplicitFormulaReference(formula, from, to) {
+  const escaped = escapeRegExp(from);
+  return formula.replace(new RegExp(`\\{${escaped}\\}`, "g"), `{${to}}`).replace(new RegExp(`@${escaped}(?![A-Za-z0-9_.-])`, "g"), `@${to}`);
+}
+function replaceFormulaFieldReference(formula, from, to) {
+  const escaped = escapeRegExp(from);
+  let result = replaceExplicitFormulaReference(formula, from, to);
+  result = result.replace(
+    new RegExp(`(\\{[A-Za-z_][A-Za-z0-9_-]*\\.row[1-9][0-9]*\\.)${escaped}(\\})`, "g"),
+    `$1${to}$2`
+  );
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(from)) {
+    result = result.replace(
+      new RegExp(`(?<![A-Za-z0-9_.])${escaped}(?![A-Za-z0-9_.])`, "g"),
+      to
+    );
+  }
+  return result;
+}
+function explicitFormulaReferences(formula) {
+  const refs = /* @__PURE__ */ new Set();
+  for (const match of formula.matchAll(/\{([A-Za-z_][A-Za-z0-9_.-]*)\}|@([A-Za-z_][A-Za-z0-9_.-]*)/g)) {
+    const path = match[1] ?? match[2];
+    if (path) refs.add(path.split(".")[0] ?? path);
+  }
+  return [...refs];
+}
+function formulaReferenceKeys(formula, knownFieldKeys) {
+  const refs = new Set(explicitFormulaReferences(formula));
+  for (const match of formula.matchAll(/\{([A-Za-z_][A-Za-z0-9_.-]*)\}|@([A-Za-z_][A-Za-z0-9_.-]*)/g)) {
+    const path = match[1] ?? match[2] ?? "";
+    const column = path.match(/^[A-Za-z_][A-Za-z0-9_-]*\.row[1-9][0-9]*\.([A-Za-z_][A-Za-z0-9_-]*)$/i)?.[1];
+    if (column) refs.add(column);
+  }
+  for (const match of formula.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\b/g)) {
+    const key = match[1];
+    if (key && knownFieldKeys.has(key)) refs.add(key);
+  }
+  return [...refs];
+}
+function formulaReferencesField(formula, fieldKey) {
+  if (!formula.trim()) return false;
+  if (explicitFormulaReferences(formula).includes(fieldKey)) return true;
+  for (const match of formula.matchAll(/\{([A-Za-z_][A-Za-z0-9_.-]*)\}|@([A-Za-z_][A-Za-z0-9_.-]*)/g)) {
+    const path = match[1] ?? match[2] ?? "";
+    const column = path.match(/^[A-Za-z_][A-Za-z0-9_-]*\.row[1-9][0-9]*\.([A-Za-z_][A-Za-z0-9_-]*)$/i)?.[1];
+    if (column === fieldKey) return true;
+  }
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(fieldKey)) return false;
+  return new RegExp(`\\b${escapeRegExp(fieldKey)}\\b`).test(formula);
+}
+function createForgeLookupDataView(sourceData, fields, layout, getTrackedSample, evaluateFormula2) {
+  const fieldByKey2 = new Map(fields.map((field) => [field.key, field]));
+  const resolving = /* @__PURE__ */ new Set();
+  const definitions = /* @__PURE__ */ new Map();
+  for (const field of fields) {
+    const definition = forgeLookupDefinitionForField(layout, field);
+    if (definition) definitions.set(field.key, definition);
+  }
+  const resolve = (fieldKey, sample) => {
+    const field = fieldByKey2.get(fieldKey);
+    const definition = definitions.get(fieldKey);
+    if (!field || !definition) return sample[fieldKey];
+    if (resolving.has(fieldKey)) return sourceData[fieldKey] ?? "";
+    resolving.add(fieldKey);
+    try {
+      return resolveForgeLookupValue(definition, sample, (formula, formulaSample) => evaluateFormula2(formula, formulaSample, fieldKey));
+    } finally {
+      resolving.delete(fieldKey);
+    }
+  };
+  let view;
+  view = new Proxy(sourceData, {
+    get(target, property, receiver) {
+      if (typeof property !== "string" || !definitions.has(property)) return Reflect.get(target, property, receiver);
+      const tracked = getTrackedSample();
+      const sample = new Proxy(tracked, {
+        get(sampleTarget, sampleProperty, sampleReceiver) {
+          if (typeof sampleProperty === "string" && definitions.has(sampleProperty)) {
+            return resolve(sampleProperty, sample);
+          }
+          return Reflect.get(sampleTarget, sampleProperty, sampleReceiver);
+        }
+      });
+      return resolve(property, sample);
+    },
+    set(target, property, value, receiver) {
+      if (typeof property === "string" && definitions.has(property)) return true;
+      return Reflect.set(target, property, value, receiver);
+    },
+    deleteProperty(target, property) {
+      if (typeof property === "string" && definitions.has(property)) return true;
+      return Reflect.deleteProperty(target, property);
+    }
+  });
+  return view;
+}
+
 // src/templates/abilityPartValues.ts
 function boundedMax(value, fallback = DEFAULT_ABILITY_COUNTER_MAX) {
   const numeric2 = typeof value === "number" && Number.isFinite(value) ? Math.floor(value) : fallback;
@@ -8377,12 +8890,12 @@ function withAbilityCounterMaxForRow(entry, part, rawMax) {
 var FORGE_COMPENDIUM_ITEM_SOURCE_KEY = "__forgeCompendiumItemId";
 var FORGE_COMPENDIUM_ITEM_SNAPSHOT_KEY = "__forgeCompendiumItemSnapshot";
 var FORGE_COMPENDIUM_ITEM_DETACHED_KEY = "__forgeCompendiumItemDetached";
-function isRecord5(value) {
+function isRecord6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
-  if (isRecord5(value)) {
+  if (isRecord6(value)) {
     return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableValue(value[key])]));
   }
   return value;
@@ -8402,7 +8915,7 @@ function sameStoredValue(left, right) {
   return JSON.stringify(stableValue(left)) === JSON.stringify(stableValue(right));
 }
 function entryContentWithoutSourceMetadata(value) {
-  if (!isRecord5(value)) return value;
+  if (!isRecord6(value)) return value;
   const next = { ...value };
   delete next[FORGE_COMPENDIUM_ITEM_SOURCE_KEY];
   delete next[FORGE_COMPENDIUM_ITEM_SNAPSHOT_KEY];
@@ -8414,7 +8927,7 @@ function entryRows(value) {
   return value === void 0 || value === null || value === "" ? [] : [value];
 }
 function markFieldCompendiumEntrySource(value, itemId) {
-  if (!isRecord5(value) || !itemId.trim()) return value;
+  if (!isRecord6(value) || !itemId.trim()) return value;
   const content = entryContentWithoutSourceMetadata(value);
   const next = {
     ...value,
@@ -8439,7 +8952,7 @@ function usedFieldCompendiumItemIds(items, currentValue) {
   const legacyRows = [];
   const itemsById = new Map(items.map((item) => [item.id, item]));
   for (const row of rows) {
-    if (isRecord5(row) && typeof row[FORGE_COMPENDIUM_ITEM_SOURCE_KEY] === "string") {
+    if (isRecord6(row) && typeof row[FORGE_COMPENDIUM_ITEM_SOURCE_KEY] === "string") {
       if (row[FORGE_COMPENDIUM_ITEM_DETACHED_KEY] === true) continue;
       const itemId = row[FORGE_COMPENDIUM_ITEM_SOURCE_KEY];
       const snapshot = row[FORGE_COMPENDIUM_ITEM_SNAPSHOT_KEY];
@@ -8450,7 +8963,7 @@ function usedFieldCompendiumItemIds(items, currentValue) {
         const item = itemsById.get(itemId);
         if (item && sameStoredValue(content, item.value)) used.add(itemId);
       }
-    } else if (!isRecord5(row) || row[FORGE_COMPENDIUM_ITEM_DETACHED_KEY] !== true) {
+    } else if (!isRecord6(row) || row[FORGE_COMPENDIUM_ITEM_DETACHED_KEY] !== true) {
       legacyRows.push(row);
     }
   }
@@ -8467,7 +8980,7 @@ function usedFieldCompendiumItemIdsAcrossValues(items, currentValues) {
 }
 function stripFieldCompendiumEntrySourceMetadata(value) {
   return entryRows(value).map((row) => {
-    if (!isRecord5(row)) return row;
+    if (!isRecord6(row)) return row;
     if (!Object.prototype.hasOwnProperty.call(row, FORGE_COMPENDIUM_ITEM_SOURCE_KEY) && !Object.prototype.hasOwnProperty.call(row, FORGE_COMPENDIUM_ITEM_SNAPSHOT_KEY) && !Object.prototype.hasOwnProperty.call(row, FORGE_COMPENDIUM_ITEM_DETACHED_KEY)) return row;
     const next = { ...row };
     delete next[FORGE_COMPENDIUM_ITEM_SOURCE_KEY];
@@ -8482,13 +8995,13 @@ function preserveUnchangedFieldCompendiumEntrySources(previousValue, nextValue) 
   const matchedNextIndexes = /* @__PURE__ */ new Set();
   for (let previousIndex = 0; previousIndex < previousRows.length; previousIndex += 1) {
     const previousRow = previousRows[previousIndex];
-    if (!isRecord5(previousRow)) continue;
+    if (!isRecord6(previousRow)) continue;
     const previousComparable = { ...previousRow };
     delete previousComparable[FORGE_COMPENDIUM_ITEM_SOURCE_KEY];
     delete previousComparable[FORGE_COMPENDIUM_ITEM_SNAPSHOT_KEY];
     delete previousComparable[FORGE_COMPENDIUM_ITEM_DETACHED_KEY];
     const isSame = (candidate2) => {
-      if (!isRecord5(candidate2)) return sameStoredValue(candidate2, previousComparable);
+      if (!isRecord6(candidate2)) return sameStoredValue(candidate2, previousComparable);
       const comparable = { ...candidate2 };
       delete comparable[FORGE_COMPENDIUM_ITEM_SOURCE_KEY];
       delete comparable[FORGE_COMPENDIUM_ITEM_SNAPSHOT_KEY];
@@ -8499,7 +9012,7 @@ function preserveUnchangedFieldCompendiumEntrySources(previousValue, nextValue) 
     const nextIndex = preferred >= 0 ? preferred : nextRows.findIndex((candidate2, index) => !matchedNextIndexes.has(index) && isSame(candidate2));
     if (nextIndex < 0) continue;
     const candidate = nextRows[nextIndex];
-    if (!isRecord5(candidate)) {
+    if (!isRecord6(candidate)) {
       matchedNextIndexes.add(nextIndex);
       continue;
     }
@@ -8516,7 +9029,7 @@ function preserveUnchangedFieldCompendiumEntrySources(previousValue, nextValue) 
     matchedNextIndexes.add(nextIndex);
   }
   nextRows.forEach((row, index) => {
-    if (matchedNextIndexes.has(index) || !isRecord5(row)) return;
+    if (matchedNextIndexes.has(index) || !isRecord6(row)) return;
     nextRows[index] = { ...row, [FORGE_COMPENDIUM_ITEM_DETACHED_KEY]: true };
   });
   if (!Array.isArray(previousValue) && previousValue !== void 0 && previousValue !== null && previousValue !== "" && nextRows.length === 1) return nextRows[0];
@@ -8870,7 +9383,7 @@ function rollPieces(text4) {
 // src/statblocks/inlinePairsFieldEditorModel.ts
 var LETTER = /\p{L}/u;
 var RESERVED_PAIR_KEYS = /* @__PURE__ */ new Set(["_atlascountermaxes"]);
-function scalarText(value) {
+function scalarText2(value) {
   if (value === null || value === void 0) return "";
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
   return "";
@@ -9004,11 +9517,11 @@ function inlinePairValueText(value, signed2) {
     }
     return trimmed;
   }
-  return scalarText(value).trim();
+  return scalarText2(value).trim();
 }
 
 // src/statblocks/inlineSpellsFieldEditorModel.ts
-function isRecord6(value) {
+function isRecord7(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function groupValueText2(value, depth = 0) {
@@ -9016,7 +9529,7 @@ function groupValueText2(value, depth = 0) {
   if (typeof value === "string") return value.trim();
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (Array.isArray(value)) return value.map((item) => groupValueText2(item, depth + 1)).filter(Boolean).join(", ");
-  if (isRecord6(value)) {
+  if (isRecord7(value)) {
     return Object.entries(value).map(([key, item]) => {
       const text4 = groupValueText2(item, depth + 1);
       return text4 ? `${key}: ${text4}` : key;
@@ -9030,7 +9543,7 @@ function isAtlasGroupHeader(value) {
 }
 function asGroupEntries(value) {
   if (Array.isArray(value)) return value;
-  if (isRecord6(value)) return Object.entries(value).map(([level, spells]) => ({ [level]: spells }));
+  if (isRecord7(value)) return Object.entries(value).map(([level, spells]) => ({ [level]: spells }));
   return value === void 0 || value === null || value === "" ? [] : [value];
 }
 function inlineSpellGroupsDraftValue(value) {
@@ -9047,7 +9560,7 @@ function inlineSpellGroupsDraftValue(value) {
       }
       continue;
     }
-    if (!isRecord6(entry)) {
+    if (!isRecord7(entry)) {
       const text4 = groupValueText2(entry);
       if (!text4) continue;
       if (groups.length === 0) groups.push({ heading: "", lines: [] });
@@ -9075,6 +9588,222 @@ function serializeInlineSpellGroups(groups, defaultLevel = "General") {
     }
   }
   return result.length > 0 ? result : void 0;
+}
+
+// src/statblocks/atlasDiceEngine/conditionalDiceFormula.ts
+var MAX_CONDITION_VALUE = 1e9;
+function stripWholeParentheses(source) {
+  let result = source.trim();
+  for (; ; ) {
+    if (!result.startsWith("(")) return result;
+    let depth = 0;
+    let close = -1;
+    let inLabel = false;
+    for (let index = 0; index < result.length; index += 1) {
+      const character = result[index];
+      if (character === "[") inLabel = true;
+      else if (character === "]") inLabel = false;
+      else if (!inLabel && character === "(") depth += 1;
+      else if (!inLabel && character === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          close = index;
+          break;
+        }
+      }
+    }
+    if (close !== result.length - 1) return result;
+    result = result.slice(1, -1).trim();
+  }
+}
+function splitDiceFormulaConditional(source) {
+  const text4 = stripWholeParentheses(source);
+  let depth = 0;
+  let question = -1;
+  let pending = 0;
+  let colon = -1;
+  for (let index = 0; index < text4.length; index += 1) {
+    const character = text4[index];
+    if (character === "[" || character === "{") {
+      const closing = character === "[" ? "]" : "}";
+      const end = text4.indexOf(closing, index + 1);
+      if (end < 0) return { kind: "invalid" };
+      index = end;
+      continue;
+    }
+    if (character === "(") {
+      depth += 1;
+      continue;
+    }
+    if (character === ")") {
+      depth -= 1;
+      if (depth < 0) return { kind: "invalid" };
+      continue;
+    }
+    if (depth !== 0) continue;
+    if (character === "?") {
+      if (question < 0) question = index;
+      pending += 1;
+    } else if (character === ":" && pending > 0) {
+      pending -= 1;
+      if (pending === 0) {
+        colon = index;
+        break;
+      }
+    }
+  }
+  if (question < 0) return { kind: "none" };
+  if (depth !== 0 || colon < 0 || pending !== 0) return { kind: "invalid" };
+  const condition = text4.slice(0, question).trim();
+  const whenTrue = text4.slice(question + 1, colon).trim();
+  const whenFalse = text4.slice(colon + 1).trim();
+  return condition && whenTrue && whenFalse ? { kind: "conditional", parts: { condition, whenTrue, whenFalse } } : { kind: "invalid" };
+}
+function evaluateDiceFormulaCondition(source) {
+  const tokens = [];
+  const pattern = /\s*(?:(\d+(?:\.\d+)?|\.\d+)|(true|false)\b|([A-Za-z_][A-Za-z0-9_]*)|(>=|<=|==|!=|&&|\|\||[,()+\-*/%<>!]))/gyi;
+  let offset = 0;
+  while (offset < source.length) {
+    pattern.lastIndex = offset;
+    const match = pattern.exec(source);
+    if (!match || match.index !== offset) return null;
+    if (match[1] !== void 0) tokens.push({ type: "number", value: Number(match[1]) });
+    else if (match[2] !== void 0) tokens.push({ type: "boolean", value: match[2].toLowerCase() === "true" });
+    else if (match[3] !== void 0) tokens.push({ type: "name", value: match[3] });
+    else if (match[4] !== void 0) tokens.push({ type: "operator", value: match[4] });
+    offset = pattern.lastIndex;
+    if (tokens.length > 5e3) return null;
+  }
+  tokens.push({ type: "end", value: "" });
+  let cursor = 0;
+  const peek = () => tokens[cursor] ?? { type: "end", value: "" };
+  const take = () => tokens[cursor++] ?? { type: "end", value: "" };
+  const operator = () => peek().type === "operator" ? String(peek().value) : "";
+  const consume = (expected) => {
+    if (operator() !== expected) return false;
+    take();
+    return true;
+  };
+  const bounded = (value) => Number.isFinite(value) && Math.abs(value) <= MAX_CONDITION_VALUE ? value : null;
+  const truthy = (value) => typeof value === "boolean" ? value : value !== 0;
+  const primary = () => {
+    const token = take();
+    if (token.type === "number") return bounded(Number(token.value));
+    if (token.type === "boolean") return Boolean(token.value);
+    if (token.type === "name") {
+      const name = String(token.value).toLowerCase();
+      if (!["floor", "ceil", "round", "abs", "min", "max"].includes(name) || !consume("(")) return null;
+      const args = [];
+      if (operator() !== ")") {
+        for (; ; ) {
+          const argument = logicalOr();
+          if (argument === null) return null;
+          args.push(argument);
+          if (!consume(",")) break;
+        }
+      }
+      if (!consume(")") || args.length === 0) return null;
+      if (args.some((argument) => typeof argument !== "number")) return null;
+      const numbers = args;
+      if (name !== "min" && name !== "max" && numbers.length !== 1) return null;
+      const result2 = name === "floor" ? Math.floor(numbers[0]) : name === "ceil" ? Math.ceil(numbers[0]) : name === "round" ? Math.round(numbers[0]) : name === "abs" ? Math.abs(numbers[0]) : name === "min" ? Math.min(...numbers) : Math.max(...numbers);
+      return bounded(result2);
+    }
+    if (token.type === "operator" && token.value === "(") {
+      const value = logicalOr();
+      return value !== null && consume(")") ? value : null;
+    }
+    return null;
+  };
+  const unary = () => {
+    const op = operator();
+    if (op === "+" || op === "-" || op === "!") {
+      take();
+      const value = unary();
+      if (value === null) return null;
+      if (op === "!") return !truthy(value);
+      if (typeof value !== "number") return null;
+      return bounded(op === "-" ? -value : value);
+    }
+    return primary();
+  };
+  const multiplicative = () => {
+    let value = unary();
+    while (value !== null && ["*", "/", "%"].includes(operator())) {
+      const op = String(take().value);
+      const right = unary();
+      if (typeof value !== "number" || typeof right !== "number" || (op === "/" || op === "%") && right === 0) return null;
+      value = bounded(op === "*" ? value * right : op === "/" ? value / right : value % right);
+    }
+    return value;
+  };
+  const additive = () => {
+    let value = multiplicative();
+    while (value !== null && (operator() === "+" || operator() === "-")) {
+      const op = String(take().value);
+      const right = multiplicative();
+      if (typeof value !== "number" || typeof right !== "number") return null;
+      value = bounded(op === "+" ? value + right : value - right);
+    }
+    return value;
+  };
+  const comparison = () => {
+    let value = additive();
+    while (value !== null && [">", ">=", "<", "<="].includes(operator())) {
+      const op = String(take().value);
+      const right = additive();
+      if (typeof value !== "number" || typeof right !== "number") return null;
+      value = op === ">" ? value > right : op === ">=" ? value >= right : op === "<" ? value < right : value <= right;
+    }
+    return value;
+  };
+  const equality = () => {
+    let value = comparison();
+    while (value !== null && (operator() === "==" || operator() === "!=")) {
+      const op = String(take().value);
+      const right = comparison();
+      if (right === null || typeof value !== typeof right) return null;
+      value = op === "==" ? value === right : value !== right;
+    }
+    return value;
+  };
+  const logicalAnd = () => {
+    let value = equality();
+    while (value !== null && consume("&&")) {
+      const right = equality();
+      if (right === null) return null;
+      value = truthy(value) && truthy(right);
+    }
+    return value;
+  };
+  const logicalOr = () => {
+    let value = logicalAnd();
+    while (value !== null && consume("||")) {
+      const right = logicalAnd();
+      if (right === null) return null;
+      value = truthy(value) || truthy(right);
+    }
+    return value;
+  };
+  if (!source.trim()) return null;
+  const result = logicalOr();
+  return result !== null && peek().type === "end" ? truthy(result) : null;
+}
+function resolveConditionalDiceFormula(source, evaluateCondition = evaluateDiceFormulaCondition, depth = 0) {
+  if (depth > 16) return null;
+  const split = splitDiceFormulaConditional(source);
+  if (split.kind === "none") return source.trim();
+  if (split.kind === "invalid") return null;
+  const condition = evaluateCondition(split.parts.condition);
+  if (condition === null) return null;
+  return resolveConditionalDiceFormula(condition ? split.parts.whenTrue : split.parts.whenFalse, evaluateCondition, depth + 1);
+}
+function validateConditionalDiceFormula(source, validateBranch, depth = 0) {
+  if (depth > 16) return false;
+  const split = splitDiceFormulaConditional(source);
+  if (split.kind === "none") return validateBranch(source.trim());
+  if (split.kind === "invalid" || evaluateDiceFormulaCondition(split.parts.condition) === null) return false;
+  return validateConditionalDiceFormula(split.parts.whenTrue, validateBranch, depth + 1) && validateConditionalDiceFormula(split.parts.whenFalse, validateBranch, depth + 1);
 }
 
 // src/statblocks/diceFieldEditorModel.ts
@@ -9111,14 +9840,21 @@ function parsedDiceField(text4) {
   const side = writtenAdvantage(normalizeFormulaText(text4).trim());
   const source = formulaWithReferencePlaceholders2(side.formula.trim()).replace(/([0-9)])\s+(?=[dD](?:\d|%|[fF]))/g, "$1");
   if (!source) return null;
-  const parsed = parseFormula(source);
+  const valid = validateConditionalDiceFormula(source, (branch) => {
+    const parsedBranch = parseFormula(normalizeDiceCountExpressions(branch));
+    return parsedBranch.ok && parsedBranch.terms.some((term) => term.kind === "dice");
+  });
+  if (!valid) return null;
+  const selected = resolveConditionalDiceFormula(source);
+  if (selected === null) return null;
+  const parsed = parseFormula(normalizeDiceCountExpressions(selected));
   return parsed.ok && parsed.terms.some((term) => term.kind === "dice") ? parsed : null;
 }
 function parseDiceField(text4) {
   return parsedDiceField(text4);
 }
 function parseDiceAverage(text4) {
-  if (writtenAdvantage(text4.trim()).side) return null;
+  if (writtenAdvantage(text4.trim()).side || splitDiceFormulaConditional(text4).kind !== "none") return null;
   const parsed = parsedDiceField(text4);
   if (!parsed || !parsed.linear) return null;
   let sum = 0;
@@ -9151,7 +9887,7 @@ function diceAverageHint(text4) {
 }
 
 // src/statblocks/diceFieldFormulaModel.ts
-var MAX_DICE_FIELD_FORMULA_LENGTH = 500;
+var MAX_DICE_FIELD_FORMULA_LENGTH = MAX_MATH_FORMULA_LENGTH;
 var EXPLICIT_AT_REFERENCE = /^@([A-Za-z_][A-Za-z0-9_.]*)/;
 var BRACED_REFERENCE = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 var BARE_PATH_SEGMENT = /^[A-Za-z0-9_]+/;
@@ -9267,7 +10003,8 @@ function hasDiceFieldFormula(field) {
   return diceFieldFormula(field).trim().length > 0;
 }
 function setDiceFieldFormula(field, formula) {
-  const clean = formula.trim().slice(0, MAX_DICE_FIELD_FORMULA_LENGTH);
+  const clean = formula.trim();
+  if (clean.length > MAX_DICE_FIELD_FORMULA_LENGTH) return false;
   if (diceFieldFormula(field) === clean) return false;
   if (clean) field.diceFormula = clean;
   else delete field.diceFormula;
@@ -9378,7 +10115,7 @@ function isDiceFieldFormulaSyntaxValid(formula, fields = []) {
   const replaced = transformed.text.replace(/([0-9)])\s+(?=[dD](?:\s*(?:\d|%|[fF])))/g, "$1").replace(/([dD])\s+(?=\d|%|[fF])/g, "$1");
   const modifiersResolved = resolveDiceModifierExpressions(replaced);
   if (modifiersResolved === null || /[{}]/.test(modifiersResolved)) return false;
-  return isDiceFieldValue(normalizeDiceCountExpressions(modifiersResolved));
+  return validateConditionalDiceFormula(modifiersResolved, (branch) => isDiceFieldValue(normalizeDiceCountExpressions(branch)));
 }
 function resolveDiceFieldFormula(field, fields, data, numericValue2, referenceValue) {
   const source = diceFieldFormula(field).trim().replace(/[\r\n]+/g, " ");
@@ -9394,8 +10131,10 @@ function resolveDiceFieldFormula(field, fields, data, numericValue2, referenceVa
   const normalized = transformed.text.replace(/([0-9)])\s+(?=[dD](?:\s*(?:\d|%|[fF])))/g, "$1").replace(/([dD])\s+(?=\d|%|[fF])/g, "$1");
   if (transformed.invalid || /[{}]/.test(normalized)) return "";
   const modifiersResolved = resolveDiceModifierExpressions(normalized);
-  if (modifiersResolved === null || !isDiceFieldValue(normalizeDiceCountExpressions(modifiersResolved))) return "";
-  const resolved = normalizeDiceCountExpressions(modifiersResolved);
+  if (modifiersResolved === null) return "";
+  const selected = resolveConditionalDiceFormula(modifiersResolved);
+  if (selected === null || !isDiceFieldValue(normalizeDiceCountExpressions(selected))) return "";
+  const resolved = normalizeDiceCountExpressions(selected);
   return writtenSide.word ? `${resolved} ${writtenSide.word}` : resolved;
 }
 function diceFieldFormulaReferences(formula, fields = []) {
@@ -9787,7 +10526,7 @@ function reorderTemplateField(template, sourceKey, targetKey, afterTarget = fals
   });
   return true;
 }
-function findFieldReferences(template, key) {
+function findFieldReferences(template, key, layout) {
   const references = [];
   const visit = (blocks) => {
     for (const block of blocks) {
@@ -9841,6 +10580,21 @@ function findFieldReferences(template, key) {
     }
   }
   visitRecoveryRecords(template.recovery, key, references);
+  if (layout?.forgeLookups) {
+    const targetKeyById = new Map(Object.entries(layout.fieldIds ?? {}).map(([fieldKey, id]) => [id, fieldKey]));
+    for (const [targetId, definition] of Object.entries(layout.forgeLookups)) {
+      const targetKey = targetKeyById.get(targetId) ?? targetId;
+      if (definition.sourceField === key) {
+        references.push({ blockId: targetKey, blockType: "forge-lookup", property: "sourceField" });
+      }
+      if (definition.rules.some((rule) => typeof rule.value === "string" && formulaUsesField(rule.value, key))) {
+        references.push({ blockId: targetKey, blockType: "forge-lookup", property: "rules.value" });
+      }
+      if (definition.rules.some((rule) => typeof rule.condition === "string" && formulaUsesField(rule.condition, key))) {
+        references.push({ blockId: targetKey, blockType: "forge-lookup", property: "rules.condition" });
+      }
+    }
+  }
   return references;
 }
 var AUTOMATICALLY_UNBOUND_BLOCK_REFERENCES = /* @__PURE__ */ new Set([
@@ -9926,11 +10680,11 @@ function unbindFieldFromLayoutBlocks(blocks, key) {
   });
   return changed ? nextBlocks : blocks;
 }
-function removeTemplateField(template, key) {
+function removeTemplateField(template, key, layout) {
   const field = template.fields.find((item) => item.key === key);
   if (!field) throw new Error(`O campo "${key}" n\xE3o existe.`);
   if (isHeaderField(field)) throw new Error("Campos do Header n\xE3o podem ser removidos.");
-  const blockingReferences = findFieldReferences(template, key).filter(
+  const blockingReferences = findFieldReferences(template, key, layout).filter(
     (reference) => !AUTOMATICALLY_UNBOUND_BLOCK_REFERENCES.has(reference.property)
   );
   if (blockingReferences.length > 0) {
@@ -9959,6 +10713,7 @@ function changeTemplateFieldType(template, key, nextType) {
   field.type = nextType;
   if (previousType === "dice" && nextType !== "dice") {
     delete field.diceFormula;
+    delete field.postRollRules;
     clearDiceFieldDisplaySettings(field);
   }
   if (nextType === "entries" && !isRecord3(field.entry)) field.entry = { nameKey: "name", textKey: "desc", extras: [] };
@@ -10401,7 +11156,7 @@ function forgeRestDiceSetById(id) {
 }
 var VALID_CRITS = /* @__PURE__ */ new Set(["natural", "roll-under", "doubles", "high-total", "none"]);
 function parseAdvantageRule(value) {
-  if (!isRecord7(value)) return void 0;
+  if (!isRecord8(value)) return void 0;
   if (value.kind === "keep") return { kind: "keep", ...value.tensOnly === true ? { tensOnly: true } : {} };
   if (value.kind === "number" && Number.isInteger(value.value) && Number(value.value) >= 1 && Number(value.value) <= 99) {
     return { kind: "number", value: Number(value.value) };
@@ -10415,10 +11170,10 @@ function parseAdvantageRule(value) {
   return void 0;
 }
 function parseForgeRestDiceSet(raw) {
-  if (!isRecord7(raw) || typeof raw.id !== "string" || !raw.id.trim() || raw.id.startsWith("builtin:") || typeof raw.name !== "string" || !raw.name.trim() || raw.name.length > 40 || !Array.isArray(raw.dice) || raw.dice.length < 1 || raw.dice.length > 6 || !VALID_CRITS.has(String(raw.crit))) return null;
+  if (!isRecord8(raw) || typeof raw.id !== "string" || !raw.id.trim() || raw.id.startsWith("builtin:") || typeof raw.name !== "string" || !raw.name.trim() || raw.name.length > 40 || !Array.isArray(raw.dice) || raw.dice.length < 1 || raw.dice.length > 6 || !VALID_CRITS.has(String(raw.crit))) return null;
   const dice = [];
   for (const rawDie of raw.dice) {
-    if (!isRecord7(rawDie) || !Number.isInteger(rawDie.count) || Number(rawDie.count) < 1 || Number(rawDie.count) > 20 || !Number.isInteger(rawDie.sides) || Number(rawDie.sides) < 2 || Number(rawDie.sides) > 999) return null;
+    if (!isRecord8(rawDie) || !Number.isInteger(rawDie.count) || Number(rawDie.count) < 1 || Number(rawDie.count) > 20 || !Number.isInteger(rawDie.sides) || Number(rawDie.sides) < 2 || Number(rawDie.sides) > 999) return null;
     const group = { count: Number(rawDie.count), sides: Number(rawDie.sides) };
     if (typeof rawDie.name === "string" && rawDie.name.trim().length > 0 && rawDie.name.trim().length <= 40) group.name = rawDie.name.trim();
     if (typeof rawDie.colour === "string" && /^#[0-9a-f]{6}$/i.test(rawDie.colour)) group.colour = rawDie.colour.toLowerCase();
@@ -10427,7 +11182,7 @@ function parseForgeRestDiceSet(raw) {
   if (dice.reduce((sum, die) => sum + die.count, 0) > 20) return null;
   let explode;
   if (raw.explode !== void 0) {
-    if (!isRecord7(raw.explode) || !["default", "all"].includes(String(raw.explode.dice)) || typeof raw.explode.repeats !== "boolean" || !Number.isInteger(raw.explode.highFaces) || Number(raw.explode.highFaces) < 1 || Number(raw.explode.highFaces) > 99 || !Number.isInteger(raw.explode.lowFaces) || Number(raw.explode.lowFaces) < 0 || Number(raw.explode.lowFaces) > 99) return null;
+    if (!isRecord8(raw.explode) || !["default", "all"].includes(String(raw.explode.dice)) || typeof raw.explode.repeats !== "boolean" || !Number.isInteger(raw.explode.highFaces) || Number(raw.explode.highFaces) < 1 || Number(raw.explode.highFaces) > 99 || !Number.isInteger(raw.explode.lowFaces) || Number(raw.explode.lowFaces) < 0 || Number(raw.explode.lowFaces) > 99) return null;
     explode = {
       dice: raw.explode.dice,
       repeats: raw.explode.repeats,
@@ -10448,7 +11203,7 @@ function parseForgeRestDiceSet(raw) {
     ...disadvantage ? { disadvantage } : {}
   };
 }
-function isRecord7(value) {
+function isRecord8(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isAtlasDiceSetJsonPath(path) {
@@ -10552,7 +11307,7 @@ async function findForgeRestDiceSetInVault(app, id) {
         malformedPaths.push(`${path} (${error instanceof Error ? error.message : "invalid JSON"})`);
         continue;
       }
-      if (!isRecord7(raw) || typeof raw.id !== "string") {
+      if (!isRecord8(raw) || typeof raw.id !== "string") {
         malformedPaths.push(`${path} (JSON has no string id)`);
         continue;
       }
@@ -10685,6 +11440,12 @@ function rowResizePreviewWidth(span, otherSpanTotal, siblingCount, columnGap) {
 }
 
 // src/views/templateGridGeometry.ts
+function gridRowsFromScaledPointerDelta(clientDeltaY, rowPitch, verticalScale = 1) {
+  const safePitch = Number.isFinite(rowPitch) && rowPitch > 0 ? rowPitch : 1;
+  const safeScale = Number.isFinite(verticalScale) && verticalScale > 0 ? verticalScale : 1;
+  const delta = Number.isFinite(clientDeltaY) ? clientDeltaY : 0;
+  return Math.round(delta / (safePitch * safeScale));
+}
 function px(value, fallback = 0) {
   const parsed = Number.parseFloat(value ?? "");
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
@@ -11255,7 +12016,7 @@ function inspectAtlasRuntime(app) {
 // src/atlas/atlasResourceCatalog.ts
 var MAX_ATLAS_RESOURCES = 6;
 var HEX_COLOR2 = /^#[0-9a-f]{6}$/i;
-function isRecord8(value) {
+function isRecord9(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function nonBlank(value) {
@@ -11269,7 +12030,7 @@ function parseAtlasCollectionResourceDefinitions(raw) {
   const seen = /* @__PURE__ */ new Set();
   const resources = [];
   for (const value of raw) {
-    if (!isRecord8(value)) continue;
+    if (!isRecord9(value)) continue;
     if (!nonBlank(value.key) || !nonBlank(value.name) || !nonBlank(value.field)) continue;
     if (value.direction !== "drains" && value.direction !== "fills" && value.direction !== "static") continue;
     if (typeof value.color !== "string" || !HEX_COLOR2.test(value.color)) continue;
@@ -11313,7 +12074,7 @@ function atlasWithLegacyResourceBars(resources, defaultWidgets, usedInScenes = f
   return kept;
 }
 function legacySceneHidesStress(tokenSettings) {
-  if (!isRecord8(tokenSettings)) return false;
+  if (!isRecord9(tokenSettings)) return false;
   let hidden = Array.isArray(tokenSettings.hiddenResources) ? tokenSettings.hiddenResources.filter((key) => typeof key === "string") : [];
   const hasSwitches = "showHPBars" in tokenSettings || "showStressBars" in tokenSettings;
   if (hasSwitches) {
@@ -11325,26 +12086,26 @@ function legacySceneHidesStress(tokenSettings) {
 }
 function isAtlasResourceFileValue(value) {
   if (typeof value === "number") return Number.isFinite(value);
-  return isRecord8(value) && typeof value.current === "number" && Number.isFinite(value.current) && typeof value.max === "number" && Number.isFinite(value.max);
+  return isRecord9(value) && typeof value.current === "number" && Number.isFinite(value.current) && typeof value.max === "number" && Number.isFinite(value.max);
 }
 function tokenFileHasLegacyStress(token) {
-  if (!isRecord8(token)) return false;
-  const resources = isRecord8(token.resources) ? token.resources : void 0;
+  if (!isRecord9(token)) return false;
+  const resources = isRecord9(token.resources) ? token.resources : void 0;
   if (isAtlasResourceFileValue(resources?.stress)) return true;
-  const statblockResources = isRecord8(token.statblockResources) ? token.statblockResources : void 0;
+  const statblockResources = isRecord9(token.statblockResources) ? token.statblockResources : void 0;
   if (isAtlasResourceFileValue(statblockResources?.stress)) return true;
   return isAtlasResourceFileValue(token.stress);
 }
 function atlasSceneShowsLegacySecondaryResource(scene) {
-  if (!isRecord8(scene) || legacySceneHidesStress(scene.tokenSettings)) return false;
-  const objects = isRecord8(scene.objects) ? scene.objects : void 0;
-  const tokens = isRecord8(objects?.tokens) ? objects.tokens : {};
+  if (!isRecord9(scene) || legacySceneHidesStress(scene.tokenSettings)) return false;
+  const objects = isRecord9(scene.objects) ? scene.objects : void 0;
+  const tokens = isRecord9(objects?.tokens) ? objects.tokens : {};
   return Object.values(tokens).some(tokenFileHasLegacyStress);
 }
 function atlasSceneFileShowsLegacySecondaryResource(content) {
   try {
     const parsed = JSON.parse(content);
-    if (!isRecord8(parsed) || !isRecord8(parsed.state)) return false;
+    if (!isRecord9(parsed) || !isRecord9(parsed.state)) return false;
     const scene = parsed.state;
     return atlasSceneShowsLegacySecondaryResource(scene);
   } catch {
@@ -11368,16 +12129,16 @@ var BUILTIN_PRESET_RESOURCES = {
 function legacyCollectionResources(settings, usedInScenes = false) {
   const presetId = nonBlank(settings.systemPresetId) ? settings.systemPresetId : "";
   const presetResources = BUILTIN_PRESET_RESOURCES[presetId] ?? [HP_RESOURCE];
-  const widgets = isRecord8(settings.defaultWidgets) ? settings.defaultWidgets : void 0;
+  const widgets = isRecord9(settings.defaultWidgets) ? settings.defaultWidgets : void 0;
   return atlasWithLegacyResourceBars(presetResources.map((resource) => ({ ...resource })), widgets, usedInScenes).slice(0, MAX_ATLAS_RESOURCES);
 }
 function effectiveAtlasCollectionResources(settings, _presetRules, usedInScenes = false) {
-  if (!isRecord8(settings)) return [{ ...HP_RESOURCE }];
+  if (!isRecord9(settings)) return [{ ...HP_RESOURCE }];
   if (Array.isArray(settings.resources)) return parseAtlasCollectionResourceDefinitions(settings.resources);
   return legacyCollectionResources(settings, usedInScenes);
 }
 function effectiveAtlasCampaignResources(system, _presetRules) {
-  if (!isRecord8(system)) return [{ ...HP_RESOURCE }];
+  if (!isRecord9(system)) return [{ ...HP_RESOURCE }];
   if (Array.isArray(system.resources)) return parseAtlasCollectionResourceDefinitions(system.resources);
   const systemPresetId = nonBlank(system.systemPresetId) && system.systemPresetId.length <= 200 ? system.systemPresetId : void 0;
   return effectiveAtlasCollectionResources(systemPresetId ? { systemPresetId } : {});
@@ -11395,14 +12156,14 @@ var BUILTIN_PRESET_ROLE_TEMPLATE_IDS = {
 };
 var GENERIC_ROLE_TEMPLATE_IDS = ["builtin:generic-creature", "builtin:generic-npc"];
 function atlasRoleTemplateIdsForCollection(settings, presetRules) {
-  if (!isRecord8(settings)) return [...GENERIC_ROLE_TEMPLATE_IDS];
+  if (!isRecord9(settings)) return [...GENERIC_ROLE_TEMPLATE_IDS];
   const roles = Array.isArray(settings.statblockRoles) ? settings.statblockRoles : [];
   if (roles.length > 0) {
-    return roles.flatMap((role) => isRecord8(role) && nonBlank(role.templateId) ? [role.templateId] : []);
+    return roles.flatMap((role) => isRecord9(role) && nonBlank(role.templateId) ? [role.templateId] : []);
   }
   const presetRoles = Array.isArray(presetRules?.statblockRoles) ? presetRules.statblockRoles : [];
   if (presetRoles.length > 0) {
-    return presetRoles.flatMap((role) => isRecord8(role) && nonBlank(role.templateId) ? [role.templateId] : []);
+    return presetRoles.flatMap((role) => isRecord9(role) && nonBlank(role.templateId) ? [role.templateId] : []);
   }
   const presetId = nonBlank(settings.systemPresetId) ? settings.systemPresetId : "";
   return [...BUILTIN_PRESET_ROLE_TEMPLATE_IDS[presetId] ?? GENERIC_ROLE_TEMPLATE_IDS];
@@ -11441,7 +12202,7 @@ function atlasResourceSharesForgeFieldKey(resource, field) {
 // src/atlas/atlasSystemPresetRules.ts
 var PRESETS_FOLDER = "atlas-vtt/system-presets/";
 var cacheByApp = /* @__PURE__ */ new WeakMap();
-function isRecord9(value) {
+function isRecord10(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function cacheFor(app) {
@@ -11465,7 +12226,7 @@ async function loadAtlasSystemPresetRules(app, presetId) {
       if (!file.path.startsWith(PRESETS_FOLDER) || !file.path.toLowerCase().endsWith(".json")) continue;
       try {
         const parsed = JSON.parse(await vault.cachedRead(file));
-        if (isRecord9(parsed) && parsed.id === presetId && isRecord9(parsed.rules)) return parsed.rules;
+        if (isRecord10(parsed) && parsed.id === presetId && isRecord10(parsed.rules)) return parsed.rules;
       } catch {
       }
     }
@@ -11494,15 +12255,15 @@ function isAtlasSystemPresetPath(path) {
 }
 
 // src/atlas/atlasPlayedCampaignSystem.ts
-function isRecord10(value) {
+function isRecord11(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isUsableCampaignGridDefaults(value) {
-  if (!isRecord10(value)) return false;
+  if (!isRecord11(value)) return false;
   if (!["feet", "yards", "meters", "units", "custom"].includes(String(value.unitType))) return false;
   if (value.measurementMode !== "metric" && value.measurementMode !== "abstract") return false;
   if (typeof value.unitDistance !== "number" || !Number.isFinite(value.unitDistance) || value.unitDistance < 1e-6 || value.unitDistance > 1e6) return false;
-  if (Array.isArray(value.abstractRangeBands) && value.abstractRangeBands.some((band) => !isRecord10(band) || typeof band.name !== "string" || typeof band.maxSquares !== "number" || !Number.isInteger(band.maxSquares) || band.maxSquares < 1)) return false;
+  if (Array.isArray(value.abstractRangeBands) && value.abstractRangeBands.some((band) => !isRecord11(band) || typeof band.name !== "string" || typeof band.maxSquares !== "number" || !Number.isInteger(band.maxSquares) || band.maxSquares < 1)) return false;
   return true;
 }
 async function loadAtlasPlayedCampaignSystem(app) {
@@ -11520,7 +12281,7 @@ async function loadAtlasPlayedCampaignSystem(app) {
   for (const file of files) {
     try {
       const parsed = JSON.parse(await vault.cachedRead(file));
-      if (!isRecord10(parsed) || parsed.id !== campaignId || !isRecord10(parsed.system)) continue;
+      if (!isRecord11(parsed) || parsed.id !== campaignId || !isRecord11(parsed.system)) continue;
       if (!isUsableCampaignGridDefaults(parsed.system.gridDefaults) || !Array.isArray(parsed.system.conditions)) return null;
       return { campaignId, settings: parsed.system };
     } catch {
@@ -11558,18 +12319,18 @@ function atlasCanWritePartyResources(state, expectedMapPath) {
 }
 
 // src/atlas/atlasRestResources.ts
-function isRecord11(value) {
+function isRecord12(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function presetRulesForCollection(app, settings) {
-  if (!isRecord11(settings) || typeof settings.systemPresetId !== "string") return null;
+  if (!isRecord12(settings) || typeof settings.systemPresetId !== "string") return null;
   return cachedAtlasSystemPresetRules(app, settings.systemPresetId);
 }
 function resourcesInAtlasSocketOrder(resources) {
   return slottedAtlasCollectionResources(resources).map(({ definition }) => definition);
 }
 function validResourceValue(value) {
-  if (!isRecord11(value)) return null;
+  if (!isRecord12(value)) return null;
   const current = value.current;
   const max = value.max;
   if (typeof current !== "number" || !Number.isFinite(current) || typeof max !== "number" || !Number.isFinite(max) || max < 0) return null;
@@ -11581,7 +12342,7 @@ function cloneStoredValue(value) {
     return structuredClone(value);
   } catch {
     if (Array.isArray(value)) return value.map((item) => cloneStoredValue(item));
-    if (isRecord11(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cloneStoredValue(item)]));
+    if (isRecord12(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cloneStoredValue(item)]));
     return value;
   }
 }
@@ -11590,7 +12351,7 @@ function sameStoredValue2(left, right) {
   if (Array.isArray(left) || Array.isArray(right)) {
     return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => sameStoredValue2(item, right[index]));
   }
-  if (!isRecord11(left) || !isRecord11(right)) return false;
+  if (!isRecord12(left) || !isRecord12(right)) return false;
   const leftKeys = Object.keys(left).sort();
   const rightKeys = Object.keys(right).sort();
   return leftKeys.length === rightKeys.length && leftKeys.every((key, index) => key === rightKeys[index] && sameStoredValue2(left[key], right[key]));
@@ -11660,7 +12421,7 @@ function atlasResourceMatchesForTemplate(app, template) {
   const matches = [];
   for (const collection of collections) {
     const loadedSettings = collectionSettingsForAsset(service, collection.id, collections);
-    const settings = isRecord11(loadedSettings) ? loadedSettings : {};
+    const settings = isRecord12(loadedSettings) ? loadedSettings : {};
     const presetRules = presetRulesForCollection(app, settings);
     if (!atlasRoleTemplateIdsForCollection(settings, presetRules).includes(template.id)) continue;
     const resources = resourcesInAtlasSocketOrder(effectiveAtlasCollectionResources(
@@ -14496,6 +15257,72 @@ var ATLAS_DICE_ICON_DATA_URLS = {
   20: "data:image/webp;base64,UklGRn4XAABXRUJQVlA4WAoAAAAQAAAAnwAAnwAAQUxQSIoQAAABdyAQSOEMHRERYxj4f/9/fdv6/67moOQxv+SOUXJp3Je8MkXymJIjDwprk6OcrZCCjzIO+aUMG/JL2YpJ/Jy69bW2if08Wrm2n4+qW8DwfNzzYn5l/0S7Mwd+fP0Q0f8J4P8JvWbOOehg39xiu7Ar5pIJBWmZQyKiIZO+Y+5IqykoxsQzRwTPJTosSOczhntuOGemhwyY2NaQM11zwQcymLJiMOZd87UdnQOColXSiMKp6m3FqH549k2Y5pDEYwR+rAv8KHHxzrZjpmy5m3cbCF7IEs7KsHLOrs/M7g6/N7Alin98xMnX2787EZ1V7+v2wWTX2qOxGHedNn00L7FrCzfPomC2zzZtkYt7/hjaNi4x11GxEzvkvtmTF9tsVVorM8r7OSVm8nBfoe2QlM2W4yL2rXBu0qxpwL+/tlvWOJ0RMQeUZ3Z8bkn0OSeEJs2HOlh2OrZ7DXg5MDCViM2Kb5QlRvE6IKfrO/wfjktfA0SB/Sr39CwIa9X3o8jU65A+XNtAY+5XEdAA/XvFN/PGJe7hzf8xuwmnFq6OETh7SYpVjFYDFLThnGnHLkVxgJ+Q65Ra8Xic58/EfjUMGs27w684m0XiMywkxUoi9wLzn7N6RrbupfFY+46YXRYsPjEqPnKm1M2sYnuxgp86gLcKKVG7o0T2F55PDVzKK5EOaDQOW2UzadxI/FDBOf1QYEPxkqz2d/UROv3fN+mGE32tRwzAXxcesbwz53spxnLlZJWISJvd8WVtnODprPfA3mdsdSlbAT/K3pGM6Zgp7+pWnbJ8AVFDOtW249GCtfXPBMdNAoMrPsxOiqw+YYtMJYp1M6RZhh4IRI7c06yUMrOWyM5PRr4jkBcP+QfgmGgReei0Zcf1AzMiaO3e7X/r08G2dM9Xve98munrymbVnwlcTKzhRPLVZd0nzQ3D6ongTf5ijzwwA4L2YCIjYiktImJpEREtMTie0EqbYmpDi4hYqTWHjWEpn7bABUP6uluGmpq6j/S0tTS9tOKFnSuX76x38V7vS4uWLV+x/IWu7u6u1sGkVgMjakA5p+u02fSJl98ffHwey+4DcIF/EVe+tf3lZ176otA3TYGmF5yU8i1vgMCqKxY4/Nfc6QcHfv89QNc3ldNT8o+cQQL3XvH75/HKDHNcZQVBePm6kkxzZNVvOH5r/if3OOFEByEnh1tWOOYtXPbCnVfz3zn/au87StcviRXzFr3d2tXW2tLUPWBZQyPDWTOZNaNE3Oy3xGgZOJnVxq6WzZs+XbXt0+6el+4J3VOoLl3n5KRS8nuViHXkKTq9hBIDmUTGSrQVZVJExBJliRIxa0oXlu90z8hjb21cfveCxQt3vOzg7W5ry8JNaTed5XC89dq3N7RkdMK2rIH2jV1Du+5ZdmTQVg+XjoIMG012lA83DQ8Zx0ViNxLIfjQYhf474JuhPfseJ3hAiZiiO5zBC9KbTIm4puEH03s83rQ6vC/Zl5Xvdg5Y691LczJVCWfrIWRs/Trlg7v5QKW06n1lWA31WEaUaQybZXzufeHk0BH9ujwIX/xqtn18XjmhWATS9wfPifXYwbLAgJUS1b5zdXi4W6qnA/thGjt2LHf6v05r4x6u2bDSGdgXhXAi54Ez7fAnUUXz8ZevI3Cxz7mQ97O6fFouGG9elArgzfYdBWOXm/CjHFoHR/ecqIJIygeNe7mQqAW4sHvkRi7Ynmk5W/TwpWx5qSt7MxE1MNRTlGzG5+BcU3cD+Atbdo606qlJvfeKz5RYYiim9ZS9hOA2Pak6gPGaV7ff06gS4B+5/xNxwZnEVyJ7/u+SfuAKv31z8Kt0w/Q0moYoeC97CxCSnn09b0mtg8aE+0Wpgk616Yn3ysiLl+YyGKuBZ8vxu0rmIiD1my9Yg4k6rhwVsSzx+Z1nEhejib0QFuntKeOoLuNoCpqjwbsPldHoK1WgDApxF893Fcv4UzuEXnGGCwlH4K5CsddxMQ1M6Jh46VdVNBfLCZmLR0ZcnCovWS2My9qdi4N9cGzKxdfbNqYG6wk+q8aNLYlcOf5T8vfn3YQv3U6o4Q+Qq0x2wGlfqYjCL9JgK6sOIvb9aC2ibvUv2B//bERP7r6D+WElXU6QWuhLwtmG9jvgrLdkJvRLFaET64HPU4NKugriW+CY0Ob2rT8YBlCQ24GchnzOyVh8oBLyvpJl3YTU03C+DGBcVPdmifNCIDWopc/xo3i5ZlTKgV+0m7ELZXxvZNz4bU/JrHL8BbnrC8t1RWf0+buekfUsf9988uNh/UhIljA/LBVAo5TT31FJp2FAUDlKJpUwUbCtFDzrJWy+eSQtZfjP68T2nZt+fUU3QEDX+R/Hby7Bb5bRqBugMUHp1uMfM89vicPhdYRESzIBIVsku+bG5ts/LDgJjKv0XpgwYaKaRqsWvs+WzorB93JrJkqkvZaQeW1Bagi8N5Q0kqnUq8nWfBWBUYkqFz9rL801NFtLYFyXTimIqPWFR4ioepqN5wftcvw5icu+kZRKmk0NEJLouIdOXQWvcTRTBUUpXVHcBLSxsppgwsMpkfUFD/6iGMeTK1ftfzLfpoH8yFgVITMGC8kVvCBqOirgP5VnCSyECTObVBAUNbyh9Y0TQ0+cTRbK4YzsqQPRHghMTkFATHfJbHkaRrVXAfiLe0VqoDEbN28+ZEusgXdHHoFms86CiXwdNMt30CziLVVIlAGdqnzUDXTqdks88GMyYXRI6oaIWG1mCgLaKro5GrPEyMgfYLRYug9TSiAs1V/EIJC5bX93HwQlIUrkRf6UFVNrF4yPiA/srIioahjJFl2lWuY7p92E1B+Z6Hjx/NYFur0WmlWi7xM5khkUY9OOolkF/Q2ZKmhWhta6nEChupmSu8JWJRTNzc68mOmUZH3ww7BzoXtbVkT23khERSEQbaoHFp4XESfhgjNQOh/qaZgQkY29b73Ykk4A6YfY5uJY7KTBchgXD46LQ8V7cbDQFTEgYhAu3ZqAFSMwalliHnH5X07VQEi5CLlonOx5kkXQL1UwmhWxRAxPpBZ+riZYur8c1spFv8QXXxDjHnQF9JvQeSsBe6uTN50EzTpoTonojBJRT8N4+RcFZ8lUlxIPYam7lS+1+a24INcAuZSTf3gK/7kHIZ+CQHYTPLNzzUnxQv5V+1d3yeST6Ily/FK3a/f2pEgcAvopZ1isMk6XwWADjGU8cPb1vR9LzP2p5QLbe77gLFnxztvCPsgnbenpysjfQGRyJRN1Ix7OeAkbcThtV8NnsZSY3oikIFQg/KGjZNn5t+OGMan0w0/ig1P64W/Up7UOch46Te3mJ1UDAdF7nc/an8ahOefmjKt0oSquhaNSBZxLcC056bb32E87Kfg4Zo24CWvlgIl8GThPLyF0YtzLZWfJdH91cBAi8od5jrDUQ1BMNZTsuM6J8nFai5eQ6Ar4KeoGCj6CLWfKGXeVzDpaFRAPAd2XTYqqgG9E4i3KC82mj59H5EFCGVkCAbN3s+uE5YT7ztwW0e6SmUeryVXgL5gn9a60G87Ii1/p24GCLuNoQnwE+5QJ5CWxoDUDQc+oobVnGqr4lztgQjq+bdkLFFzjYgDjhlQQNkbc9E8q7YYxSX2l4hB5NCeG7SvdT1UcjcKoSGakEiJqQP7nNgiLVlVgGk5+kV5dDc0i3swS+H4oHVtkeaclEofmxIGD2gvjEn/nfz2gezrSNXCxAfbXv/ByAwT1CEfK4Fhl5CHOeUomsiSAuAhZXV+ZgIiyDQgkVpHVcNALE0s23JpxwL9b5Mphf0WzjwulK1q1XzmKPiiKLIGg2fuhtR5wwJj4CEJoyrv6tUI5/GS4LrrhUNXlqpDlLllBVTWSq4SzIj7ol6cXWT6u+r7+W4DLDV8klN0AQaM+BYFMZXPHhJRuTD8C43XQr00HTFhFS1Vc7ezApAuCxR4tfRdHHJCXvdAsFWgRT8nOSRx+MaBZ1UEwmbQ2WKldx3tabgxJYsrw+guWrPvgwdA5D/wsNTA6VU5RJp0ly4vAZQ1BVQ2dejIpSotoreWp5T0ZycR3XMuH9tqJSoioasgVy0NidlDynKlcXLbLQftg7DXPe1qkYd6yfQNTTzk2bSiYWTFOWgPmdg0oL/yv+CKXVH3pDkmhistSCTkH6PWOoBt/emhoV0EMSyVtEUklH2e+M18OaQiZq12N5q51pSuaL6RolIchDeFLsv6NXif9k2rt0ckXbRGltwLXhgbW7l8C/wWXe7d9nLfNVOls5R5/7brtMdgB45Zxw/MFc7Mt8thhXT//0We6X9h1RIuIteeeYTgIv9ha5P/k19Llh9Z9rIyVtgsImtqyBrsypo5rNfWXqUlJJZUWUam2Vdt6z5UzHyayVnSb9bpMQ0ak/WBbsRzolI5sb1ZrpZWo/zMHLbm6OWQnmgoD9UBALNU3bIt2lSyjE1r2dFiVwFHD/RgEPs5I1mztyu65a8P2Tzd1t7TdufGtdPvKt6NAJCumSEsmOx1qsKnp/pAbCDtx4wDuYrF/4YKN8904/W6u9OPkHSAYWbzs5R0qoSn55/c7uTLk5K93UkoXV3cQPhwrHQ6uGvT8jntwlGCGB31/nX+541ocv+H4DQ8EXTPBf4X/o4cgnO3ysjCwKHj3ey1trRt3vHz3Mzu6Xl24+PlNG158fuf2W+GHrdzAm65pen/Vfs/zactyETyvxbIsLVe1tIglvzklWpXDWSu2e5vdtnV6OqdElFb2Eghamwd62rqyylI6Jeau4Z6Bd5Zt7O7ZuHl4MP8QBLQlU5MiS6aHNyaHVFf2774Dfum7CZa3bDoxNSkPHO9tTaus2rlqQgaSHQo4JdKhf51qcEwTZ1S2KiRFHwQl89SdC9rSWt75umOod2igp7s3Xcl5SY08AoGiinFc4m6mO3DQKGM0VQecFcvHF8UeH35T17kAGh+GU6Lc8K1IRVBP+piB9kOEYuKFQOJjteOwF+BksoorAz2fuH6xnwLyKsoP6lFmYqP4yGVrgbGqy2JyZTFedpXwYCsXlBPCkq0gXc/MjMT4KZ7yQKMZeE07gYCIl8Zs4uUTRqrVqAHOm+JpNlwzhPF1fnPoNSAXffyjagARFwSXnRcVt2wXPGfa9a4xLzM1JN788SYgLE/uM1MePrOVkyvfUj3Z9UDLsOHgBmbutxWXY+0A+XX7DuoyPhMpuwoXs0k3BDbY5UFm9F3+1IAb6DessrNl+K8/8tKn+/Y4wVZ1QPBc7F3fzIILqYcBCtlay0uovY0vU/o1EMsDBPSAcs20ZjV0RWdii7hoVjGI7HIQsmqA6z4zpIIZf0HdAvjtmnE3oWyCq45ZXgiu+0rWMAvz6wBGG8a90DV4lfClPmDsscLjzMZGdT0QtMbLCe2SPifwP6oSQvGJGLNzvAZg4uKeL9u7RbTquaj6XDC+RblnSSB7H9Act3RKxGxtyuhiBQSG8mXM1kbLA6TTRd3RZGpRiawD3rWjzN5jhhM65eSLDloeCw4M1gO5hGcWMVED6PTO5UcMVyhll0H/X1zMZn/RA6Om2ErZIg1A8WZmd7gWAqJew/liY74Cwrcw298F8iL2UztHBPAzJzYqPaZFapg7c/qVvKjr55CQKa8U65hLi3qyUDanHBV1ibl1srhnjhlLOeeYb9czx/r5f2sBVlA4IM4GAADQGwCdASqgAKAAPmEskkakIqGhJXLcOIAMCWduSvfYdZeOQFkR3+H/VziAMlcXf7Qzzl/of6r7APaCKktVWf4TnL4/3CowscqgDb1qsxwH9ydtjT+P//4YHG6va85lek4E8XS76hXJR3fQNdx87gktXqVLr4GW3aKoPyRlIO+Ic6hkw+oP4IwLohcHPH1g9FHdu8axdHeiOTjN51iZIEivrJGKpvWDyWsCZWU38RzFnP0hCy1RCq4AoGOr0Js/+DGes4njZRzVQm0zPgeLu23CVOqfiQeu9VAnAuSL+4rauAxO8PS8LIAA/n0X/ri5sQJv1ZX183AEZ2yBIq+oAAADlv7EK2+6qTC49+GGxdhnAw6mxoih2P9xR/Ti57oxCXaQIHyBGybcwe0HMvsxaJ9U4cxWq6dX07OfV6/QNa+v8WXmcDoE9HGTdBvFAGSP8inXOVe5ee4sJ88UJqCfTeABqwLoWNgoBf8DD7SWO5HUOKifMqcv3XqwZZVtTZbPf3Bk14aJVASJICygnvvbRccwLV58RZxzDEwddrZyHYM9wd4Tep/8qHdrx+4HnncmvxFa3TEwftCHmYCyshOi9geugpD9cS40fA0forPxVt2O2B5M5CySTD04yoem88gnWeGTVkrzpGkAUqTE7XEbwmGUrJtQNq1feymQS1nUuXE9ZMO/HSxUCB0BKuGtA4cDGPHl7BqJ/cDnNqAQvJoZJ2d2xdNi/YQbxTQ1AduUWlnX4JqBbHUvovYM42zXhH64jYw87ari8i1NOgEfNVNQ9GAMGMEVMOmtrgfDvyAt9X2fvvwcgDIv5aKcpw9TDR7hTktJcZRBnzV6uZIK3pXaV2zC5wH9l+m29u+HkiF/ROimMyBPbSgIhTq1cfbFI5UW9OCB03jdOqzb8waPltkiL7pVx2k7JZArI178XDGAfcyHQao47MDhXc7C+dEoRxubtcxidAzMUQBsyOLlc28Uhm6qT+Pzuo6YCK6Nr84nYcFGk415hcA81fDbjpK/UZDgYBwDtDVufeS/8Kkn2MB7ewLmx/s8J+q8xOt0W31RNjj+/Po0Vvk3mKs3SsvJVnNKcDSaGxVLX6UFH4D37ibyT/0UR05jxYHB5jbQSYktvEsdrLjHgkDro8y1ebC24ifX9igHHVzsaixd0tPLvhBfFT4YTuHoBJAV0Na9YwGIeqY0kQogKGdEFlh4GfoohxHxdq9OAidJE1KE1ndAbbrj2chVbkkxeQ+gz7YLMfln8gFaOiOsz61OS4Q2pXFIF2CKrfAMkVMn0P7wtQc51k7sWBnCWijSnmhn6B53JT1iS5w7iQ80MIqKQpxGH3dWKg0JxTNq1ORDDpBE/1RtgtZfx9Ia51aI6ZLFeMWQYNKITfDkxmWHgtPPgiG1RxQQUQX39LGAdzahTYDo3gF2KgR2o/YRbsa5+uqDR+SlcCL2nfzkajN6SFVv6XpIIVqXGCCtz44R3qnzXNNCLPRw+Dre1WEGhLThsBQfad0Mg0by7HG+HIUTOXmWZvE4/ed5yyLw6DKacJwZv9izmjC0KO/sBLQMeDIKFCb/HOoNnyF6mRGCIwLF34hH6WZMcehGKlwQEH9SEe8ryTvXuN5gNRZAvUOtUP7vOBDpMEk3AiE2j+ndtobc+jdPrC/GaWTZdG4PDAfOYxGDiryP/XwIB94nzg1xNjgSu0S6xtEvhCgeZZuXGNpz9LBFr/nenIY0aygn3MYnNAGuwwvK66FPOVxiLAeCNlp5KiUoDn4hK9yd9sdH7D8jt89o2Fck3M8bSoXOM8NqOsRR6oiPiS3qDT6yOu155D+VR31dPPmATUvEJVrGE1qjS1NCILDvX5OMHfWS4bhjCcgtXSy64vEnHTdIfWETgdzibKfRMWBQqLJaSZJ6AABtl1l+PBtvOz+DKuCn+XfIPW9j1m8+oWcaXj6ucHMwd27IWuVARndgwxQenAQHhFHf18uFnGi/J71GEaTyZmwf22Zk9l7pWLMzB/02gsc9EMFJnsS2qMLW90P1g7dthwfixyw0xpakh5bMCc4POnikUYobRpYZgBW3RwbNijpAZT29Vr8ct7P0k3Rm6VMkv0BsdUbXnVSGIUk8hY4LSBLUdfNHE7GcBRm3UoY19Wm528duF0jNWHBp7S9zCrEH1MoKEmv9bGd/EC2uTH0nrbMgbGfFEUEqw6aYPwWICtzXXrsSAF1akASnRkflfPFUEozdKGbgbLXeRorIj5l/hLvLvsoUexnHNl+7Qw8auF6Z2zGE7ZUlrUVafWT17xEJO7y6Vy1rgB3gsd3Lw4q5CH+wML6ZqUAAAAAAAAAAAA=="
 };
 
+// src/statblocks/postRollRules.ts
+function createDefaultPostRollRule(type, id) {
+  switch (type) {
+    case "success-count":
+      return { id, type, when: { operator: ">=", value: 6 }, successesPerDie: 1 };
+    case "cancel-successes":
+      return { id, type, successWhen: { operator: ">=", value: 6 }, failureWhen: { operator: "=", value: 1 }, successesPerSuccess: 1, cancelsPerFailure: 1 };
+    case "matching-sets":
+      return { id, type, matchSize: 2, face: null, successesPerSet: 1 };
+    case "sum-combination":
+      return { id, type, target: 10, successesPerGroup: 1 };
+    case "total-threshold":
+      return { id, type, target: 10, step: 4, successesPerStep: 1 };
+    case "highest-lowest":
+      return { id, type, pick: "highest", when: { operator: ">=", value: 6 }, successes: 1 };
+    case "sequence":
+      return { id, type, length: 3, direction: "ascending", successesPerSequence: 1 };
+  }
+}
+var MAX_RULES = 12;
+var MAX_TARGET = 1e5;
+var MAX_SUCCESS_VALUE = 1e3;
+function isRecord13(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function isInt(value, min, max) {
+  return Number.isSafeInteger(value) && Number(value) >= min && Number(value) <= max;
+}
+function isComparison(value) {
+  return isRecord13(value) && ["=", "<", "<=", ">", ">="].includes(String(value.operator)) && isInt(value.value, 0, MAX_TARGET);
+}
+function isPostRollRules(value) {
+  if (!Array.isArray(value) || value.length > MAX_RULES) return false;
+  const ids = /* @__PURE__ */ new Set();
+  for (const raw of value) {
+    if (!isRecord13(raw) || typeof raw.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(raw.id) || ids.has(raw.id)) return false;
+    ids.add(raw.id);
+    switch (raw.type) {
+      case "success-count":
+        if (!isComparison(raw.when) || !isInt(raw.successesPerDie, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      case "cancel-successes":
+        if (!isComparison(raw.successWhen) || !isComparison(raw.failureWhen) || !isInt(raw.successesPerSuccess, 1, MAX_SUCCESS_VALUE) || !isInt(raw.cancelsPerFailure, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      case "matching-sets":
+        if (!isInt(raw.matchSize, 2, 20) || raw.face !== null && !isInt(raw.face, 1, MAX_TARGET) || !isInt(raw.successesPerSet, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      case "sum-combination":
+        if (!isInt(raw.target, 1, MAX_TARGET) || !isInt(raw.successesPerGroup, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      case "total-threshold":
+        if (!isInt(raw.target, 0, MAX_TARGET) || !isInt(raw.step, 1, MAX_TARGET) || !isInt(raw.successesPerStep, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      case "highest-lowest":
+        if (raw.pick !== "highest" && raw.pick !== "lowest" || !isComparison(raw.when) || !isInt(raw.successes, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      case "sequence":
+        if (!isInt(raw.length, 2, 20) || raw.direction !== "ascending" && raw.direction !== "descending" || !isInt(raw.successesPerSequence, 1, MAX_SUCCESS_VALUE)) return false;
+        break;
+      default:
+        return false;
+    }
+  }
+  return true;
+}
+
 // src/templates/fieldCategoryModel.ts
 var FIELD_CATEGORY_TYPES = {
   values: ["number", "rating", "dice", "counters"],
@@ -14615,6 +15442,242 @@ function renderChoiceFieldSettings(field, language, render) {
   return panel;
 }
 
+// src/views/templateForgeLookupEditor.ts
+var FORGE_LOOKUP_SOURCE_TYPES = /* @__PURE__ */ new Set(["number", "rating", "dice", "text", "choice"]);
+var OPERATOR_LABELS = {
+  equals: "Equals",
+  "not-equals": "Does not equal",
+  "greater-than": "Greater than",
+  "greater-or-equal": "Greater than or equal",
+  "less-than": "Less than",
+  "less-or-equal": "Less than or equal",
+  contains: "Contains",
+  "is-empty": "Is empty",
+  "is-not-empty": "Is not empty"
+};
+var CONDITION_MODE_LABELS = {
+  simple: "Simple condition",
+  formula: "Condition Formula"
+};
+function cloneDefinition(definition) {
+  return {
+    sourceField: definition.sourceField,
+    rules: definition.rules.map((rule) => ({ ...rule })),
+    ...definition.fallback !== void 0 ? { fallback: definition.fallback } : {}
+  };
+}
+function newRule(rules) {
+  let index = 1;
+  const used = new Set(rules.map((rule) => rule.id));
+  while (used.has(`rule_${index}`)) index += 1;
+  return { id: `rule_${index}`, operator: "equals", value: "", output: "" };
+}
+function saveDefinition(context, field, definition, rerender = false) {
+  const layout = context.getLayout();
+  if (!layout) {
+    context.showNotice("The Forge layout is not available.");
+    return;
+  }
+  try {
+    setForgeLookupDefinition(layout, field, definition);
+    if (rerender) context.render();
+    else context.renderPreviewOnly();
+  } catch (error) {
+    context.showNotice(error instanceof Error ? error.message : String(error));
+  }
+}
+function renderTemplateForgeLookupEditor(context, field) {
+  const t = (value) => translateForgeText(value, context.language);
+  const panel = section(
+    t("Forge Lookup"),
+    t("Compute this Text Field from another Field using ordered conditions. The result is read-only in each statblock.")
+  );
+  panel.classList.add("statblock-forge__forge-lookup-editor");
+  const layout = context.getLayout();
+  if (!layout) {
+    panel.append(el("p", "statblock-forge__warning", t("The Forge layout is not available.")));
+    return panel;
+  }
+  const current = forgeLookupDefinitionForField(layout, field);
+  const enabled = checkboxInput(Boolean(current), (checked) => {
+    if (checked) {
+      const firstSource = context.template.fields.find((candidate) => candidate.key !== field.key && FORGE_LOOKUP_SOURCE_TYPES.has(candidate.type));
+      saveDefinition(context, field, {
+        sourceField: firstSource?.key ?? "",
+        rules: [newRule([])]
+      }, true);
+    } else {
+      setForgeLookupDefinition(layout, field, null);
+      context.render();
+    }
+  });
+  panel.append(labeledControl(
+    t("Use as a computed Lookup Field"),
+    enabled,
+    t("When enabled, this Text Field is calculated by Forge and cannot be edited directly on a statblock.")
+  ));
+  if (!current) return panel;
+  const definition = cloneDefinition(current);
+  const sourceOptions = [
+    { value: "", label: t("\u2014 Select a Field \u2014") },
+    ...context.template.fields.filter((candidate) => candidate.key !== field.key && FORGE_LOOKUP_SOURCE_TYPES.has(candidate.type)).map((candidate) => ({ value: candidate.key, label: `${candidate.label.trim() || candidate.key} \xB7 ${candidate.key}` }))
+  ];
+  const source = selectInput(definition.sourceField, sourceOptions);
+  source.addEventListener("change", () => {
+    definition.sourceField = source.value;
+    saveDefinition(context, field, definition);
+  });
+  panel.append(labeledControl(t("Source Field"), source));
+  const sourceFieldDefinition = context.template.fields.find((candidate) => candidate.key === definition.sourceField);
+  const numericSource = sourceFieldDefinition?.type === "number" || sourceFieldDefinition?.type === "rating";
+  const rulesHost = el("div", "statblock-forge__forge-lookup-rules");
+  panel.append(el("h4", "statblock-forge__subsection-title", t("Rules")));
+  panel.append(el(
+    "small",
+    "statblock-forge__detail",
+    t("Rules are checked from top to bottom. The first matching rule supplies the displayed text.")
+  ));
+  const renderRules = () => {
+    rulesHost.replaceChildren();
+    definition.rules.forEach((rule, index) => {
+      const row = el("article", "statblock-forge__forge-lookup-rule");
+      row.setAttribute("aria-label", `${t("Rule")} ${index + 1}`);
+      const conditionMode = rule.conditionMode ?? "simple";
+      const header = el("div", "statblock-forge__forge-lookup-rule-header");
+      const actions = el("div", "statblock-forge__forge-lookup-rule-actions");
+      const order = el("div", "statblock-forge__forge-lookup-rule-order");
+      const moveUp = button("\u2191", () => {
+        if (index <= 0) return;
+        [definition.rules[index - 1], definition.rules[index]] = [definition.rules[index], definition.rules[index - 1]];
+        saveDefinition(context, field, definition, true);
+      }, true);
+      moveUp.disabled = index === 0;
+      moveUp.setAttribute("aria-label", `${t("Move rule up")} ${index + 1}`);
+      const moveDown = button("\u2193", () => {
+        if (index >= definition.rules.length - 1) return;
+        [definition.rules[index + 1], definition.rules[index]] = [definition.rules[index], definition.rules[index + 1]];
+        saveDefinition(context, field, definition, true);
+      }, true);
+      moveDown.disabled = index === definition.rules.length - 1;
+      moveDown.setAttribute("aria-label", `${t("Move rule down")} ${index + 1}`);
+      order.append(moveUp, moveDown);
+      const remove = button("\xD7", () => {
+        definition.rules = definition.rules.filter((candidate) => candidate.id !== rule.id);
+        saveDefinition(context, field, definition, true);
+      }, true);
+      remove.classList.add("statblock-forge__lookup-remove-row");
+      remove.setAttribute("aria-label", `${t("Remove Lookup rule")} ${index + 1}`);
+      actions.append(order, remove);
+      header.append(el("strong", "statblock-forge__forge-lookup-rule-title", `${t("Rule")} ${index + 1}`), actions);
+      const body = el("div", "statblock-forge__forge-lookup-rule-body");
+      const conditionBlock = el("div", "statblock-forge__forge-lookup-rule-condition");
+      const mode = selectInput(conditionMode, FORGE_LOOKUP_CONDITION_MODES.map((value) => ({
+        value,
+        label: translateForgeText(CONDITION_MODE_LABELS[value], context.language)
+      })));
+      mode.setAttribute("aria-label", `Rule ${index + 1} condition mode`);
+      mode.addEventListener("change", () => {
+        rule.conditionMode = mode.value;
+        if (rule.conditionMode === "formula") rule.condition ?? (rule.condition = "false");
+        else {
+          delete rule.conditionMode;
+          delete rule.condition;
+        }
+        saveDefinition(context, field, definition, true);
+      });
+      const modeControl = labeledControl(t("Condition mode"), mode);
+      modeControl.classList.add("statblock-forge__forge-lookup-rule-mode");
+      conditionBlock.append(modeControl);
+      const conditionInputs = el("div", "statblock-forge__forge-lookup-rule-condition-inputs");
+      if (conditionMode === "formula") {
+        row.classList.add("is-formula-condition");
+        const condition = textareaInput(rule.condition ?? "", "{currentFatigue} > 0 && {currentFatigue} < ({tier} + {power} + {will}) * 0.5", 3);
+        condition.classList.add("statblock-forge__forge-lookup-condition-formula");
+        condition.setAttribute("aria-label", `Rule ${index + 1} condition formula`);
+        condition.spellcheck = false;
+        condition.autocomplete = "off";
+        condition.addEventListener("change", () => {
+          rule.condition = condition.value;
+          saveDefinition(context, field, definition);
+        });
+        const formulaControl = labeledControl(t("Condition Formula"), condition);
+        formulaControl.classList.add("statblock-forge__forge-lookup-rule-formula");
+        conditionInputs.append(formulaControl);
+        conditionBlock.append(conditionInputs);
+        conditionBlock.append(el(
+          "small",
+          "statblock-forge__detail statblock-forge__forge-lookup-formula-help",
+          t("Use arithmetic, comparisons, parentheses, &&, ||, !, and nested ternaries. A rule matches only when the formula resolves to true or a non-zero number.")
+        ));
+      } else {
+        const operator = selectInput(rule.operator, FORGE_LOOKUP_OPERATORS.map((value) => ({
+          value,
+          label: translateForgeText(OPERATOR_LABELS[value], context.language)
+        })));
+        operator.setAttribute("aria-label", `Rule ${index + 1} condition`);
+        operator.addEventListener("change", () => {
+          rule.operator = operator.value;
+          saveDefinition(context, field, definition, true);
+        });
+        conditionInputs.append(labeledControl(t("Condition"), operator));
+        const usesValue = rule.operator !== "is-empty" && rule.operator !== "is-not-empty";
+        const numericComparison = rule.operator.startsWith("greater") || rule.operator.startsWith("less") || numericSource && (rule.operator === "equals" || rule.operator === "not-equals");
+        if (usesValue) {
+          const value = inputText(rule.value, numericComparison ? "{fatigueMaximum} * 0.5" : t("Exact value or Number Formula"));
+          value.setAttribute("aria-label", `Rule ${index + 1} comparison value or formula`);
+          value.addEventListener("change", () => {
+            rule.value = value.value;
+            saveDefinition(context, field, definition);
+          });
+          conditionInputs.append(labeledControl(
+            t(numericComparison ? "Value / Formula" : "Match value"),
+            value
+          ));
+        }
+        conditionBlock.append(conditionInputs);
+      }
+      const output = textareaInput(rule.output, t("Displayed text"), 2);
+      output.classList.add("statblock-forge__forge-lookup-output-text");
+      output.setAttribute("aria-label", `Rule ${index + 1} output text`);
+      output.addEventListener("change", () => {
+        rule.output = output.value;
+        saveDefinition(context, field, definition);
+      });
+      const outputControl = labeledControl(t("Output text"), output);
+      outputControl.classList.add("statblock-forge__forge-lookup-rule-output");
+      body.append(conditionBlock, outputControl);
+      row.append(header, body);
+      rulesHost.append(row);
+    });
+    const add = button(t("Add rule"), () => {
+      if (definition.rules.length >= 100) {
+        context.showNotice(t("A Forge Lookup can contain up to 100 rules."));
+        return;
+      }
+      definition.rules.push(newRule(definition.rules));
+      saveDefinition(context, field, definition, true);
+    }, true);
+    add.classList.add("statblock-forge__forge-lookup-add-rule");
+    add.disabled = definition.rules.length >= 100;
+    rulesHost.append(add);
+  };
+  renderRules();
+  panel.append(rulesHost);
+  const fallback = inputText(definition.fallback ?? "", t("Leave empty to show the source value"));
+  fallback.addEventListener("change", () => {
+    if (fallback.value) definition.fallback = fallback.value;
+    else delete definition.fallback;
+    saveDefinition(context, field, definition);
+  });
+  panel.append(labeledControl(t("Fallback text"), fallback));
+  panel.append(el(
+    "small",
+    "statblock-forge__detail",
+    t("Numeric conditions accept Number Formulas and Field references, for example {fatigueMaximum} * 0.5.")
+  ));
+  return panel;
+}
+
 // src/views/templateFieldEditor.ts
 function asRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -14721,8 +15784,177 @@ function renderNumericFieldFormulaEditor(context, field) {
       displayHint
     );
     panel.append(displaySettings);
+    panel.append(renderPostRollRulesEditor(context, field));
   }
   return panel;
+}
+var POST_ROLL_RULE_TYPES = [
+  { value: "success-count", label: "Count successes" },
+  { value: "cancel-successes", label: "Successes and failures" },
+  { value: "matching-sets", label: "Matching sets" },
+  { value: "sum-combination", label: "Dice combinations by sum" },
+  { value: "total-threshold", label: "Total sum / raises" },
+  { value: "highest-lowest", label: "Highest or lowest die" },
+  { value: "sequence", label: "Number sequences" }
+];
+var COMPARISON_OPTIONS = [
+  { value: "=", label: "=" },
+  { value: "<", label: "<" },
+  { value: "<=", label: "<=" },
+  { value: ">", label: ">" },
+  { value: ">=", label: ">=" }
+];
+function postRollRulesForField(field) {
+  return isPostRollRules(field.postRollRules) ? field.postRollRules : [];
+}
+function renderPostRollRulesEditor(context, field) {
+  const language = contextLanguage(context);
+  const section2 = el("section", "statblock-forge__post-roll-rules");
+  const heading = el("div", "statblock-forge__post-roll-heading");
+  heading.append(el("h4", "", translateForgeText("Post-Roll Rules", language)));
+  const add = button(translateForgeText("Add rule", language), () => {
+    const rules2 = postRollRulesForField(field);
+    if (rules2.length >= 12) {
+      context.renderPreviewOnly();
+      return;
+    }
+    const id = `postroll-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    field.postRollRules = [...rules2, createDefaultPostRollRule("success-count", id)];
+    context.render();
+  }, true);
+  add.disabled = postRollRulesForField(field).length >= 12;
+  heading.append(add);
+  section2.append(heading);
+  section2.append(el("small", "statblock-forge__detail", translateForgeText(
+    "Rules are evaluated after the dice finish rolling. They use individual die results and are included in the GM-approved Template.",
+    language
+  )));
+  const rules = postRollRulesForField(field);
+  if (rules.length === 0) {
+    section2.append(el("small", "statblock-forge__detail", translateForgeText("No post-roll rules configured.", language)));
+    return section2;
+  }
+  const updateRule = (index, updater) => {
+    const next = [...postRollRulesForField(field)];
+    const current = next[index];
+    if (!current) return;
+    next[index] = updater(current);
+    field.postRollRules = next;
+    context.renderPreviewOnly();
+  };
+  rules.forEach((rule, index) => {
+    const card = el("div", "statblock-forge__post-roll-rule");
+    const toolbar = el("div", "statblock-forge__post-roll-rule-toolbar");
+    const typeSelect = selectInput(rule.type, POST_ROLL_RULE_TYPES.map((item) => ({
+      value: item.value,
+      label: translateForgeText(item.label, language)
+    })));
+    typeSelect.addEventListener("change", () => {
+      const nextType = typeSelect.value;
+      updateRule(index, (current) => createDefaultPostRollRule(nextType, current.id));
+      context.render();
+    });
+    toolbar.append(labeledControl(translateForgeText("Rule type", language), typeSelect));
+    toolbar.append(button(translateForgeText("Remove", language), () => {
+      field.postRollRules = postRollRulesForField(field).filter((item) => item.id !== rule.id);
+      context.render();
+    }, true));
+    card.append(toolbar);
+    const addNumber = (label, value, min, max, onChange) => {
+      const input = numberInput(value, min, max);
+      input.addEventListener("change", () => {
+        const parsed = Number(input.value);
+        if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+          input.value = String(value);
+          return;
+        }
+        updateRule(index, (current) => onChange(current, parsed));
+      });
+      card.append(labeledControl(translateForgeText(label, language), input));
+    };
+    const addComparison = (prefix, comparison, onChange) => {
+      const wrapper = el("div", "statblock-forge__post-roll-comparison");
+      const operator = selectInput(comparison.operator, COMPARISON_OPTIONS);
+      const target = numberInput(comparison.value, 0, 1e5);
+      const save = () => {
+        const parsed = Number(target.value);
+        if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 1e5) {
+          target.value = String(comparison.value);
+          return;
+        }
+        updateRule(index, (current) => onChange(current, { operator: operator.value, value: parsed }));
+      };
+      operator.addEventListener("change", save);
+      target.addEventListener("change", save);
+      wrapper.append(
+        labeledControl(translateForgeText(`${prefix} operator`, language), operator),
+        labeledControl(translateForgeText(`${prefix} value`, language), target)
+      );
+      card.append(wrapper);
+    };
+    switch (rule.type) {
+      case "success-count":
+        addComparison("Success when", rule.when, (current, when) => current.type === "success-count" || current.type === "highest-lowest" ? { ...current, when } : current);
+        addNumber("Successes per die", rule.successesPerDie, 1, 1e3, (current, successesPerDie) => current.type === "success-count" ? { ...current, successesPerDie } : current);
+        break;
+      case "cancel-successes":
+        addComparison("Success when", rule.successWhen, (current, successWhen) => current.type === "cancel-successes" ? { ...current, successWhen } : current);
+        addComparison("Failure when", rule.failureWhen, (current, failureWhen) => current.type === "cancel-successes" ? { ...current, failureWhen } : current);
+        addNumber("Successes per success die", rule.successesPerSuccess, 1, 1e3, (current, successesPerSuccess) => current.type === "cancel-successes" ? { ...current, successesPerSuccess } : current);
+        addNumber("Successes cancelled per failure die", rule.cancelsPerFailure, 1, 1e3, (current, cancelsPerFailure) => current.type === "cancel-successes" ? { ...current, cancelsPerFailure } : current);
+        break;
+      case "matching-sets": {
+        addNumber("Dice per set", rule.matchSize, 2, 20, (current, matchSize) => current.type === "matching-sets" ? { ...current, matchSize } : current);
+        const face = numberInput(rule.face ?? 1, 1, 1e5);
+        face.value = rule.face === null ? "" : String(rule.face);
+        face.placeholder = translateForgeText("Any face", language);
+        face.addEventListener("change", () => {
+          const parsed = face.value.trim() === "" ? null : Number(face.value);
+          if (parsed !== null && (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 1e5)) {
+            face.value = rule.face === null ? "" : String(rule.face);
+            return;
+          }
+          updateRule(index, (current) => current.type === "matching-sets" ? { ...current, face: parsed } : current);
+        });
+        card.append(labeledControl(translateForgeText("Match this face (blank = any)", language), face));
+        addNumber("Successes per set", rule.successesPerSet, 1, 1e3, (current, successesPerSet) => current.type === "matching-sets" ? { ...current, successesPerSet } : current);
+        break;
+      }
+      case "sum-combination":
+        addNumber("Target sum", rule.target, 1, 1e5, (current, target) => current.type === "sum-combination" ? { ...current, target } : current);
+        addNumber("Successes per combination", rule.successesPerGroup, 1, 1e3, (current, successesPerGroup) => current.type === "sum-combination" ? { ...current, successesPerGroup } : current);
+        break;
+      case "total-threshold":
+        addNumber("Initial threshold", rule.target, 0, 1e5, (current, target) => current.type === "total-threshold" ? { ...current, target } : current);
+        addNumber("Raise step", rule.step, 1, 1e5, (current, step) => current.type === "total-threshold" ? { ...current, step } : current);
+        addNumber("Successes per threshold", rule.successesPerStep, 1, 1e3, (current, successesPerStep) => current.type === "total-threshold" ? { ...current, successesPerStep } : current);
+        break;
+      case "highest-lowest": {
+        const pick = selectInput(rule.pick, [
+          { value: "highest", label: translateForgeText("Highest", language) },
+          { value: "lowest", label: translateForgeText("Lowest", language) }
+        ]);
+        pick.addEventListener("change", () => updateRule(index, (current) => current.type === "highest-lowest" ? { ...current, pick: pick.value } : current));
+        card.append(labeledControl(translateForgeText("Select die", language), pick));
+        addComparison("Result when", rule.when, (current, when) => current.type === "highest-lowest" ? { ...current, when } : current);
+        addNumber("Successes", rule.successes, 1, 1e3, (current, successes) => current.type === "highest-lowest" ? { ...current, successes } : current);
+        break;
+      }
+      case "sequence": {
+        addNumber("Sequence length", rule.length, 2, 20, (current, length) => current.type === "sequence" ? { ...current, length } : current);
+        const direction = selectInput(rule.direction, [
+          { value: "ascending", label: translateForgeText("Ascending", language) },
+          { value: "descending", label: translateForgeText("Descending", language) }
+        ]);
+        direction.addEventListener("change", () => updateRule(index, (current) => current.type === "sequence" ? { ...current, direction: direction.value } : current));
+        card.append(labeledControl(translateForgeText("Direction", language), direction));
+        addNumber("Successes per sequence", rule.successesPerSequence, 1, 1e3, (current, successesPerSequence) => current.type === "sequence" ? { ...current, successesPerSequence } : current);
+        break;
+      }
+    }
+    section2.append(card);
+  });
+  return section2;
 }
 function contextLanguage(context) {
   return normalizeForgeLanguage(context.language);
@@ -14924,6 +16156,7 @@ function renderTemplateFieldCard(context, field, showRemoveButton = true) {
         renameAbilityPartAppearanceField(layout2, previousKey, field.key);
         renamePinnedTemplateImageField(layout2, previousKey, field.key);
         renameFieldCompendiumIdentity(layout2, previousKey, field.key);
+        renameForgeLookupFieldReferences(layout2, previousKey, field.key);
         const kind = layout2.fieldKinds?.[previousKey];
         if (kind && layout2.fieldKinds) {
           delete layout2.fieldKinds[previousKey];
@@ -14948,6 +16181,7 @@ function renderTemplateFieldCard(context, field, showRemoveButton = true) {
         changeTemplateFieldType(template, field.key, nextType);
         const currentLayout = context.getLayout();
         if (nextType !== "image") removePinnedTemplateImageField(currentLayout, field.key);
+        if (nextType !== "text") removeForgeLookupField(currentLayout, field.key);
         if (currentLayout) {
           currentLayout.fieldKinds ?? (currentLayout.fieldKinds = {});
           currentLayout.fieldKinds[field.key] = category;
@@ -14982,6 +16216,7 @@ function renderTemplateFieldCard(context, field, showRemoveButton = true) {
     card.append(labeledControl("Unidade", unit));
   }
   if (field.type === "number" || field.type === "rating" || field.type === "dice") card.append(renderNumericFieldFormulaEditor(context, field));
+  if (field.type === "text") card.append(renderTemplateForgeLookupEditor(context, field));
   if (field.type === "markdown") {
     const sample = asRecord(template.sample);
     const sampleValue = sample[field.key];
@@ -15087,6 +16322,250 @@ function renderTemplateHeaderFields(context) {
     }
     panel.append(group);
   }
+  return panel;
+}
+
+// src/templates/templateLookupModel.ts
+var LOOKUP_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
+function lookupCollection(template, create = false) {
+  if (template.lookups === void 0 && create) {
+    template.lookups = {};
+    return template.lookups;
+  }
+  if (!isRecord3(template.lookups)) {
+    if (template.lookups === void 0) return {};
+    throw new Error("The template lookups property is not a valid object. Repair it in Edit JSON before changing lookup tables.");
+  }
+  return template.lookups;
+}
+function assertLookupName(name) {
+  const normalized = name.trim();
+  if (!LOOKUP_NAME_PATTERN.test(normalized)) {
+    throw new Error("Lookup names must start with a letter and contain only letters, numbers, _ or - (up to 40 characters).");
+  }
+  return normalized;
+}
+function assertLookupTable(value, name) {
+  if (!isRecord3(value)) throw new Error(`Lookup "${name}" is not a valid key/value table.`);
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry !== "string") {
+      throw new Error(`Lookup "${name}" has a non-text value for key "${key}". Repair it in Edit JSON before editing this table.`);
+    }
+  }
+}
+function lookupTableNames(template) {
+  const raw = lookupCollection(template);
+  return Object.keys(raw).sort((left, right) => left.localeCompare(right));
+}
+function lookupTableEntries(template, name) {
+  const raw = lookupCollection(template);
+  const table = raw[name];
+  if (table === void 0) return [];
+  assertLookupTable(table, name);
+  return Object.entries(table).map(([key, value]) => ({ key, value }));
+}
+function createLookupTable(template, name) {
+  const normalized = assertLookupName(name);
+  const tables = lookupCollection(template, true);
+  if (Object.keys(tables).some((key) => key.toLowerCase() === normalized.toLowerCase())) {
+    throw new Error(`A lookup named "${normalized}" already exists.`);
+  }
+  tables[normalized] = {};
+  return normalized;
+}
+function escapeRegExp2(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function replaceLookupNameInBlocks(blocks, from, to) {
+  for (const raw of blocks) {
+    if (!isRecord3(raw)) continue;
+    for (const property of ["pattern", "fallback"]) {
+      const value = raw[property];
+      if (typeof value !== "string") continue;
+      raw[property] = value.replace(
+        new RegExp(`(\\|lookup:)${escapeRegExp2(from)}(?=[}|\\s]|$)`, "g"),
+        `$1${to}`
+      );
+    }
+    if (Array.isArray(raw.blocks)) replaceLookupNameInBlocks(raw.blocks, from, to);
+  }
+}
+function renameLookupTable(template, from, to) {
+  const oldName = from.trim();
+  const newName = assertLookupName(to);
+  const tables = lookupCollection(template);
+  if (!Object.prototype.hasOwnProperty.call(tables, oldName)) throw new Error(`Lookup "${oldName}" does not exist.`);
+  if (oldName === newName) return;
+  if (Object.keys(tables).some((key) => key !== oldName && key.toLowerCase() === newName.toLowerCase())) {
+    throw new Error(`A lookup named "${newName}" already exists.`);
+  }
+  const next = {};
+  for (const [key, value] of Object.entries(tables)) next[key === oldName ? newName : key] = value;
+  template.lookups = next;
+  if (Array.isArray(template.layout.blocks)) replaceLookupNameInBlocks(template.layout.blocks, oldName, newName);
+}
+function removeLookupTable(template, name) {
+  const tables = lookupCollection(template);
+  if (!Object.prototype.hasOwnProperty.call(tables, name)) return;
+  const next = { ...tables };
+  delete next[name];
+  if (Object.keys(next).length > 0) template.lookups = next;
+  else delete template.lookups;
+}
+function setLookupEntry(template, tableName, key, value) {
+  const normalizedKey3 = key.trim();
+  if (!normalizedKey3) throw new Error("A lookup key cannot be empty.");
+  const tables = lookupCollection(template);
+  const table = tables[tableName];
+  if (table === void 0) throw new Error(`Lookup "${tableName}" does not exist.`);
+  assertLookupTable(table, tableName);
+  table[normalizedKey3] = value;
+}
+function renameLookupEntry(template, tableName, from, to) {
+  const nextKey = to.trim();
+  if (!nextKey) throw new Error("A lookup key cannot be empty.");
+  const tables = lookupCollection(template);
+  const table = tables[tableName];
+  if (table === void 0) throw new Error(`Lookup "${tableName}" does not exist.`);
+  assertLookupTable(table, tableName);
+  if (!Object.prototype.hasOwnProperty.call(table, from)) throw new Error(`Lookup key "${from}" does not exist.`);
+  if (from === nextKey) return;
+  if (Object.prototype.hasOwnProperty.call(table, nextKey)) throw new Error(`Lookup key "${nextKey}" already exists.`);
+  const next = {};
+  for (const [key, value] of Object.entries(table)) next[key === from ? nextKey : key] = value;
+  tables[tableName] = next;
+}
+function removeLookupEntry(template, tableName, key) {
+  const tables = lookupCollection(template);
+  const table = tables[tableName];
+  if (!isRecord3(table) || !Object.prototype.hasOwnProperty.call(table, key)) return;
+  const next = { ...table };
+  delete next[key];
+  tables[tableName] = next;
+}
+function nextLookupEntryKey(template, tableName) {
+  const keys = new Set(lookupTableEntries(template, tableName).map((entry) => entry.key));
+  if (!keys.has("0")) return "0";
+  let index = 1;
+  while (keys.has(String(index))) index += 1;
+  return String(index);
+}
+function patternDependencyExpression(pattern) {
+  return pattern.replace(
+    /\{([A-Za-z_][A-Za-z0-9_.-]*)(?:\|[^{}]+)?\}/g,
+    "{$1}"
+  );
+}
+
+// src/views/templateLookupsEditor.ts
+function renderTemplateLookupsEditor(context) {
+  const { template } = context;
+  const panel = section(
+    "Lookups",
+    "Create reusable value-to-text tables. Use them in a block Pattern with {fieldKey|lookup:tableName}."
+  );
+  panel.classList.add("statblock-forge__lookups-panel");
+  if (template.lookups !== void 0 && (typeof template.lookups !== "object" || template.lookups === null || Array.isArray(template.lookups))) {
+    panel.append(el("p", "statblock-forge__warning", "The template lookups property is not a valid object. Open Edit JSON to repair it without losing the original data."));
+    return panel;
+  }
+  const addRow = el("div", "statblock-forge__lookup-add-row");
+  const name = inputText("", "Lookup name, e.g. xp");
+  const add = button("Add Lookup", () => {
+    try {
+      createLookupTable(template, name.value);
+      name.value = "";
+      context.render();
+    } catch (error) {
+      context.showNotice(error instanceof Error ? error.message : String(error));
+    }
+  }, true);
+  addRow.append(name, add);
+  panel.append(addRow);
+  const names = lookupTableNames(template);
+  if (names.length === 0) {
+    panel.append(el("p", "statblock-forge__empty-note", "No lookup tables yet. Add one above to map exact Field values to display text."));
+    return panel;
+  }
+  for (const tableName of names) {
+    let entries;
+    try {
+      entries = lookupTableEntries(template, tableName);
+    } catch (error) {
+      panel.append(el("p", "statblock-forge__warning", error instanceof Error ? error.message : String(error)));
+      continue;
+    }
+    const card = el("section", "statblock-forge__lookup-card");
+    const header = el("div", "statblock-forge__lookup-card-header");
+    const tableNameInput = inputText(tableName, "Lookup name");
+    tableNameInput.setAttribute("aria-label", `Lookup name ${tableName}`);
+    tableNameInput.addEventListener("change", () => {
+      try {
+        renameLookupTable(template, tableName, tableNameInput.value);
+        context.render();
+      } catch (error) {
+        tableNameInput.value = tableName;
+        context.showNotice(error instanceof Error ? error.message : String(error));
+      }
+    });
+    const deleteTable = button("Delete", () => context.confirmDelete(`Lookup \u201C${tableName}\u201D`, () => {
+      removeLookupTable(template, tableName);
+      context.render();
+    }), true);
+    deleteTable.classList.add("is-danger");
+    header.append(tableNameInput, deleteTable);
+    card.append(header);
+    const columnHead = el("div", "statblock-forge__lookup-row statblock-forge__lookup-row--heading");
+    columnHead.append(el("span", "", "Input value"), el("span", "", "Output text"), el("span", "", ""));
+    card.append(columnHead);
+    for (const entry of entries) {
+      const row = el("div", "statblock-forge__lookup-row");
+      const keyInput = inputText(entry.key, "Exact input value");
+      keyInput.setAttribute("aria-label", `${tableName} input value ${entry.key}`);
+      keyInput.addEventListener("change", () => {
+        try {
+          renameLookupEntry(template, tableName, entry.key, keyInput.value);
+          context.render();
+        } catch (error) {
+          keyInput.value = entry.key;
+          context.showNotice(error instanceof Error ? error.message : String(error));
+        }
+      });
+      const valueInput = inputText(entry.value, "Displayed text");
+      valueInput.setAttribute("aria-label", `${tableName} output for ${entry.key}`);
+      valueInput.addEventListener("change", () => {
+        try {
+          setLookupEntry(template, tableName, entry.key, valueInput.value);
+          context.renderPreviewOnly();
+        } catch (error) {
+          context.showNotice(error instanceof Error ? error.message : String(error));
+        }
+      });
+      const remove = button("\xD7", () => {
+        removeLookupEntry(template, tableName, entry.key);
+        context.render();
+      }, true);
+      remove.classList.add("statblock-forge__lookup-remove-row");
+      remove.setAttribute("aria-label", `Delete lookup entry ${entry.key}`);
+      row.append(keyInput, valueInput, remove);
+      card.append(row);
+    }
+    const addEntry = button("Add row", () => {
+      const key = nextLookupEntryKey(template, tableName);
+      setLookupEntry(template, tableName, key, "");
+      context.render();
+    }, true);
+    addEntry.classList.add("statblock-forge__lookup-add-entry");
+    card.append(addEntry);
+    panel.append(card);
+  }
+  const example = el("div", "statblock-forge__lookup-example");
+  example.append(
+    el("strong", "", "Pattern example"),
+    el("code", "", "{cr|lookup:xp}"),
+    el("small", "statblock-forge__hint", 'If cr is 1, the xp table returns the text stored under key "1". If a key is not found, its original value is shown.')
+  );
+  panel.append(example);
   return panel;
 }
 
@@ -15332,10 +16811,17 @@ function setTitleLevel(template, blockId, level) {
   }
   block.level = level;
 }
-function setTitlePattern(template, blockId, pattern) {
-  const block = titleBlock(template, blockId);
+function setBlockPattern(template, blockId, pattern) {
+  const block = findLayoutBlock(template, blockId);
+  if (!block || !["title", "stat", "line", "text"].includes(block.type)) {
+    throw new Error("This block does not support a Pattern.");
+  }
   if (pattern.trim().length === 0) delete block.pattern;
   else block.pattern = pattern;
+}
+function setTitlePattern(template, blockId, pattern) {
+  const block = titleBlock(template, blockId);
+  setBlockPattern(template, blockId, pattern);
 }
 
 // src/views/templateBlockStructureInspector.ts
@@ -15391,8 +16877,23 @@ function renderBlockStructureProperties(context, panel) {
     });
     panel.append(
       labeledControl("Heading level", level),
-      labeledControl("Pattern", pattern, "Optional. Use {fieldKey} to include values from other fields; leave empty to show the linked field.")
+      labeledControl("Pattern", pattern, "Optional. Use {fieldKey} to include values from other fields, or {fieldKey|lookup:tableName} to resolve a Lookup.")
     );
+  } else if (["stat", "line", "text"].includes(block.type)) {
+    const pattern = textareaInput(String(block.pattern ?? ""), "Ex.: {fatigue|lookup:fatigueStatus}", 3);
+    pattern.addEventListener("change", () => {
+      try {
+        setBlockPattern(template, block.id, pattern.value);
+        context.renderPreviewOnly();
+      } catch (error) {
+        context.showNotice(error instanceof Error ? error.message : String(error));
+      }
+    });
+    panel.append(labeledControl(
+      "Pattern",
+      pattern,
+      "Optional. Replaces the displayed value/body with an Atlas Pattern. Use {fieldKey|lookup:tableName} for a text lookup; manage tables in Tools \u2192 Lookups."
+    ));
   }
   if (block.type === "heading" || block.type === "text" || block.type === "entries" || block.type === "tabs" || block.type === "section") {
     const isFieldBoundTextBlock = block.type === "text" && typeof block.field === "string" && block.field.trim().length > 0;
@@ -16177,13 +17678,16 @@ function renderCounterPresets(context, field) {
       }
     });
     const line = el("div", "statblock-forge__part-row statblock-forge__counter-preset-row");
-    line.append(
-      labeledControl("Nome", name),
-      labeledControl("M\xE1ximo", max),
-      labeledControl("Starts with", startWith),
-      labeledControl("Recupera\xE7\xE3o", regain),
-      independentPips
-    );
+    const nameControl = labeledControl("Nome", name);
+    nameControl.classList.add("statblock-forge__counter-preset-name");
+    const maximumControl = labeledControl("M\xE1ximo", max);
+    maximumControl.classList.add("statblock-forge__counter-preset-maximum");
+    const startsWithControl = labeledControl("Starts with", startWith);
+    startsWithControl.classList.add("statblock-forge__counter-preset-start");
+    const recoveryControl = labeledControl("Recupera\xE7\xE3o", regain);
+    recoveryControl.classList.add("statblock-forge__counter-preset-recovery");
+    independentPips.classList.add("statblock-forge__counter-preset-independent");
+    line.append(nameControl, maximumControl, startsWithControl, recoveryControl, independentPips);
     const actions = el("div", "statblock-forge__part-actions");
     const up = button("\u2191", () => {
       field.counterRows = moveCounterPresetRows(rows, index, index - 1);
@@ -18342,61 +19846,12 @@ function renderTemplateFieldTypographyInspector(options) {
 // src/render/statblockPreviewRenderer.ts
 var import_obsidian12 = require("obsidian");
 
-// src/statblocks/inlineListFieldEditorModel.ts
-function scalarText2(value) {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  return "";
-}
-function splitInlineListText(value) {
-  const result = [];
-  const closers = [];
-  const openers = { "(": ")", "[": "]", "{": "}" };
-  let item = "";
-  for (let index = 0; index < value.length; index += 1) {
-    const character = value[index] ?? "";
-    if (character === "\\") {
-      const next = value[index + 1];
-      if (next === "," || next === "\\") {
-        item += next;
-        index += 1;
-      } else item += character;
-      continue;
-    }
-    if (openers[character]) closers.push(openers[character]);
-    else if (character === closers[closers.length - 1]) closers.pop();
-    const separator = character === "\n" || character === "," && closers.length === 0;
-    if (separator) {
-      if (item.trim()) result.push(item.trim());
-      item = "";
-      if (character === "\n") closers.length = 0;
-    } else item += character;
-  }
-  if (item.trim()) result.push(item.trim());
-  return result;
-}
-function inlineListItems(value) {
-  if (Array.isArray(value)) return value.map(scalarText2).map((item) => item.trim()).filter(Boolean);
-  if (value === null || value === void 0) return [];
-  return splitInlineListText(scalarText2(value));
-}
-function unescapeInlineListItem(value) {
-  return value.replace(/\\([\\,])/g, "$1").trim();
-}
-function addInlineListItem(value, item) {
-  const clean = unescapeInlineListItem(item);
-  return clean ? [...inlineListItems(value), clean] : inlineListItems(value);
-}
-function removeInlineListItem(value, index) {
-  return inlineListItems(value).filter((_item, itemIndex) => itemIndex !== index);
-}
-
 // src/statblocks/fieldCompendiumInsertionModel.ts
 function cloneValue(value) {
   if (value === void 0) return value;
   return JSON.parse(JSON.stringify(value));
 }
-function isRecord12(value) {
+function isRecord14(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function appendFieldCompendiumItemValue(fieldType, currentValue, compendiumValue, compendiumItemId) {
@@ -18409,11 +19864,11 @@ function appendFieldCompendiumItemValue(fieldType, currentValue, compendiumValue
     return [...inlineListItems(currentValue), String(compendiumValue ?? "")].filter((item) => item.trim().length > 0);
   }
   if (fieldType === "pairs") {
-    const rows2 = Array.isArray(currentValue) ? cloneValue(currentValue) : isRecord12(currentValue) ? [cloneValue(currentValue)] : [];
+    const rows2 = Array.isArray(currentValue) ? cloneValue(currentValue) : isRecord14(currentValue) ? [cloneValue(currentValue)] : [];
     rows2.push(cloneValue(compendiumValue));
     return rows2;
   }
-  const rows = Array.isArray(currentValue) ? cloneValue(currentValue) : isRecord12(currentValue) ? Object.entries(currentValue).map(([key, value]) => ({ [key]: cloneValue(value) })) : currentValue === void 0 || currentValue === null || currentValue === "" ? [] : [cloneValue(currentValue)];
+  const rows = Array.isArray(currentValue) ? cloneValue(currentValue) : isRecord14(currentValue) ? Object.entries(currentValue).map(([key, value]) => ({ [key]: cloneValue(value) })) : currentValue === void 0 || currentValue === null || currentValue === "" ? [] : [cloneValue(currentValue)];
   const incoming = Array.isArray(compendiumValue) ? cloneValue(compendiumValue) : [cloneValue(compendiumValue)];
   return [...rows, ...incoming];
 }
@@ -18723,7 +20178,60 @@ function gaugeClickStepAfterPointerRelease(pointerReleasePending) {
   return pointerReleasePending ? null : 1;
 }
 
+// src/statblocks/fieldDependencyModel.ts
+function fieldFormulaDependencyKeys(field, fields, layout) {
+  const dependencies = /* @__PURE__ */ new Set();
+  if ((field.type === "number" || field.type === "rating") && typeof field.formula === "string" && field.formula.trim()) {
+    for (const key of tableFormulaReferencedFieldKeys(field.formula, fields)) dependencies.add(key);
+  }
+  const forgeLookup = forgeLookupDefinitionForField(layout, field);
+  if (forgeLookup) {
+    for (const key of forgeLookupDependencyKeys(forgeLookup, new Set(fields.map((candidate) => candidate.key)))) dependencies.add(key);
+  }
+  if (field.type === "dice" && hasDiceFieldFormula(field)) {
+    for (const key of diceFieldFormulaReferences(diceFieldFormula(field), fields)) {
+      const root = key.split(".")[0];
+      if (fields.some((candidate) => candidate.key === root)) dependencies.add(root);
+    }
+  }
+  return [...dependencies];
+}
+function buildFieldDependentsIndex(fields, layout) {
+  const index = /* @__PURE__ */ new Map();
+  for (const field of fields) {
+    for (const dependency of fieldFormulaDependencyKeys(field, fields, layout)) {
+      if (dependency === field.key) continue;
+      const dependents = index.get(dependency) ?? /* @__PURE__ */ new Set();
+      dependents.add(field.key);
+      index.set(dependency, dependents);
+    }
+  }
+  return index;
+}
+function affectedFieldKeys(changedKeys, dependentsIndex) {
+  const affected = new Set(changedKeys);
+  const pending = [...affected];
+  while (pending.length > 0) {
+    const source = pending.pop();
+    for (const dependent of dependentsIndex.get(source) ?? []) {
+      if (affected.has(dependent)) continue;
+      affected.add(dependent);
+      pending.push(dependent);
+    }
+  }
+  return affected;
+}
+
 // src/statblocks/trackedNumberDisplayModel.ts
+function sampleWithTrackedNumberValues(sample, fields, readNumber2, sourceBlocks = [], sourceHeader) {
+  const result = { ...sample };
+  for (const field of fields) {
+    if (field.type !== "number") continue;
+    const tracked = trackedNumberDisplayForField(field, fields, sample, readNumber2, sourceBlocks, sourceHeader);
+    if (tracked) result[field.key] = tracked.current;
+  }
+  return result;
+}
 function trackedNumberDisplayForField(field, fields, sample, readNumber2, sourceBlocks = [], sourceHeader) {
   if (field.type !== "number") return null;
   const definition = forgeTrackedResourceDefinitionsFor(fields, sourceBlocks, sourceHeader).find((candidate) => candidate.field.key === field.key);
@@ -18739,9 +20247,77 @@ function trackedNumberDisplayForField(field, fields, sample, readNumber2, source
 }
 
 // src/templates/patternValueModel.ts
-function expandStatblockPattern(pattern, sample, formatValue) {
+function isRecord15(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function readPatternPath(sample, path) {
+  const segments = path.split(".").filter(Boolean);
+  if (segments.length === 0) return void 0;
+  let value = sample;
+  for (const segment of segments) {
+    if (Array.isArray(value)) {
+      if (!/^\d+$/.test(segment)) return void 0;
+      value = value[Number(segment)];
+    } else if (isRecord15(value) && Object.prototype.hasOwnProperty.call(value, segment)) {
+      value = value[segment];
+    } else {
+      return void 0;
+    }
+  }
+  return value;
+}
+function formatPatternValue(value, formatValue) {
+  return value === void 0 || value === null ? "" : formatValue(value);
+}
+function applyPatternFilter(value, filter, lookups, formatValue) {
+  const separator = filter.indexOf(":");
+  const name = (separator < 0 ? filter : filter.slice(0, separator)).trim().toLowerCase();
+  const argument = separator < 0 ? "" : filter.slice(separator + 1);
+  switch (name) {
+    case "lookup": {
+      const table = lookups[argument];
+      if (!table || value === void 0 || value === null) return value;
+      const key = formatPatternValue(value, formatValue);
+      return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : value;
+    }
+    case "upper":
+      return formatPatternValue(value, formatValue).toLocaleUpperCase();
+    case "lower":
+      return formatPatternValue(value, formatValue).toLocaleLowerCase();
+    case "signed": {
+      const numeric2 = typeof value === "number" ? value : Number(value);
+      return Number.isFinite(numeric2) && numeric2 > 0 ? `+${numeric2}` : value;
+    }
+    case "count":
+      return Array.isArray(value) || typeof value === "string" ? value.length : isRecord15(value) ? Object.keys(value).length : value;
+    case "avg": {
+      if (typeof value === "string") {
+        const diceAverage = parseDiceAverage(value);
+        if (diceAverage) return Math.floor(diceAverage.average);
+      }
+      if (Array.isArray(value) && value.length > 0) {
+        const numeric2 = value.map((item) => typeof item === "number" ? item : Number(item)).filter((item) => Number.isFinite(item));
+        if (numeric2.length > 0) return Math.floor(numeric2.reduce((total, item) => total + item, 0) / numeric2.length);
+      }
+      return value;
+    }
+    case "join":
+      return Array.isArray(value) ? value.map((item) => formatPatternValue(item, formatValue)).filter(Boolean).join(argument) : value;
+    default:
+      return value;
+  }
+}
+function expandStatblockPattern(pattern, sample, formatValue, rawLookups) {
   if (typeof pattern !== "string" || !pattern.trim()) return null;
-  return pattern.replace(/\{([A-Za-z0-9_-]+)\}/g, (_match, key) => formatValue(sample[key]));
+  const lookups = isRecord15(rawLookups) ? rawLookups : {};
+  return pattern.replace(/\{([^{}]+)\}/g, (_match, expression) => {
+    const parts = expression.split("|");
+    const path = parts.shift()?.trim() ?? "";
+    if (!path || path.startsWith("=")) return "";
+    let value = readPatternPath(sample, path);
+    for (const filter of parts) value = applyPatternFilter(value, filter, lookups, formatValue);
+    return formatPatternValue(value, formatValue);
+  });
 }
 
 // src/statblocks/statblockImageFraming.ts
@@ -18915,7 +20491,7 @@ function tagForgeStatblockDiceFieldLinks(container, fieldKey) {
 var import_obsidian11 = require("obsidian");
 
 // src/atlas/atlasCollectionDiceSet.ts
-function isRecord13(value) {
+function isRecord16(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 async function readJson(app, path) {
@@ -18938,7 +20514,7 @@ async function readJson(app, path) {
 async function assetMetadataOf(app) {
   for (const path of ["atlas-vtt/.atlas-data/assets-metadata.json", "atlas-vtt/assets-metadata.json"]) {
     const value = await readJson(app, path);
-    if (isRecord13(value)) return value;
+    if (isRecord16(value)) return value;
   }
   return null;
 }
@@ -18981,12 +20557,12 @@ async function customDiceSetsOf(app) {
   return result;
 }
 function legacyDiceRules(raw) {
-  if (!isRecord13(raw) || typeof raw.defaultRoll !== "string" || !["natural", "roll-under", "doubles", "high-total", "none"].includes(String(raw.crit))) return null;
+  if (!isRecord16(raw) || typeof raw.defaultRoll !== "string" || !["natural", "roll-under", "doubles", "high-total", "none"].includes(String(raw.crit))) return null;
   const dice = parseRollGroups(raw.defaultRoll);
   if (!dice || dice.reduce((sum, group) => sum + group.count, 0) > 20 || dice.length > 6) return null;
   let explode;
   if (raw.explode !== void 0) {
-    if (!isRecord13(raw.explode) || !["default", "all"].includes(String(raw.explode.dice)) || typeof raw.explode.repeats !== "boolean" || !Number.isInteger(raw.explode.highFaces) || !Number.isInteger(raw.explode.lowFaces)) return null;
+    if (!isRecord16(raw.explode) || !["default", "all"].includes(String(raw.explode.dice)) || typeof raw.explode.repeats !== "boolean" || !Number.isInteger(raw.explode.highFaces) || !Number.isInteger(raw.explode.lowFaces)) return null;
     explode = {
       dice: raw.explode.dice,
       repeats: raw.explode.repeats,
@@ -19116,11 +20692,11 @@ var MAX_PRESET_NAME = 40;
 var MAX_PRESET_FORMULA = 100;
 var MAX_DICE_ROW = 10;
 var STANDARD_DICE_ROW = [4, 6, 8, 10, 12, 20, 100];
-function isRecord14(value) {
+function isRecord17(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function parseAtlasDicePresetLook(value) {
-  if (!isRecord14(value) || value.readOnly === true || typeof value.format === "number" && value.format > 1) return null;
+  if (!isRecord17(value) || value.readOnly === true || typeof value.format === "number" && value.format > 1) return null;
   const parsed = parseForgeRestDiceSet({ ...value, id: "saved-roll-look", name: "Saved Roll Look" });
   if (!parsed || value.explode !== void 0 && !parsed.explode || value.advantage !== void 0 && !parsed.advantage || value.disadvantage !== void 0 && !parsed.disadvantage) return null;
   return {
@@ -19132,7 +20708,7 @@ function parseAtlasDicePresetLook(value) {
   };
 }
 function isUsablePreset(value) {
-  if (!isRecord14(value)) return false;
+  if (!isRecord17(value)) return false;
   const { id, name, formula, look } = value;
   if (typeof id !== "string" || id.length === 0 || id.length > 64) return false;
   if (typeof name !== "string" || name.trim().length === 0 || name.length > MAX_PRESET_NAME) return false;
@@ -19172,7 +20748,7 @@ function readDiceRow(raw, presets) {
   if (!Array.isArray(raw)) return STANDARD_DICE_ROW.map((sides) => ({ kind: "die", sides }));
   const row = [];
   for (const candidate of raw) {
-    if (!isRecord14(candidate)) continue;
+    if (!isRecord17(candidate)) continue;
     let slot = null;
     if (candidate.kind === "die" && isValidDieSize(candidate.sides)) {
       slot = { kind: "die", sides: candidate.sides };
@@ -19194,7 +20770,7 @@ function readDiceRow(raw, presets) {
 function readCollectionSettings(collection) {
   try {
     const value = collection.service.getCollectionSettings?.(collection.collectionId);
-    return isRecord14(value) ? value : null;
+    return isRecord17(value) ? value : null;
   } catch {
     return null;
   }
@@ -19209,7 +20785,7 @@ function getAtlasDicePresetPinStates(collection, formula, activeSet) {
   const candidate = createAtlasDicePresetLookCandidate(cleanFormula, activeSet);
   return presets.filter((preset) => {
     if (preset.formula.trim() === cleanFormula) return true;
-    if (!candidate || !isRecord14(preset.look)) return false;
+    if (!candidate || !isRecord17(preset.look)) return false;
     const parsedLook = parseAtlasDicePresetLook(preset.look);
     if (!parsedLook || preset.formula.trim() !== candidate.formula) return false;
     return parsedLook.dice.length === candidate.look.dice.length && parsedLook.dice.every((die, index) => {
@@ -19260,7 +20836,7 @@ function collectionIdFromPath(path, collections) {
 function storeIsPlayerView(store) {
   try {
     const state = store?.getState?.();
-    return isRecord14(state) && state.isPlayerView === true;
+    return isRecord17(state) && state.isPlayerView === true;
   } catch {
     return false;
   }
@@ -19352,10 +20928,10 @@ async function saveAtlasDicePreset(collection, name, formula, id = crypto.random
   } catch {
     return { ok: false, reason: "collection-unavailable" };
   }
-  const settings = isRecord14(settingsValue) ? settingsValue : {};
+  const settings = isRecord17(settingsValue) ? settingsValue : {};
   const existing = Array.isArray(settings.dicePresets) ? settings.dicePresets.slice() : [];
   if (validPresetCount(existing) >= MAX_PRESETS) return { ok: false, reason: "limit-reached" };
-  const existingIds = new Set(existing.filter(isRecord14).map((entry) => entry.id).filter((entry) => typeof entry === "string"));
+  const existingIds = new Set(existing.filter(isRecord17).map((entry) => entry.id).filter((entry) => typeof entry === "string"));
   let uniqueId3 = id;
   while (!uniqueId3 || existingIds.has(uniqueId3)) uniqueId3 = crypto.randomUUID();
   const preset = { id: uniqueId3, name: cleanName2, formula: cleanFormula, ...cleanLook ? { look: cleanLook } : {} };
@@ -19858,21 +21434,21 @@ function rollForgeOffMapDiceFormula(formula, set, source, advantage, random = se
 }
 
 // src/atlas/atlasLocalPlayerViewSettings.ts
-function isRecord15(value) {
+function isRecord18(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 async function enableAtlasLocalPlayerDiceRolls(app) {
   try {
     const plugins = app.plugins?.plugins;
     const atlasPlugin = plugins?.["atlas-vtt"];
-    if (!isRecord15(atlasPlugin)) return false;
+    if (!isRecord18(atlasPlugin)) return false;
     const serviceValue = atlasPlugin.settingsService;
-    if (!isRecord15(serviceValue)) return false;
+    if (!isRecord18(serviceValue)) return false;
     const service = serviceValue;
     if (typeof service.initialize === "function") await service.initialize();
     if (typeof service.getLocalPlayerViewSettings !== "function" || typeof service.setLocalPlayerViewSettings !== "function") return false;
     const settings = service.getLocalPlayerViewSettings();
-    if (!isRecord15(settings) || typeof settings.showDiceRolls !== "boolean") return false;
+    if (!isRecord18(settings) || typeof settings.showDiceRolls !== "boolean") return false;
     if (settings.showDiceRolls) return true;
     service.setLocalPlayerViewSettings({ showDiceRolls: true });
     if (typeof service.saveSettingsNow === "function") await service.saveSettingsNow();
@@ -20032,14 +21608,14 @@ function atlasDiceRollOriginForToken(context, tokenId, expectedContext) {
 }
 
 // src/statblocks/atlasRestDiceTool.ts
-function isRecord16(value) {
+function isRecord19(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function historyPlugin(app) {
   try {
     const plugins = app.plugins?.plugins;
     const plugin = plugins?.["statblock-forge"];
-    return isRecord16(plugin) ? plugin : null;
+    return isRecord19(plugin) ? plugin : null;
   } catch {
     return null;
   }
@@ -20107,7 +21683,7 @@ function recordSuccessfulRoll(app, result, source, recipe, engine) {
   });
 }
 function sourceFromUnknown(value) {
-  if (!isRecord16(value) || value.type !== "statblock" || typeof value.statblockPath !== "string" || !value.statblockPath.trim()) return null;
+  if (!isRecord19(value) || value.type !== "statblock" || typeof value.statblockPath !== "string" || !value.statblockPath.trim()) return null;
   return {
     statblockPath: value.statblockPath,
     ...typeof value.tokenId === "string" ? { tokenId: value.tokenId } : {},
@@ -21193,29 +22769,34 @@ function numberValue(value) {
   }
   return null;
 }
-function createNumericFieldRuntime(fields, data, onValueChange, language = "en", getLiveFieldData, tableReferences = {}, onValuesChange, template) {
+function createNumericFieldRuntime(fields, data, onValueChange, language = "en", getLiveFieldData, tableReferences = {}, onValuesChange, template, layout) {
   const listeners = /* @__PURE__ */ new Map();
-  const allListeners = /* @__PURE__ */ new Set();
+  const fieldDependents = buildFieldDependentsIndex(fields, layout);
+  const committedFieldValues = /* @__PURE__ */ new Map();
   const compendiumAvailabilityListeners = /* @__PURE__ */ new Set();
   const notifyCompendiumAvailability = () => {
     for (const update of compendiumAvailabilityListeners) update();
   };
   const entryListRenderers = /* @__PURE__ */ new Map();
-  const notify = (fieldKey) => {
-    for (const update of listeners.get(fieldKey) ?? []) update();
-  };
-  const notifyAll = () => {
-    for (const group of listeners.values()) {
-      for (const update of group) update();
+  const notifyChanged = (fieldKeys) => {
+    const affected = affectedFieldKeys(fieldKeys, fieldDependents);
+    const pending = /* @__PURE__ */ new Set();
+    for (const fieldKey of affected) {
+      for (const update of listeners.get(fieldKey) ?? []) pending.add(update);
     }
-    for (const update of allListeners) update();
-    notifyCompendiumAvailability();
+    for (const update of pending) update();
   };
+  let pendingSaves = 0;
   let savingValue = false;
+  let boxReferencesDirty = true;
+  let persistenceQueue = Promise.resolve();
+  const fieldWriteVersions = /* @__PURE__ */ new Map();
   let navigationHandler = null;
+  let layoutRefreshHandler = null;
   const refreshBoxReferences = () => {
-    if (!template) return;
+    if (!template || !boxReferencesDirty) return;
     refreshForgeBoxFormulaReferences(template, data, (field, values) => calculateNumericFieldValue(field, values, (formula, formulaSample, slotValue, currentFieldKey) => evaluatePreviewFormula(formula, formulaSample, slotValue, fields, tableReferences, data, currentFieldKey)));
+    boxReferencesDirty = false;
   };
   const evaluateFormula2 = (formula, sample, slotValue, selfFieldKey) => {
     refreshBoxReferences();
@@ -21248,25 +22829,44 @@ function createNumericFieldRuntime(fields, data, onValueChange, language = "en",
         fieldKey,
         { hadValue: Object.prototype.hasOwnProperty.call(data, fieldKey), value: data[fieldKey] }
       ]));
-      for (const [fieldKey, value] of entries) data[fieldKey] = value;
+      const writeVersions = /* @__PURE__ */ new Map();
+      for (const [fieldKey, value] of entries) {
+        if (!committedFieldValues.has(fieldKey)) committedFieldValues.set(fieldKey, previous.get(fieldKey));
+        const nextVersion = (fieldWriteVersions.get(fieldKey) ?? 0) + 1;
+        fieldWriteVersions.set(fieldKey, nextVersion);
+        writeVersions.set(fieldKey, nextVersion);
+        data[fieldKey] = value;
+      }
+      boxReferencesDirty = true;
+      pendingSaves += 1;
       savingValue = true;
-      notifyAll();
-      try {
+      notifyChanged(entries.map(([fieldKey]) => fieldKey));
+      let persisted = false;
+      const save = persistenceQueue.catch(() => void 0).then(async () => {
         if (onValuesChange) await onValuesChange(changed);
         else {
           for (const [fieldKey, value] of entries) await onValueChange(fieldKey, value);
         }
-        notifyAll();
+      });
+      persistenceQueue = save.catch(() => void 0);
+      try {
+        await save;
+        persisted = true;
+        for (const [fieldKey, value] of entries) committedFieldValues.set(fieldKey, { hadValue: true, value });
       } catch (error) {
         for (const [fieldKey, previousValue] of previous) {
-          if (previousValue.hadValue) data[fieldKey] = previousValue.value;
+          if (fieldWriteVersions.get(fieldKey) !== writeVersions.get(fieldKey)) continue;
+          const committed = committedFieldValues.get(fieldKey) ?? previousValue;
+          if (committed.hadValue) data[fieldKey] = committed.value;
           else delete data[fieldKey];
         }
-        notifyAll();
+        boxReferencesDirty = true;
         throw error;
       } finally {
-        savingValue = false;
-        notifyAll();
+        pendingSaves = Math.max(0, pendingSaves - 1);
+        savingValue = pendingSaves > 0;
+        notifyChanged(entries.map(([fieldKey]) => fieldKey));
+        if (persisted) notifyCompendiumAvailability();
       }
     },
     subscribe(fieldKey, update) {
@@ -21274,16 +22874,32 @@ function createNumericFieldRuntime(fields, data, onValueChange, language = "en",
       group.add(update);
       listeners.set(fieldKey, group);
     },
-    subscribeAll(update) {
-      allListeners.add(update);
+    subscribeFields(fieldKeys, update) {
+      for (const fieldKey of new Set(fieldKeys.filter((key) => typeof key === "string" && key.length > 0))) {
+        runtime.subscribe(fieldKey, update);
+      }
     },
-    refreshAll() {
-      notifyAll();
+    subscribeField(field, update) {
+      runtime.subscribeFields([field.key, ...fieldFormulaDependencyKeys(field, fields, layout)], update);
+    },
+    subscribeFormula(formula, update) {
+      runtime.subscribeFields(tableFormulaReferencedFieldKeys(patternDependencyExpression(formula), fields), update);
+    },
+    refreshFields(fieldKeys) {
+      boxReferencesDirty = true;
+      notifyChanged(fieldKeys);
+      notifyCompendiumAvailability();
     },
     refreshEntryList(fieldKey) {
       const renderers = entryListRenderers.get(fieldKey);
       if (!renderers) return;
       for (const refresh of Array.from(renderers)) refresh();
+    },
+    refreshLayout() {
+      layoutRefreshHandler?.();
+    },
+    registerLayoutRefresh(update) {
+      layoutRefreshHandler = update;
     },
     getCurrentData() {
       return getLiveFieldData?.() ?? data;
@@ -21865,10 +23481,7 @@ function createInlineNumericFieldValue(field, sample, runtime, displayText, extr
       };
     }, options.preserveDisplayFormatting === false ? void 0 : value);
   }
-  if (!options.displayElement) {
-    runtime?.subscribe(field.key, redraw);
-    runtime?.subscribeAll(redraw);
-  }
+  if (!options.displayElement) runtime?.subscribeField(field, redraw);
   return slot.slot;
 }
 var nextSelectionEditorId = 0;
@@ -22472,7 +24085,7 @@ function createInlineTextFieldValue(app, markdownComponent, sourcePath, field, s
       };
     }, display);
   }
-  if (formulaBackedDice) runtime?.subscribeAll(redraw);
+  if (formulaBackedDice) runtime?.subscribeField(field, redraw);
   else runtime?.subscribe(field.key, redraw);
   return slot.slot;
 }
@@ -22840,36 +24453,94 @@ function sampleHeader(app, markdownComponent, sourcePath, template, layout, samp
   }
   return headerNode;
 }
-function expandedPattern(pattern, sample) {
-  return expandStatblockPattern(pattern, sample, readablePreviewValue);
+function expandedPattern(pattern, sample, lookups) {
+  return expandStatblockPattern(pattern, sample, readablePreviewValue, lookups);
 }
-function renderTitle(app, markdownComponent, sourcePath, block, fields, sample, numericRuntime) {
+function sampleForPattern(sample, fields, sourceBlocks, header, numericRuntime) {
+  return sampleWithTrackedNumberValues(
+    sample,
+    fields,
+    (source) => numericRuntime?.value(source, sample) ?? numberValue(valueOf(sample, source.key)),
+    sourceBlocks,
+    header
+  );
+}
+function expandBlockPattern(pattern, sample, lookups, fields, sourceBlocks, header, numericRuntime) {
+  return expandedPattern(pattern, sampleForPattern(sample, fields, sourceBlocks, header, numericRuntime), lookups);
+}
+function subscribeForgeLookupField(field, layout, fields, sourceBlocks, header, numericRuntime, update) {
+  if (!field || !numericRuntime) return;
+  const definition = forgeLookupDefinitionForField(layout, field);
+  if (!definition) return;
+  numericRuntime.subscribeField(field, update);
+  const dependencyKeys = new Set(forgeLookupDependencyKeys(
+    definition,
+    new Set(fields.map((candidate) => candidate.key))
+  ));
+  const trackedDependencies = forgeTrackedResourceDefinitionsFor(fields, sourceBlocks, header).filter((resource) => dependencyKeys.has(resource.field.key));
+  if (trackedDependencies.length > 0) {
+    numericRuntime.subscribe(FORGE_RESOURCE_VALUES_KEY, update);
+    for (const resource of trackedDependencies) numericRuntime.subscribeField(resource.maxField, update);
+  }
+}
+function subscribeBlockPattern(pattern, fields, sourceBlocks, header, numericRuntime, update, layout) {
+  if (typeof pattern !== "string" || !pattern.trim() || !numericRuntime) return;
+  numericRuntime.subscribeFormula(pattern, update);
+  const referenced = new Set(tableFormulaReferencedFieldKeys(patternDependencyExpression(pattern), fields));
+  const trackedResources = forgeTrackedResourceDefinitionsFor(fields, sourceBlocks, header).filter((resource) => referenced.has(resource.field.key));
+  if (layout) {
+    for (const fieldKey of referenced) {
+      const referencedField = fieldOf2(fields, fieldKey);
+      if (isForgeLookupField(layout, referencedField)) {
+        subscribeForgeLookupField(referencedField, layout, fields, sourceBlocks, header, numericRuntime, update);
+      }
+    }
+  }
+  if (trackedResources.length === 0) return;
+  numericRuntime.subscribe(FORGE_RESOURCE_VALUES_KEY, update);
+  for (const resource of trackedResources) numericRuntime.subscribeField(resource.maxField, update);
+}
+function renderTitle(app, markdownComponent, sourcePath, block, fields, sample, layout, numericRuntime, lookups, sourceBlocks = [], header) {
   const raw = valueOf(sample, block.field);
-  const pattern = expandedPattern(block.pattern, sample);
+  const pattern = expandBlockPattern(block.pattern, sample, lookups, fields, sourceBlocks, header, numericRuntime);
   const value = pattern ?? readablePreviewValue(raw);
   const level = Math.max(1, Math.min(3, Math.floor(Number(block.level) || 2)));
   const title = element6(`h${level}`, `atlas-sb-heading statblock-forge__preview-title level-${level}`);
   title.dataset.level = String(level);
   const field = fieldOf2(fields, block.field);
-  if (pattern === null && (field?.type === "dice" && hasDiceFieldFormula(field) || isInlineTextField(field) && numericRuntime?.canEdit)) title.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
+  const computedLookup = isForgeLookupField(layout, field);
+  if (pattern === null && !computedLookup && (field?.type === "dice" && hasDiceFieldFormula(field) || isInlineTextField(field) && numericRuntime?.canEdit)) title.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
   else if (pattern === null && field?.type === "markdown" && value) renderAtlasMarkdown(app, markdownComponent, sourcePath, title, value);
   else title.textContent = value || "\u2014";
   if (pattern !== null) {
-    numericRuntime?.subscribeAll(() => {
-      const next = expandedPattern(block.pattern, sample);
-      if (next !== null && title.textContent !== next) title.textContent = next;
-    });
+    const updatePattern = () => {
+      const next = expandBlockPattern(block.pattern, sample, lookups, fields, sourceBlocks, header, numericRuntime);
+      if (next !== null && title.textContent !== next) {
+        title.textContent = next;
+        numericRuntime?.refreshLayout();
+      }
+    };
+    subscribeBlockPattern(block.pattern, fields, sourceBlocks, header, numericRuntime, updatePattern, layout);
+  } else if (computedLookup && field) {
+    const updateLookup = () => {
+      const next = readablePreviewValue(valueOf(sample, field.key));
+      if (title.textContent !== next) {
+        title.textContent = next || "\u2014";
+        numericRuntime?.refreshLayout();
+      }
+    };
+    subscribeForgeLookupField(field, layout, fields, sourceBlocks, header, numericRuntime, updateLookup);
   }
   return title;
 }
-function renderStat(app, markdownComponent, sourcePath, block, fields, sample, layout, sourceBlocks, header, numericRuntime) {
+function renderStat(app, markdownComponent, sourcePath, block, fields, sample, layout, sourceBlocks, header, numericRuntime, lookups) {
   const key = typeof block.field === "string" ? block.field : "";
   const field = fieldOf2(fields, key);
+  const computedLookup = isForgeLookupField(layout, field);
   const readNumber2 = (source) => isFormulaCapableNumericField(source) && numericRuntime ? numericRuntime.value(source, sample) : numberValue(valueOf(sample, source.key));
   const trackedValue = field?.type === "number" ? trackedNumberDisplayForField(field, fields, sample, readNumber2, sourceBlocks, header) : null;
-  const patternSample = trackedValue ? { ...sample, [key]: trackedValue.current } : sample;
   const raw = trackedValue ? trackedValue.current : valueOf(sample, key);
-  const pattern = expandedPattern(block.pattern, patternSample);
+  const pattern = expandBlockPattern(block.pattern, sample, lookups, fields, sourceBlocks, header, numericRuntime);
   const signedRaw = block.display === "signed" && typeof raw === "number" && raw > 0 ? `+${raw}` : raw;
   const value = pattern ?? withUnit(signedRaw, field);
   const label = visibleFieldBlockLabel(block, block.label, field, key);
@@ -22881,7 +24552,7 @@ function renderStat(app, markdownComponent, sourcePath, block, fields, sample, l
     element6("span", "atlas-sb-label statblock-forge__preview-stat-label", label),
     field,
     numericRuntime,
-    pattern === null && (isNumericField || isInlineTextField(field))
+    pattern === null && !computedLookup && (isNumericField || isInlineTextField(field))
   ) : void 0;
   const valueNode = element6("span", "atlas-sb-value statblock-forge__preview-stat-value");
   let trackedCurrentText = null;
@@ -22890,15 +24561,134 @@ function renderStat(app, markdownComponent, sourcePath, block, fields, sample, l
   let trackedMaximumEditor = null;
   let trackedDecreaseButton = null;
   let trackedIncreaseButton = null;
-  const changeTrackedCurrent = (delta) => {
-    if (!numericRuntime?.canEdit || !field || field.type !== "number" || numericRuntime.isSaving) return;
-    const latest = trackedNumberDisplayForField(field, fields, sample, readNumber2, sourceBlocks, header);
-    if (!latest) return;
-    const nextCurrent = Math.max(0, Math.min(latest.maximum, latest.current + delta));
-    if (nextCurrent === latest.current) return;
-    const nextData = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
-    if (!setForgeTrackedResourceCurrent(nextData, field.key, nextCurrent)) return;
-    void numericRuntime.setBaseValue(FORGE_RESOURCE_VALUES_KEY, nextData[FORGE_RESOURCE_VALUES_KEY]).catch(() => void 0);
+  const changeTrackedCurrent = async (delta) => {
+    if (!numericRuntime?.canEdit || !field || field.type !== "number" || numericRuntime.isSaving) return false;
+    const liveSample = numericRuntime.getCurrentData();
+    const latest = trackedNumberDisplayForField(
+      field,
+      fields,
+      liveSample,
+      (source) => numericRuntime.value(source, liveSample) ?? numberValue(valueOf(liveSample, source.key)),
+      sourceBlocks,
+      header
+    );
+    if (!latest) return false;
+    const nextCurrent = steppedGaugeValue(latest.current, latest.maximum, delta < 0 ? -1 : 1, Math.abs(delta));
+    if (nextCurrent === null || nextCurrent === latest.current) return false;
+    const nextData = { [FORGE_RESOURCE_VALUES_KEY]: liveSample[FORGE_RESOURCE_VALUES_KEY] };
+    if (!setForgeTrackedResourceCurrent(nextData, field.key, nextCurrent)) return false;
+    try {
+      await numericRuntime.setBaseValue(FORGE_RESOURCE_VALUES_KEY, nextData[FORGE_RESOURCE_VALUES_KEY]);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const bindTrackedNumberStepButton = (button2, direction) => {
+    const holdDelayMs = 420;
+    const repeatDelayMs = 160;
+    const gestureKey = `${block.id}::tracked-number::${key}::${direction}`;
+    const clearGestureTimers = (gesture) => {
+      if (gesture.holdTimer !== null) window.clearTimeout(gesture.holdTimer);
+      if (gesture.repeatTimer !== null) window.clearTimeout(gesture.repeatTimer);
+      gesture.holdTimer = null;
+      gesture.repeatTimer = null;
+    };
+    const removeGesture = (gesture) => {
+      clearGestureTimers(gesture);
+      gesture.detachListeners();
+      if (gesture.suppressionTimer !== null) window.clearTimeout(gesture.suppressionTimer);
+      gesture.suppressionTimer = null;
+      if (gaugePointerGestures.get(gesture.key) === gesture) gaugePointerGestures.delete(gesture.key);
+    };
+    const finishGesture = (gesture, cancelled) => {
+      if (!gesture.pointerDown) return;
+      gesture.pointerDown = false;
+      clearGestureTimers(gesture);
+      gesture.detachListeners();
+      if (!cancelled) {
+        const releaseStep = gaugePointerReleaseStep(gesture.longPressTriggered);
+        if (releaseStep !== null) void gesture.changeCurrent(gesture.direction * releaseStep);
+      }
+      gesture.suppressClick = true;
+      if (gesture.suppressionTimer !== null) window.clearTimeout(gesture.suppressionTimer);
+      gesture.suppressionTimer = window.setTimeout(() => removeGesture(gesture), 1500);
+    };
+    const performHeldStep = async (gesture) => {
+      if (!gesture.pointerDown) return;
+      if (numericRuntime?.isSaving) {
+        gesture.repeatTimer = window.setTimeout(() => {
+          gesture.repeatTimer = null;
+          void performHeldStep(gesture);
+        }, repeatDelayMs);
+        return;
+      }
+      const changed = await gesture.changeCurrent(gesture.direction * 10);
+      if (!gesture.pointerDown) return;
+      if (!changed) return;
+      gesture.repeatTimer = window.setTimeout(() => {
+        gesture.repeatTimer = null;
+        void performHeldStep(gesture);
+      }, repeatDelayMs);
+    };
+    function onPointerUp(event) {
+      const gesture = gaugePointerGestures.get(gestureKey);
+      if (!gesture || event.pointerId !== gesture.pointerId) return;
+      finishGesture(gesture, false);
+    }
+    function onPointerCancel(event) {
+      const gesture = gaugePointerGestures.get(gestureKey);
+      if (!gesture || event.pointerId !== gesture.pointerId) return;
+      finishGesture(gesture, true);
+    }
+    function onWindowBlur() {
+      const gesture = gaugePointerGestures.get(gestureKey);
+      if (gesture) finishGesture(gesture, true);
+    }
+    button2.title = numericRuntime?.language === "pt-BR" ? "Clique para alterar 1 ponto; segure para alterar 10 por vez" : "Click to change by 1; hold to change by 10";
+    button2.addEventListener("pointerdown", (event) => {
+      if (button2.disabled || event.pointerType === "mouse" && event.button !== 0) return;
+      const previous = gaugePointerGestures.get(gestureKey);
+      if (previous) removeGesture(previous);
+      const gesture = {
+        key: gestureKey,
+        pointerId: event.pointerId,
+        direction,
+        pointerDown: true,
+        longPressTriggered: false,
+        suppressClick: true,
+        holdTimer: null,
+        repeatTimer: null,
+        suppressionTimer: null,
+        detachListeners: () => {
+          window.removeEventListener("pointerup", onPointerUp, true);
+          window.removeEventListener("pointercancel", onPointerCancel, true);
+          window.removeEventListener("blur", onWindowBlur, true);
+        },
+        changeCurrent: changeTrackedCurrent
+      };
+      gaugePointerGestures.set(gestureKey, gesture);
+      window.addEventListener("pointerup", onPointerUp, true);
+      window.addEventListener("pointercancel", onPointerCancel, true);
+      window.addEventListener("blur", onWindowBlur, true);
+      gesture.holdTimer = window.setTimeout(() => {
+        gesture.holdTimer = null;
+        if (!gesture.pointerDown) return;
+        gesture.longPressTriggered = true;
+        void performHeldStep(gesture);
+      }, holdDelayMs);
+    });
+    button2.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const gesture = gaugePointerGestures.get(gestureKey);
+      const clickStep = gaugeClickStepAfterPointerRelease(Boolean(gesture?.suppressClick));
+      if (clickStep === null) {
+        if (gesture) removeGesture(gesture);
+        return;
+      }
+      void changeTrackedCurrent(direction * clickStep);
+    });
   };
   const refreshTrackedDisplay = () => {
     if (!field || field.type !== "number" || !trackedCurrentText || !trackedMaximumText) return;
@@ -22941,20 +24731,12 @@ function renderStat(app, markdownComponent, sourcePath, block, fields, sample, l
       trackedDecreaseButton.type = "button";
       trackedDecreaseButton.setAttribute("aria-label", numericRuntime.language === "pt-BR" ? `Diminuir ${field?.label || key}` : `Decrease ${field?.label || key}`);
       trackedDecreaseButton.disabled = trackedValue.current <= 0 || numericRuntime.isSaving;
-      trackedDecreaseButton.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        changeTrackedCurrent(-1);
-      });
+      bindTrackedNumberStepButton(trackedDecreaseButton, -1);
       trackedIncreaseButton = element6("button", "atlas-sb-counter__step statblock-forge__tracked-number-step", "+");
       trackedIncreaseButton.type = "button";
       trackedIncreaseButton.setAttribute("aria-label", numericRuntime.language === "pt-BR" ? `Aumentar ${field?.label || key}` : `Increase ${field?.label || key}`);
       trackedIncreaseButton.disabled = trackedValue.current >= trackedValue.maximum || numericRuntime.isSaving;
-      trackedIncreaseButton.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        changeTrackedCurrent(1);
-      });
+      bindTrackedNumberStepButton(trackedIncreaseButton, 1);
       stepper.append(trackedDecreaseButton, trackedCurrentText, trackedMaximumContainer, trackedIncreaseButton);
       trackedNode.append(stepper);
     } else {
@@ -22964,16 +24746,25 @@ function renderStat(app, markdownComponent, sourcePath, block, fields, sample, l
     if (trackedValue.maxField.key === field?.key && numericRuntime?.canEdit) refreshTrackedDisplay();
   } else if (pattern === null && isNumericField && field) valueNode.append(renderNumericFieldValue(field, sample, numericRuntime, block.display === "signed"));
   else if (pattern === null && field?.type === "dice" && hasDiceFieldFormula(field)) valueNode.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
-  else if (pattern === null && isInlineTextField(field) && numericRuntime?.canEdit) valueNode.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
+  else if (pattern === null && !computedLookup && isInlineTextField(field) && numericRuntime?.canEdit) valueNode.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
   else if (pattern === null && field?.type === "markdown" && value) renderAtlasMarkdown(app, markdownComponent, sourcePath, valueNode, value);
   else valueNode.textContent = value;
   const syncRollableValue = () => {
     if (trackedCurrentText) refreshTrackedDisplay();
+    if (pattern === null && computedLookup && field) {
+      const next = readablePreviewValue(valueOf(sample, key));
+      if (valueNode.textContent !== next) {
+        valueNode.textContent = next || "\u2014";
+        numericRuntime?.refreshLayout();
+      }
+    }
     if (pattern !== null) {
       const nextTracked = field?.type === "number" ? trackedNumberDisplayForField(field, fields, sample, readNumber2, sourceBlocks, header) : null;
-      const nextSample = nextTracked ? { ...sample, [key]: nextTracked.current } : sample;
-      const next = expandedPattern(block.pattern, nextSample);
-      if (next !== null && valueNode.textContent !== next) valueNode.textContent = next;
+      const next = expandBlockPattern(block.pattern, sample, lookups, fields, sourceBlocks, header, numericRuntime);
+      if (next !== null && valueNode.textContent !== next) {
+        valueNode.textContent = next;
+        numericRuntime?.refreshLayout();
+      }
     }
     const rollText = trackedCurrentText ? trackedCurrentText.data : valueNode.textContent ?? "";
     const rollFormula2 = rollableBonusFormula(rollText, block.rollable);
@@ -22983,13 +24774,13 @@ function renderStat(app, markdownComponent, sourcePath, block, fields, sample, l
   syncRollableValue();
   if (numericRuntime && trackedValue) {
     numericRuntime.subscribe(FORGE_RESOURCE_VALUES_KEY, syncRollableValue);
-    numericRuntime.subscribe(trackedValue.maxField.key, syncRollableValue);
-    numericRuntime.subscribeAll(syncRollableValue);
+    numericRuntime.subscribeField(trackedValue.maxField, syncRollableValue);
+    if (field) numericRuntime.subscribeField(field, syncRollableValue);
   }
-  if (pattern !== null) numericRuntime?.subscribeAll(syncRollableValue);
+  if (pattern !== null) subscribeBlockPattern(block.pattern, fields, sourceBlocks, header, numericRuntime, syncRollableValue, layout);
+  else if (computedLookup && field) subscribeForgeLookupField(field, layout, fields, sourceBlocks, header, numericRuntime, syncRollableValue);
   else if (field && numericRuntime && (field.type === "number" || field.type === "rating")) {
-    numericRuntime.subscribe(field.key, syncRollableValue);
-    numericRuntime.subscribeAll(syncRollableValue);
+    numericRuntime.subscribeField(field, syncRollableValue);
   }
   if (labelAboveValue) {
     node2.append(valueNode);
@@ -23097,13 +24888,12 @@ function renderMetric(app, markdownComponent, sourcePath, block, fields, sample,
           metricValue.textContent = getMetricDisplay();
           syncRollableMetric();
         };
-        if (formula) numericRuntime?.subscribeAll(redraw);
+        if (formula) numericRuntime?.subscribeFormula(formula, redraw);
         else if (diceField && numericRuntime) {
-          if (formulaBackedDice) numericRuntime.subscribeAll(syncDiceMetric);
+          if (formulaBackedDice) numericRuntime.subscribeField(diceField, syncDiceMetric);
           else numericRuntime.subscribe(diceField.key, syncDiceMetric);
         } else if (field && numericRuntime && isFormulaCapableNumericField(field)) {
-          numericRuntime.subscribe(field.key, syncRollableMetric);
-          numericRuntime.subscribeAll(syncRollableMetric);
+          numericRuntime.subscribeField(field, syncRollableMetric);
         }
         applyFieldTypographyToNode(cell, layout, field?.key);
         row.append(cell);
@@ -23837,7 +25627,8 @@ function renderTableFields(block, storageFieldKey, sample, childFields, app, mar
   };
   draw();
   if (runtime && (Object.keys(rowFormulaMap).length > 0 || Object.keys(columnFormulaMap).length > 0)) {
-    runtime.subscribeAll(draw);
+    const formulaDependencies = [...Object.values(rowFormulaMap), ...Object.values(columnFormulaMap)].flatMap((formula) => tableFormulaReferencedFieldKeys(formula, fields));
+    runtime.subscribeFields(formulaDependencies, draw);
   }
   if (typeof ResizeObserver !== "undefined" && equalColumnCount > 0) {
     forgeTableColumnResizeObservers.get(wrapper)?.disconnect();
@@ -24002,7 +25793,9 @@ function createInlineListFieldValue(field, sample, runtime, look, display, layou
         const snapshot = [...items];
         lastWrite = lastWrite.then(async () => {
           try {
-            await runtime.setBaseValue(field.key, snapshot);
+            const write = runtime.setBaseValue(field.key, snapshot);
+            runtime.refreshLayout();
+            await write;
             viewport.scrollTop = viewport.scrollHeight;
             error.hidden = true;
             input.removeAttribute("aria-invalid");
@@ -24013,6 +25806,7 @@ function createInlineListFieldValue(field, sample, runtime, look, display, layou
             input.setAttribute("aria-invalid", "true");
             items = inlineListItems(sample[field.key]);
             renderChips();
+            runtime.refreshLayout();
             return false;
           }
         });
@@ -24076,8 +25870,7 @@ function createInlineListFieldValue(field, sample, runtime, look, display, layou
     refreshEditor?.();
     redraw();
   };
-  runtime.subscribe(field.key, refresh);
-  runtime.subscribeAll(refresh);
+  runtime.subscribeField(field, refresh);
   return slot.slot;
 }
 function renderTags(block, field, sample, layout, numericRuntime, language = "en") {
@@ -24133,7 +25926,7 @@ function renderEntryCounter(parent, part, record2, layout, fieldKey, entryIndex,
           count.textContent = `${marks.filter(Boolean).length}/${maximum}`;
           mark.classList.toggle("is-filled", next[index] === true);
           mark.setAttribute("aria-pressed", next[index] ? "true" : "false");
-          numericRuntime?.refreshAll();
+          numericRuntime?.refreshFields([fieldKey]);
           onMaximumChange?.(fieldKey, entryIndex);
         });
         indicator.append(mark);
@@ -24162,7 +25955,7 @@ function renderEntryCounter(parent, part, record2, layout, fieldKey, entryIndex,
       count.textContent = `${marks.filter(Boolean).length}/${maximum}`;
       decrement.disabled = maximum <= 1;
       increment.disabled = maximum >= 12;
-      numericRuntime?.refreshAll();
+      numericRuntime?.refreshFields([fieldKey]);
       onMaximumChange?.(fieldKey, entryIndex);
     });
     const increment = element6("button", "statblock-forge__ability-counter-max-button", "+");
@@ -24180,7 +25973,7 @@ function renderEntryCounter(parent, part, record2, layout, fieldKey, entryIndex,
       count.textContent = `${marks.filter(Boolean).length}/${maximum}`;
       decrement.disabled = maximum <= 1;
       increment.disabled = maximum >= 12;
-      numericRuntime?.refreshAll();
+      numericRuntime?.refreshFields([fieldKey]);
       onMaximumChange?.(fieldKey, entryIndex);
     });
     increment.disabled = maximum >= 12;
@@ -25549,8 +27342,7 @@ function createInlinePairsFieldValue(field, sample, runtime, signed2, display, l
     refreshEditor?.();
     redraw();
   };
-  runtime?.subscribe(field.key, refresh);
-  runtime?.subscribeAll(refresh);
+  runtime?.subscribeField(field, refresh);
   return slot.slot;
 }
 function renderPairs(block, field, sample, layout, runtime, language = "en") {
@@ -25628,9 +27420,6 @@ function renderTrack(block, field, sample, layout, fields, numericRuntime) {
   track.append(trackContent);
   if (trailingMaximum) track.append(trailingMaximum);
   const useGauge = block.look === "gauge";
-  if (!useGauge) {
-    trackContent.setCssStyles({ flex: "0 0 auto", width: "max-content", maxWidth: "none" });
-  }
   let gaugeTrack = null;
   let gaugeFill = null;
   let gaugeSegmentsRoot = null;
@@ -25638,6 +27427,9 @@ function renderTrack(block, field, sample, layout, fields, numericRuntime) {
   const extraGaugeSegments = useGauge ? normalizeGaugeSegmentDefinitions(block.gaugeSegments, fields, fieldKey) : [];
   let gaugeMinus = null;
   let gaugePlus = null;
+  let renderedBoxesRoot = null;
+  let renderedBoxNodes = [];
+  let renderedBoxesMaximum = -1;
   if (useGauge) {
     const gauge = element6("span", "atlas-sb-gauge statblock-forge__track-gauge");
     const gaugeValuePosition = normalizeGaugeValuePosition(block.gaugeValuePosition);
@@ -25878,81 +27670,87 @@ function renderTrack(block, field, sample, layout, fields, numericRuntime) {
       if (gaugePlus) gaugePlus.disabled = safeFilled >= safeMax || Boolean(numericRuntime?.isSaving);
       return;
     }
-    trackContent.replaceChildren();
-    const boxes = element6("span", "atlas-sb-track-boxes statblock-forge__track-boxes");
+    if (!renderedBoxesRoot || renderedBoxesMaximum !== safeMax) {
+      const boxes2 = element6("span", "atlas-sb-track-boxes statblock-forge__track-boxes");
+      const boxNodes = [];
+      if (safeMax === 0) {
+        const zero = element6("span", "statblock-forge__track-zero-value", "0");
+        zero.setAttribute("aria-hidden", "true");
+        boxes2.append(zero);
+      }
+      const canSet = Boolean(numericRuntime?.canEdit && field && isFormulaCapableNumericField(field));
+      for (let index = 0; index < safeMax; index += 1) {
+        const box = element6(canSet ? "button" : "span", "atlas-sb-track-box statblock-forge__track-box");
+        if (canSet) {
+          const button2 = box;
+          button2.type = "button";
+          button2.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!numericRuntime || !field) return;
+            const latestFilled = Math.max(0, Math.floor(Number(track.dataset.currentValue) || 0));
+            if (usesAdvancedBoxStates) {
+              const nextStates = advanceForgeBoxStage(currentStageStates, index, clickStages, independent);
+              const nextCurrent = activeForgeBoxCount(nextStates);
+              const boxData = { [FORGE_BOX_STATES_KEY]: sample[FORGE_BOX_STATES_KEY] };
+              if (!setForgeBoxStageStates(boxData, block.id, nextStates)) return;
+              const changes = { [FORGE_BOX_STATES_KEY]: boxData[FORGE_BOX_STATES_KEY] };
+              if (selfTracked) {
+                const resourceData = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
+                if (!setForgeTrackedResourceCurrent(resourceData, fieldKey, nextCurrent)) return;
+                changes[FORGE_RESOURCE_VALUES_KEY] = resourceData[FORGE_RESOURCE_VALUES_KEY];
+              } else changes[fieldKey] = nextCurrent;
+              currentStageStates = nextStates;
+              void numericRuntime.setBaseValues(changes).catch(() => void 0);
+              return;
+            }
+            const next = latestFilled === index + 1 ? index : index + 1;
+            if (selfTracked) {
+              const nextData = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
+              if (!setForgeTrackedResourceCurrent(nextData, fieldKey, next)) return;
+              void numericRuntime.setBaseValue(FORGE_RESOURCE_VALUES_KEY, nextData[FORGE_RESOURCE_VALUES_KEY]).catch(() => void 0);
+            } else {
+              void numericRuntime.setBaseValue(fieldKey, next).catch(() => void 0);
+            }
+          });
+        }
+        boxNodes.push(box);
+        boxes2.append(box);
+      }
+      renderedBoxesRoot = boxes2;
+      renderedBoxNodes = boxNodes;
+      renderedBoxesMaximum = safeMax;
+      trackContent.replaceChildren(boxes2);
+    }
+    const boxes = renderedBoxesRoot;
     boxes.setAttribute("role", "meter");
     boxes.setAttribute("aria-label", `${accessibleLabel}: ${safeFilled} de ${safeMax}`);
     boxes.setAttribute("aria-valuemin", "0");
     boxes.setAttribute("aria-valuemax", String(safeMax));
     boxes.setAttribute("aria-valuenow", String(safeFilled));
-    if (safeMax === 0) {
-      const zero = element6("span", "statblock-forge__track-zero-value", "0");
-      zero.setAttribute("aria-hidden", "true");
-      boxes.append(zero);
-    }
-    currentStageStates = usesAdvancedBoxStates ? forgeBoxStageStates(sample, block.id, safeMax, clickStages, safeFilled) : Array.from({ length: safeMax }, (_, index) => index < safeFilled ? 1 : 0);
     boxes.dataset.clickStages = String(clickStages);
     boxes.dataset.independent = String(independent);
-    for (let index = 0; index < safeMax; index += 1) {
+    currentStageStates = usesAdvancedBoxStates ? forgeBoxStageStates(sample, block.id, safeMax, clickStages, safeFilled) : Array.from({ length: safeMax }, (_, index) => index < safeFilled ? 1 : 0);
+    for (let index = 0; index < renderedBoxNodes.length; index += 1) {
+      const box = renderedBoxNodes[index];
       const stage = currentStageStates[index] ?? 0;
       const marked = usesAdvancedBoxStates ? stage > 0 : index < safeFilled;
-      const canSet = Boolean(numericRuntime?.canEdit && field && isFormulaCapableNumericField(field));
-      const stageClass = usesAdvancedBoxStates ? ` is-stage-${stage}` : "";
-      const box = element6(canSet ? "button" : "span", `atlas-sb-track-box statblock-forge__track-box${marked ? " is-marked" : ""}${stageClass}`);
+      box.className = `atlas-sb-track-box statblock-forge__track-box${marked ? " is-marked" : ""}${usesAdvancedBoxStates ? ` is-stage-${stage}` : ""}`;
       if (usesAdvancedBoxStates) box.dataset.stage = String(stage);
-      if (canSet) {
-        const button2 = box;
-        button2.type = "button";
-        button2.setAttribute("aria-pressed", String(marked));
-        const isPortuguese = numericRuntime?.language === "pt-BR";
-        const stageDescription = usesAdvancedBoxStates ? stage > 0 ? isPortuguese ? `, etapa ${stage} de ${clickStages}` : `, stage ${stage} of ${clickStages}` : isPortuguese ? ", vazio" : ", empty" : "";
-        button2.setAttribute("aria-label", `${accessibleLabel}: ${index + 1} de ${safeMax}${stageDescription}`);
-        button2.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (!numericRuntime || !field || numericRuntime.isSaving) return;
-          if (usesAdvancedBoxStates) {
-            const nextStates = advanceForgeBoxStage(currentStageStates, index, clickStages, independent);
-            const nextCurrent = activeForgeBoxCount(nextStates);
-            const boxData = { [FORGE_BOX_STATES_KEY]: sample[FORGE_BOX_STATES_KEY] };
-            if (!setForgeBoxStageStates(boxData, block.id, nextStates)) return;
-            const changes = { [FORGE_BOX_STATES_KEY]: boxData[FORGE_BOX_STATES_KEY] };
-            if (selfTracked) {
-              const resourceData = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
-              if (!setForgeTrackedResourceCurrent(resourceData, fieldKey, nextCurrent)) return;
-              changes[FORGE_RESOURCE_VALUES_KEY] = resourceData[FORGE_RESOURCE_VALUES_KEY];
-            } else {
-              changes[fieldKey] = nextCurrent;
-            }
-            currentStageStates = nextStates;
-            void numericRuntime.setBaseValues(changes).catch(() => void 0);
-            return;
-          }
-          const next = safeFilled === index + 1 ? index : index + 1;
-          if (selfTracked) {
-            const nextData = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
-            if (!setForgeTrackedResourceCurrent(nextData, fieldKey, next)) return;
-            void numericRuntime.setBaseValue(FORGE_RESOURCE_VALUES_KEY, nextData[FORGE_RESOURCE_VALUES_KEY]).then(() => {
-              const latest = forgeTrackValues(readMaximum(), currentValue(), counts2);
-              drawTrack(latest.current, latest.maximum);
-            }).catch(() => void 0);
-          } else {
-            void numericRuntime.setBaseValue(fieldKey, next).then(() => {
-              const latest = forgeTrackValues(readMaximum(), currentValue(), counts2);
-              drawTrack(latest.current, latest.maximum);
-            }).catch(() => void 0);
-          }
-        });
+      else delete box.dataset.stage;
+      if (box instanceof HTMLButtonElement) {
+        box.setAttribute("aria-pressed", String(marked));
+        const stageDescription = usesAdvancedBoxStates ? stage > 0 ? numericRuntime?.language === "pt-BR" ? `, etapa ${stage} de ${clickStages}` : `, stage ${stage} of ${clickStages}` : numericRuntime?.language === "pt-BR" ? ", vazio" : ", empty" : "";
+        box.setAttribute("aria-label", `${accessibleLabel}: ${index + 1} de ${safeMax}${stageDescription}`);
       }
-      if (marked && usesAdvancedBoxStates && clickStages > 1) {
-        const color2 = stageColors[stage - 1];
-        if (color2) box.setCssStyles({ backgroundColor: color2, borderColor: color2 });
-      } else if (marked && appearance.trackFillColor) box.setCssStyles({ backgroundColor: appearance.trackFillColor });
-      else if (!marked && appearance.trackEmptyColor) box.setCssStyles({ backgroundColor: appearance.trackEmptyColor });
-      if (appearance.trackBorderColor) box.setCssStyles({ borderColor: appearance.trackBorderColor });
-      boxes.append(box);
+      const stageColor = marked && usesAdvancedBoxStates && clickStages > 1 ? stageColors[stage - 1] : void 0;
+      const fillColor = stageColor ?? (marked ? appearance.trackFillColor : appearance.trackEmptyColor);
+      if (fillColor) box.setCssStyles({ backgroundColor: fillColor });
+      else box.style.removeProperty("background-color");
+      if (stageColor || appearance.trackBorderColor) {
+        box.setCssStyles({ borderColor: appearance.trackBorderColor ?? stageColor });
+      } else box.style.removeProperty("border-color");
     }
-    trackContent.append(boxes);
     if (trailingMaximum) trailingMaximum.hidden = false;
   };
   drawTrack(filled, max);
@@ -25963,10 +27761,29 @@ function renderTrack(block, field, sample, layout, fields, numericRuntime) {
       currentStageStates = forgeBoxStageStates(sample, block.id, next.maximum, clickStages, next.current);
       drawTrack(next.current, next.maximum);
     };
-    numericRuntime.subscribe(field.key, redrawTrack);
-    if (maximumField && maximumField.key !== field.key) numericRuntime.subscribe(maximumField.key, redrawTrack);
-    numericRuntime.subscribe(FORGE_RESOURCE_VALUES_KEY, redrawTrack);
-    numericRuntime.subscribeAll(redrawTrack);
+    const trackDependencies = /* @__PURE__ */ new Set([FORGE_RESOURCE_VALUES_KEY]);
+    if (usesAdvancedBoxStates) trackDependencies.add(FORGE_BOX_STATES_KEY);
+    if (field) {
+      trackDependencies.add(field.key);
+      for (const key of fieldFormulaDependencyKeys(field, fields)) trackDependencies.add(key);
+    }
+    if (maximumField) {
+      trackDependencies.add(maximumField.key);
+      for (const key of fieldFormulaDependencyKeys(maximumField, fields)) trackDependencies.add(key);
+    }
+    for (const segment of extraGaugeSegments) {
+      const segmentField = fields.find((candidate) => candidate.key === segment.field);
+      const segmentMaxField = segment.maxField ? fields.find((candidate) => candidate.key === segment.maxField) : void 0;
+      if (segmentField) {
+        trackDependencies.add(segmentField.key);
+        for (const key of fieldFormulaDependencyKeys(segmentField, fields)) trackDependencies.add(key);
+      }
+      if (segmentMaxField) {
+        trackDependencies.add(segmentMaxField.key);
+        for (const key of fieldFormulaDependencyKeys(segmentMaxField, fields)) trackDependencies.add(key);
+      }
+    }
+    numericRuntime.subscribeFields([...trackDependencies], redrawTrack);
   }
   return wrapper;
 }
@@ -26012,134 +27829,195 @@ function renderCounters(block, field, sample, layout, language, numericRuntime, 
     }
     if (numericRuntime?.canEdit) void numericRuntime.setBaseValue(field.key, next).catch(() => void 0);
   };
+  let renderedStructure = "";
+  let renderedRows = [];
   const draw = () => {
-    cells.replaceChildren();
     const rows = counterRows(valueOf(sample, block.field), field);
     if (rows === null) {
-      cells.append(element6("span", "statblock-forge__preview-score-mismatch", readablePreviewValue(valueOf(sample, block.field))));
+      if (renderedStructure !== "__invalid__") {
+        cells.replaceChildren(element6("span", "statblock-forge__preview-score-mismatch", readablePreviewValue(valueOf(sample, block.field))));
+        renderedStructure = "__invalid__";
+        renderedRows = [];
+      }
       return;
     }
     if (!rows.length) {
-      cells.append(markForgeUiText(element6("span", "statblock-forge__hint", "Nenhum Counter configurado."), "Nenhum Counter configurado."));
+      if (renderedStructure !== "__empty__") {
+        cells.replaceChildren(markForgeUiText(element6("span", "statblock-forge__hint", "Nenhum Counter configurado."), "Nenhum Counter configurado."));
+        renderedStructure = "__empty__";
+        renderedRows = [];
+      }
       return;
     }
     const rowsToRender = onlyRowIndex === void 0 ? rows.map((rowData, rowIndex) => ({ rowData, rowIndex })) : rows[onlyRowIndex] ? [{ rowData: rows[onlyRowIndex], rowIndex: onlyRowIndex }] : [];
     if (onlyRowIndex !== void 0 && rowsToRender.length === 0) {
-      cells.append(element6("span", "statblock-forge__table-slot-value", "\u2014"));
+      if (renderedStructure !== "__missing_row__") {
+        cells.replaceChildren(element6("span", "statblock-forge__table-slot-value", "\u2014"));
+        renderedStructure = "__missing_row__";
+        renderedRows = [];
+      }
       return;
     }
-    rowsToRender.forEach(({ rowData, rowIndex }) => {
-      const row = element6("span", "atlas-sb-counter statblock-forge__preview-counter-row");
-      const main = element6("span", "statblock-forge__preview-counter-main");
-      main.setCssStyles({ display: "flex" });
-      main.setCssStyles({ flexDirection: "column" });
-      main.setCssStyles({ flexWrap: "nowrap" });
-      main.setCssStyles({ alignItems: "center" });
-      main.setCssStyles({ justifyContent: "center" });
-      main.setCssStyles({ gap: "0.28rem" });
-      main.setCssStyles({ width: "100%" });
-      main.setCssStyles({ minWidth: "0" });
-      main.setCssStyles({ maxWidth: "100%" });
-      const counterName = rowData.name.trim();
-      if (counterName) {
-        const name = element6("span", "statblock-forge__preview-counter-name", counterName);
-        name.setCssStyles({ display: "block" });
-        name.setCssStyles({ width: "100%" });
-        name.setCssStyles({ lineHeight: "1" });
-        name.setCssStyles({ margin: "0" });
-        name.setCssStyles({ flex: "0 0 auto" });
-        row.append(name);
-      }
-      const showNumericValue = shouldShowCounterNumericValue(field?.showCounterValue === true, rowData.max);
-      const accessibleName = counterName || `Counter ${rowIndex + 1}`;
-      const setUsed = (used) => persistUsed(rowIndex, used);
-      if (counterUsesNumericDisplay(rowData.max)) {
-        const stepper = element6("span", "atlas-sb-counter__stepper");
-        const decrease = element6(isEditable ? "button" : "span", "atlas-sb-counter__step", "\u2212");
-        if (decrease instanceof HTMLButtonElement) {
-          decrease.type = "button";
-          decrease.disabled = rowData.remaining <= 0;
-          decrease.setAttribute("aria-label", numericRuntime?.language === "pt-BR" ? `Usar ${accessibleName}` : `Use ${accessibleName}`);
-          decrease.addEventListener("click", (event) => {
-            event.stopPropagation();
-            setUsed(rowData.used + 1);
-          });
+    const structure = JSON.stringify(rowsToRender.map(({ rowData, rowIndex }) => [
+      rowIndex,
+      rowData.name,
+      rowData.max,
+      rowData.regain ?? "",
+      rowData.independentPips === true,
+      counterUsesNumericDisplay(rowData.max),
+      shouldShowCounterNumericValue(field?.showCounterValue === true, rowData.max)
+    ]));
+    if (structure !== renderedStructure) {
+      cells.replaceChildren();
+      renderedRows = [];
+      rowsToRender.forEach(({ rowData, rowIndex }) => {
+        const row = element6("span", "atlas-sb-counter statblock-forge__preview-counter-row");
+        const main = element6("span", "statblock-forge__preview-counter-main");
+        main.setCssStyles({
+          display: "flex",
+          flexDirection: "column",
+          flexWrap: "nowrap",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: "0.28rem",
+          width: "100%",
+          minWidth: "0",
+          maxWidth: "100%"
+        });
+        const counterName = rowData.name.trim();
+        if (counterName) {
+          const name = element6("span", "statblock-forge__preview-counter-name", counterName);
+          name.setCssStyles({ display: "block", width: "100%", lineHeight: "1", margin: "0", flex: "0 0 auto" });
+          row.append(name);
         }
-        const count = showNumericValue ? element6("span", "atlas-sb-counter__count statblock-forge__preview-counter-value", `${rowData.remaining} / ${rowData.max}`) : null;
-        const increase = element6(isEditable ? "button" : "span", "atlas-sb-counter__step", "+");
-        if (increase instanceof HTMLButtonElement) {
-          increase.type = "button";
-          increase.disabled = rowData.used <= 0;
-          increase.setAttribute("aria-label", numericRuntime?.language === "pt-BR" ? `Recuperar ${accessibleName}` : `Restore ${accessibleName}`);
-          increase.addEventListener("click", (event) => {
-            event.stopPropagation();
-            setUsed(rowData.used - 1);
-          });
-        }
-        stepper.append(decrease);
-        if (count) stepper.append(count);
-        stepper.append(increase);
-        main.append(stepper);
-      } else {
-        const pips = element6("span", "atlas-sb-counter__pips statblock-forge__preview-counter-pips");
-        pips.setCssStyles({ display: "inline-flex" });
-        pips.setCssStyles({ flexWrap: "wrap" });
-        pips.setCssStyles({ alignItems: "center" });
-        pips.setCssStyles({ justifyContent: "center" });
-        pips.setCssStyles({ gap: "0" });
-        pips.setCssStyles({ width: "max-content" });
-        pips.setCssStyles({ maxWidth: "100%" });
-        pips.setCssStyles({ boxSizing: "border-box" });
-        pips.setCssStyles({ margin: "0 auto" });
-        pips.setCssStyles({ lineHeight: "0" });
-        pips.setAttribute("role", isEditable ? "group" : "img");
-        pips.setAttribute("aria-label", `${accessibleName}: ${rowData.remaining}/${rowData.max}`);
-        for (let index = 0; index < rowData.max; index += 1) {
-          const left = rowData.independentPips === true && Array.isArray(rowData.pipStates) ? rowData.pipStates[index] === true : index < rowData.remaining;
-          const pip = element6("span", `atlas-sb-counter__pip${left ? " is-left" : ""}`);
-          pip.setCssStyles({ borderColor: appearance.trackBorderColor ?? "var(--forge-track-border, var(--forge-theme-track-border, var(--atlas-sb-track-box-color, var(--background-modifier-border))))" });
-          pip.setCssStyles({ backgroundColor: left ? appearance.trackFillColor ?? "var(--forge-track-fill, var(--forge-theme-track-fill, var(--atlas-sb-track-box-color, var(--interactive-accent))))" : appearance.trackEmptyColor ?? "var(--forge-track-empty, var(--forge-theme-track-empty, var(--background-primary)))" });
-          if (isEditable) {
-            const button2 = element6("button", "atlas-sb-counter__pip-button");
-            button2.type = "button";
-            button2.setAttribute("aria-pressed", left ? "true" : "false");
-            button2.setAttribute("aria-label", numericRuntime?.language === "pt-BR" ? `${accessibleName}, marcador ${index + 1} de ${rowData.max}` : `${accessibleName}, pip ${index + 1} of ${rowData.max}`);
-            button2.addEventListener("click", (event) => {
+        const showNumericValue = shouldShowCounterNumericValue(field?.showCounterValue === true, rowData.max);
+        const accessibleName = counterName || `Counter ${rowIndex + 1}`;
+        const state = {
+          rowIndex,
+          rowData,
+          decrease: null,
+          increase: null,
+          count: null,
+          pips: null,
+          pipNodes: [],
+          pipButtons: []
+        };
+        if (counterUsesNumericDisplay(rowData.max)) {
+          const stepper = element6("span", "atlas-sb-counter__stepper");
+          const decrease = element6(isEditable ? "button" : "span", "atlas-sb-counter__step", "\u2212");
+          if (decrease instanceof HTMLButtonElement) {
+            decrease.type = "button";
+            decrease.setAttribute("aria-label", numericRuntime?.language === "pt-BR" ? `Usar ${accessibleName}` : `Use ${accessibleName}`);
+            decrease.addEventListener("click", (event) => {
               event.stopPropagation();
-              if (rowData.independentPips === true && field) {
-                const next = updateInlineCounterPipValue(sample[field.key], field, rowIndex, index, !left);
-                if (onCounterValueChange) onCounterValueChange(next);
-                else if (numericRuntime?.canEdit) void numericRuntime.setBaseValue(field.key, next).catch(() => void 0);
-              } else {
-                const remaining = index < rowData.remaining ? index : index + 1;
-                setUsed(rowData.max - remaining);
-              }
+              persistUsed(state.rowIndex, state.rowData.used + 1);
             });
-            button2.append(pip);
-            pips.append(button2);
-          } else {
-            const hitbox = element6("span", "atlas-sb-counter__pip-hitbox");
-            hitbox.append(pip);
-            pips.append(hitbox);
+            state.decrease = decrease;
+          }
+          const count = showNumericValue ? element6("span", "atlas-sb-counter__count statblock-forge__preview-counter-value", `${rowData.remaining} / ${rowData.max}`) : null;
+          const increase = element6(isEditable ? "button" : "span", "atlas-sb-counter__step", "+");
+          if (increase instanceof HTMLButtonElement) {
+            increase.type = "button";
+            increase.setAttribute("aria-label", numericRuntime?.language === "pt-BR" ? `Recuperar ${accessibleName}` : `Restore ${accessibleName}`);
+            increase.addEventListener("click", (event) => {
+              event.stopPropagation();
+              persistUsed(state.rowIndex, state.rowData.used - 1);
+            });
+            state.increase = increase;
+          }
+          stepper.append(decrease);
+          if (count) {
+            stepper.append(count);
+            state.count = count;
+          }
+          stepper.append(increase);
+          main.append(stepper);
+        } else {
+          const pips = element6("span", "atlas-sb-counter__pips statblock-forge__preview-counter-pips");
+          pips.setCssStyles({
+            display: "inline-flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "0",
+            width: "max-content",
+            maxWidth: "100%",
+            boxSizing: "border-box",
+            margin: "0 auto",
+            lineHeight: "0"
+          });
+          pips.setAttribute("role", isEditable ? "group" : "img");
+          pips.setAttribute("aria-label", `${accessibleName}: ${rowData.remaining}/${rowData.max}`);
+          for (let index = 0; index < rowData.max; index += 1) {
+            const pip = element6("span", "atlas-sb-counter__pip");
+            if (isEditable) {
+              const button2 = element6("button", "atlas-sb-counter__pip-button");
+              button2.type = "button";
+              button2.setAttribute("aria-label", numericRuntime?.language === "pt-BR" ? `${accessibleName}, marcador ${index + 1} de ${rowData.max}` : `${accessibleName}, pip ${index + 1} of ${rowData.max}`);
+              button2.addEventListener("click", (event) => {
+                event.stopPropagation();
+                const current = state.rowData;
+                if (current.independentPips === true && field) {
+                  const isLeft = button2.getAttribute("aria-pressed") === "true";
+                  const next = updateInlineCounterPipValue(sample[field.key], field, state.rowIndex, index, !isLeft);
+                  if (onCounterValueChange) onCounterValueChange(next);
+                  else if (numericRuntime?.canEdit) void numericRuntime.setBaseValue(field.key, next).catch(() => void 0);
+                } else {
+                  const remaining = index < current.remaining ? index : index + 1;
+                  persistUsed(state.rowIndex, current.max - remaining);
+                }
+              });
+              button2.append(pip);
+              pips.append(button2);
+              state.pipButtons.push(button2);
+            } else {
+              const hitbox = element6("span", "atlas-sb-counter__pip-hitbox");
+              hitbox.append(pip);
+              pips.append(hitbox);
+            }
+            state.pipNodes.push(pip);
+          }
+          state.pips = pips;
+          main.append(pips);
+          if (showNumericValue) {
+            const count = element6("span", "atlas-sb-counter__count statblock-forge__preview-counter-value", `${rowData.remaining} / ${rowData.max}`);
+            state.count = count;
+            main.append(count);
           }
         }
-        main.append(pips);
-        if (showNumericValue) main.append(element6("span", "atlas-sb-counter__count statblock-forge__preview-counter-value", `${rowData.remaining} / ${rowData.max}`));
-      }
-      row.append(main);
-      if (rowData.regain) {
-        const regain = element6("small", "atlas-sb-counter__regain", `Recupera: ${rowData.regain}`);
-        regain.dataset.forgeUiText = `Recupera: ${rowData.regain}`;
-        row.append(regain);
-      }
-      cells.append(row);
+        row.append(main);
+        if (rowData.regain) {
+          const regain = element6("small", "atlas-sb-counter__regain", `Recupera: ${rowData.regain}`);
+          regain.dataset.forgeUiText = `Recupera: ${rowData.regain}`;
+          row.append(regain);
+        }
+        cells.append(row);
+        renderedRows.push(state);
+      });
+      renderedStructure = structure;
+    }
+    rowsToRender.forEach(({ rowData }, index) => {
+      const state = renderedRows[index];
+      if (!state) return;
+      state.rowData = rowData;
+      if (state.count) state.count.textContent = `${rowData.remaining} / ${rowData.max}`;
+      if (state.decrease) state.decrease.disabled = rowData.remaining <= 0;
+      if (state.increase) state.increase.disabled = rowData.used <= 0;
+      if (state.pips) state.pips.setAttribute("aria-label", `${rowData.name.trim() || `Counter ${state.rowIndex + 1}`}: ${rowData.remaining}/${rowData.max}`);
+      state.pipNodes.forEach((pip, pipIndex) => {
+        const left = rowData.independentPips === true && Array.isArray(rowData.pipStates) ? rowData.pipStates[pipIndex] === true : pipIndex < rowData.remaining;
+        pip.className = `atlas-sb-counter__pip${left ? " is-left" : ""}`;
+        pip.setCssStyles({
+          borderColor: appearance.trackBorderColor ?? "var(--forge-track-border, var(--forge-theme-track-border, var(--atlas-sb-track-box-color, var(--background-modifier-border))))",
+          backgroundColor: left ? appearance.trackFillColor ?? "var(--forge-track-fill, var(--forge-theme-track-fill, var(--atlas-sb-track-box-color, var(--interactive-accent))))" : appearance.trackEmptyColor ?? "var(--forge-track-empty, var(--forge-theme-track-empty, var(--background-primary)))"
+        });
+        const button2 = state.pipButtons[pipIndex];
+        if (button2) button2.setAttribute("aria-pressed", left ? "true" : "false");
+      });
     });
   };
   draw();
-  if (field?.type === "counters" && numericRuntime) {
-    numericRuntime.subscribe(field.key, draw);
-    numericRuntime.subscribeAll(draw);
-  }
+  if (field?.type === "counters" && numericRuntime) numericRuntime.subscribe(field.key, draw);
   return wrapper;
 }
 function imageFrameForLayoutBlock(layout, blockId) {
@@ -26630,7 +28508,7 @@ function renderCheckboxes(block, field, data, onFieldValueChange, numericRuntime
       const next = withCheckboxOptionValue(data, field, option.key, checkbox.checked);
       data[field.key] = next;
       syncCheckboxInputs();
-      const refreshDependentFields = () => numericRuntime?.refreshAll();
+      const refreshDependentFields = () => numericRuntime?.refreshFields([field.key]);
       const rollbackCheckboxValue = () => {
         if (hadPrevious) data[field.key] = previous;
         else delete data[field.key];
@@ -26658,7 +28536,7 @@ function renderCheckboxes(block, field, data, onFieldValueChange, numericRuntime
   wrapper.append(list2);
   return wrapper;
 }
-function renderLeafBlock(app, markdownComponent, sourcePath, block, fields, sample, layout, resolveImage2, onScoreTableEdit, interactiveCounters = false, insideTab = false, language = "en", onAbilityCounterMaxChange, numericRuntime, onFieldValueChange, onImageFieldAction, onImageBlockSelect, imageFrames, onImageFrameChange, header, sourceBlocks = []) {
+function renderLeafBlock(app, markdownComponent, sourcePath, block, fields, sample, layout, resolveImage2, onScoreTableEdit, interactiveCounters = false, insideTab = false, language = "en", onAbilityCounterMaxChange, numericRuntime, onFieldValueChange, onImageFieldAction, onImageBlockSelect, imageFrames, onImageFrameChange, header, sourceBlocks = [], templateLookups) {
   const key = typeof block.field === "string" ? block.field : "";
   const field = fieldOf2(fields, key);
   switch (block.type) {
@@ -26680,35 +28558,40 @@ function renderLeafBlock(app, markdownComponent, sourcePath, block, fields, samp
       return heading;
     }
     case "title":
-      return renderTitle(app, markdownComponent, sourcePath, block, fields, sample, numericRuntime);
+      return renderTitle(app, markdownComponent, sourcePath, block, fields, sample, layout, numericRuntime, templateLookups, sourceBlocks, header);
     case "line": {
       const keys = Array.isArray(block.fields) ? block.fields.filter((value) => typeof value === "string") : [];
       const line = element6("div", "statblock-forge__preview-line");
-      const pattern = expandedPattern(block.pattern, sample);
+      const pattern = expandBlockPattern(block.pattern, sample, templateLookups, fields, sourceBlocks, header, numericRuntime);
       if (pattern !== null) {
         line.textContent = pattern;
-        numericRuntime?.subscribeAll(() => {
-          const next = expandedPattern(block.pattern, sample);
-          if (next !== null && line.textContent !== next) line.textContent = next;
-        });
+        const updatePattern = () => {
+          const next = expandBlockPattern(block.pattern, sample, templateLookups, fields, sourceBlocks, header, numericRuntime);
+          if (next !== null && line.textContent !== next) {
+            line.textContent = next;
+            numericRuntime?.refreshLayout();
+          }
+        };
+        subscribeBlockPattern(block.pattern, fields, sourceBlocks, header, numericRuntime, updatePattern, layout);
       } else keys.forEach((fieldKey, index) => {
         if (index) line.append(document.createTextNode(typeof block.separator === "string" ? block.separator : " \xB7 "));
         const field2 = fieldOf2(fields, fieldKey);
         const raw = sample[fieldKey];
         const useFormula = field2?.type === "number" || field2?.type === "rating";
+        const computedLookup = isForgeLookupField(layout, field2);
         const label = isBlockLabelHidden(block) ? "" : fieldLabel2(field2, fieldKey);
         const fieldGroup = element6("span", "statblock-forge__preview-line-field");
         if (label) fieldGroup.append(markInlineFieldNameForEdit(
           element6("strong", "statblock-forge__preview-line-label", `${label} `),
           field2,
           numericRuntime,
-          Boolean(field2 && (useFormula || isInlineTextField(field2)))
+          Boolean(field2 && (useFormula || !computedLookup && isInlineTextField(field2)))
         ));
         if (useFormula && field2) {
           fieldGroup.append(renderNumericFieldValue(field2, sample, numericRuntime, false, "statblock-forge__preview-line-value"));
         } else if (field2?.type === "dice" && hasDiceFieldFormula(field2)) {
           fieldGroup.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field2, sample, numericRuntime, "statblock-forge__preview-line-value"));
-        } else if (isInlineTextField(field2) && numericRuntime?.canEdit) {
+        } else if (!computedLookup && isInlineTextField(field2) && numericRuntime?.canEdit) {
           fieldGroup.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field2, sample, numericRuntime, "statblock-forge__preview-line-value"));
         } else if (field2?.type === "markdown" && raw !== void 0 && raw !== null && raw !== "") {
           const markdown = element6("div", "statblock-forge__preview-line-value atlas-sb-prose");
@@ -26716,7 +28599,14 @@ function renderLeafBlock(app, markdownComponent, sourcePath, block, fields, samp
           fieldGroup.append(markdown);
         } else {
           const value = readablePreviewValue(raw);
-          fieldGroup.append(element6("span", "statblock-forge__preview-line-value", value || "\u2014"));
+          const valueNode = element6("span", "statblock-forge__preview-line-value", value || "\u2014");
+          fieldGroup.append(valueNode);
+          if (isForgeLookupField(layout, field2) && field2) {
+            subscribeForgeLookupField(field2, layout, fields, sourceBlocks, header, numericRuntime, () => {
+              valueNode.textContent = readablePreviewValue(valueOf(sample, field2.key)) || "\u2014";
+              numericRuntime?.refreshLayout();
+            });
+          }
         }
         applyFieldTypographyToNode(fieldGroup, layout, field2?.key);
         line.append(fieldGroup);
@@ -26724,7 +28614,7 @@ function renderLeafBlock(app, markdownComponent, sourcePath, block, fields, samp
       return line;
     }
     case "stat":
-      return renderStat(app, markdownComponent, sourcePath, block, fields, sample, layout, sourceBlocks, header, numericRuntime);
+      return renderStat(app, markdownComponent, sourcePath, block, fields, sample, layout, sourceBlocks, header, numericRuntime, templateLookups);
     case "metric":
       return renderMetric(app, markdownComponent, sourcePath, block, fields, sample, layout, numericRuntime, Boolean(onScoreTableEdit));
     case "scores":
@@ -26739,14 +28629,36 @@ function renderLeafBlock(app, markdownComponent, sourcePath, block, fields, samp
         element6("strong", "statblock-forge__preview-block-heading", textHeading),
         isFieldSource ? field : void 0,
         numericRuntime,
-        isFieldSource && isInlineTextField(field)
+        isFieldSource && !computedLookup && isInlineTextField(field)
       ));
-      const value = isFieldSource ? readablePreviewValue(valueOf(sample, key)) : block.text;
+      const pattern = expandBlockPattern(block.pattern, sample, templateLookups, fields, sourceBlocks, header, numericRuntime);
+      const computedLookup = isFieldSource && isForgeLookupField(layout, field);
+      const value = pattern ?? (isFieldSource ? readablePreviewValue(valueOf(sample, key)) : block.text);
       const content = element6("div", "atlas-sb-prose statblock-forge__preview-text-content");
-      if (isFieldSource && field?.type === "dice" && hasDiceFieldFormula(field)) content.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
-      else if (isFieldSource && isInlineTextField(field) && numericRuntime?.canEdit) content.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
+      if (pattern !== null) {
+        const renderPattern = () => {
+          const next = expandBlockPattern(block.pattern, sample, templateLookups, fields, sourceBlocks, header, numericRuntime);
+          if (next === null) return;
+          content.replaceChildren();
+          renderAtlasMarkdown(app, markdownComponent, sourcePath, content, next);
+          numericRuntime?.refreshLayout();
+        };
+        renderPattern();
+        subscribeBlockPattern(block.pattern, fields, sourceBlocks, header, numericRuntime, renderPattern, layout);
+      } else if (isFieldSource && field?.type === "dice" && hasDiceFieldFormula(field)) content.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
+      else if (isFieldSource && !computedLookup && isInlineTextField(field) && numericRuntime?.canEdit) content.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
       else if (value) renderAtlasMarkdown(app, markdownComponent, sourcePath, content, value);
       else markForgeUiText(content, "Nenhum texto de exemplo.");
+      if (computedLookup && field) {
+        const renderLookup = () => {
+          const next = readablePreviewValue(valueOf(sample, field.key));
+          content.replaceChildren();
+          if (next) renderAtlasMarkdown(app, markdownComponent, sourcePath, content, next);
+          else markForgeUiText(content, "Nenhum texto de exemplo.");
+          numericRuntime?.refreshLayout();
+        };
+        subscribeForgeLookupField(field, layout, fields, sourceBlocks, header, numericRuntime, renderLookup);
+      }
       wrapper.append(content);
       return wrapper;
     }
@@ -26904,7 +28816,7 @@ function registerFoldableSection(uiState, block, sample, options) {
     })
   });
 }
-function renderBlockNode(block, template, layout, sample, options, placement, insideTab = false, language = "en", uiState) {
+function renderBlockNode(block, template, layout, sample, options, placement, insideTab = false, language = "en", uiState, nestingDepth = 0) {
   const node2 = element6("div", `atlas-sb-item statblock-forge__preview-block is-${block.type}`);
   applyAtlasBlockFrame(node2, block);
   const boundField = typeof block.field === "string" ? template.fields.find((candidate) => candidate.key === block.field) : void 0;
@@ -26914,9 +28826,9 @@ function renderBlockNode(block, template, layout, sample, options, placement, in
   node2.tabIndex = -1;
   applyBlockAppearance(node2, block, layout);
   applyGridPlacement(node2, placement);
-  if (block.type === "section") node2.append(renderSection(block, template, layout, sample, options, false, uiState));
-  else if (block.type === "row") node2.append(renderRow(block, template, layout, sample, options, uiState));
-  else if (block.type === "tabs") node2.append(renderTabs(block, template, layout, sample, options, uiState));
+  if (block.type === "section") node2.append(renderSection(block, template, layout, sample, options, false, uiState, nestingDepth));
+  else if (block.type === "row") node2.append(renderRow(block, template, layout, sample, options, uiState, nestingDepth));
+  else if (block.type === "tabs") node2.append(renderTabs(block, template, layout, sample, options, uiState, nestingDepth));
   else {
     const source = renderLeafBlock(
       options.app,
@@ -26939,13 +28851,135 @@ function renderBlockNode(block, template, layout, sample, options, placement, in
       options.imageFrames,
       options.onImageFrameChange,
       template.header,
-      template.layout.blocks
+      template.layout.blocks,
+      template.lookups
     );
     node2.append(source);
     applyFieldTypographyToNode(node2, layout, boundField?.key);
     appendWhenEmptyFallback(node2, source, block, sample, options);
   }
+  if (layout.blocks[block.id]?.adjustableHeight === true && options.onBlockHeightChange && uiState) {
+    attachStatblockBlockHeightHandle(node2, block, layout, options, uiState, nestingDepth);
+  }
   return node2;
+}
+function attachStatblockBlockHeightHandle(node2, block, layout, options, uiState, nestingDepth = 0) {
+  if (node2.querySelector(":scope > .statblock-forge__statblock-height-handle")) return;
+  const metadataForBlock = () => layout.blocks[block.id] ?? (layout.blocks[block.id] = { span: 12, rows: 1, appearance: {} });
+  node2.classList.add("has-statblock-height-handle", "is-statblock-height-adjustable");
+  const handle = element6("button", "statblock-forge__statblock-height-handle");
+  const handlePositions = ["bottom-right", "top-right", "top-left", "bottom-left"];
+  const handlePosition = handlePositions[Math.abs(Math.trunc(nestingDepth)) % handlePositions.length] ?? "bottom-right";
+  handle.classList.add(`is-height-handle-${handlePosition}`);
+  handle.dataset.forgeHeightHandleDepth = String(Math.max(0, Math.trunc(nestingDepth)));
+  handle.type = "button";
+  handle.draggable = false;
+  handle.title = translateForgeText("Adjust block height", options.language ?? "en");
+  handle.setAttribute("aria-label", translateForgeText("Adjust block height", options.language ?? "en"));
+  handle.setAttribute("role", "slider");
+  handle.setAttribute("aria-orientation", "vertical");
+  handle.setAttribute("aria-valuemin", "1");
+  handle.setAttribute("aria-valuemax", String(MAX_BLOCK_ROWS));
+  handle.setAttribute("aria-roledescription", "vertical resize handle");
+  handle.dataset.forgeBlockHeightResizeHandle = "true";
+  handle.addEventListener("dragstart", (event) => event.preventDefault());
+  const currentRows = () => Math.max(
+    1,
+    Math.min(
+      MAX_BLOCK_ROWS,
+      Math.max(Number(metadataForBlock().rows) || 1, Number.parseInt(node2.dataset.contentRows ?? "", 10) || 1)
+    )
+  );
+  const announceRows = (rows) => {
+    handle.setAttribute("aria-valuenow", String(rows));
+    handle.setAttribute("aria-valuetext", `${rows} ${rows === 1 ? "row" : "rows"}`);
+    handle.dataset.rows = String(rows);
+  };
+  const refreshLayout = () => {
+    for (const update of uiState.gridUpdates) update();
+  };
+  const persistRows = (rows) => {
+    announceRows(rows);
+    void Promise.resolve(options.onBlockHeightChange?.(block.id, rows)).catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      const notice = options.language === "pt-BR" ? `N\xE3o foi poss\xEDvel salvar a altura do bloco: ${message}` : `Could not save block height: ${message}`;
+      console.error(`[Statblock Forge] ${notice}`);
+    });
+  };
+  announceRows(currentRows());
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || event.isPrimary === false) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const grid = node2.closest(".statblock-forge__statblock")?.querySelector(".statblock-forge__preview-grid.is-root") ?? node2.closest(".statblock-forge__preview-grid");
+    if (!grid) return;
+    const geometry = readTemplateGridGeometry(grid);
+    const rowStep = Math.max(1, geometry.rowHeight + geometry.rowGap);
+    const blockLayoutHeight = node2.offsetHeight;
+    const blockRenderedHeight = node2.getBoundingClientRect().height;
+    const verticalScale = blockLayoutHeight > 0 && blockRenderedHeight > 0 ? blockRenderedHeight / blockLayoutHeight : 1;
+    const originalMetadataRows = Math.max(1, Number(metadataForBlock().rows) || 1);
+    const startRows = Math.max(originalMetadataRows, Number.parseInt(node2.dataset.contentRows ?? "", 10) || 1);
+    const startY = event.clientY;
+    const pointerId = event.pointerId;
+    const ownerDocument = handle.ownerDocument;
+    let nextRows = startRows;
+    let finished = false;
+    let didResize = false;
+    const update = (rows) => {
+      const boundedRows2 = Math.max(1, Math.min(MAX_BLOCK_ROWS, Math.round(rows)));
+      if (boundedRows2 === nextRows) return;
+      nextRows = boundedRows2;
+      didResize = true;
+      metadataForBlock().rows = nextRows;
+      refreshLayout();
+      announceRows(nextRows);
+    };
+    node2.classList.add("is-statblock-height-resizing");
+    const onMove = (moveEvent) => {
+      if (finished || moveEvent.pointerId !== pointerId) return;
+      moveEvent.preventDefault();
+      update(startRows + gridRowsFromScaledPointerDelta(moveEvent.clientY - startY, rowStep, verticalScale));
+    };
+    const finish = (commit) => {
+      if (finished) return;
+      finished = true;
+      ownerDocument.removeEventListener("pointermove", onMove, true);
+      ownerDocument.removeEventListener("pointerup", onUp, true);
+      ownerDocument.removeEventListener("pointercancel", onCancel, true);
+      node2.classList.remove("is-statblock-height-resizing");
+      if (commit && didResize) persistRows(nextRows);
+      else if (!commit && didResize) {
+        metadataForBlock().rows = originalMetadataRows;
+        refreshLayout();
+        announceRows(currentRows());
+      }
+    };
+    const onUp = (upEvent) => {
+      if (upEvent.pointerId === pointerId) finish(true);
+    };
+    const onCancel = (cancelEvent) => {
+      if (cancelEvent.pointerId === pointerId) finish(false);
+    };
+    ownerDocument.addEventListener("pointermove", onMove, { capture: true, passive: false });
+    ownerDocument.addEventListener("pointerup", onUp, true);
+    ownerDocument.addEventListener("pointercancel", onCancel, true);
+    try {
+      handle.setPointerCapture?.(pointerId);
+    } catch {
+    }
+  });
+  handle.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const delta = event.key === "ArrowDown" ? 1 : -1;
+    const rows = Math.max(1, Math.min(MAX_BLOCK_ROWS, currentRows() + delta * (event.shiftKey ? 5 : 1)));
+    metadataForBlock().rows = rows;
+    refreshLayout();
+    persistRows(rows);
+  });
+  node2.append(handle);
 }
 function appendWhenEmptyFallback(blockNode, sourceNode, block, sample, options) {
   if (block.whenEmpty !== "fallback" || typeof block.fallback !== "string" || !block.fallback.trim()) return;
@@ -27011,7 +29045,15 @@ function appendWhenEmptyFallback(blockNode, sourceNode, block, sample, options) 
   let lastRenderedText = null;
   let wasActive = false;
   const sync = () => {
-    const expanded = expandedPattern(block.fallback, sample) ?? "";
+    const expanded = expandBlockPattern(
+      block.fallback,
+      sample,
+      options.template.lookups,
+      options.template.fields,
+      options.template.layout.blocks,
+      options.template.header,
+      options.numericFieldRuntime
+    ) ?? "";
     const active = shouldShowWhenEmptyFallback(block, sample, options.template.fields) && expanded.trim().length > 0;
     if (active !== wasActive) {
       wasActive = active;
@@ -27028,19 +29070,33 @@ function appendWhenEmptyFallback(blockNode, sourceNode, block, sample, options) 
       content,
       expanded
     );
+    options.numericFieldRuntime?.refreshLayout();
   };
   sync();
-  options.numericFieldRuntime?.subscribeAll(sync);
+  options.numericFieldRuntime?.subscribeFields([
+    ...whenEmptyFallbackSourceFieldKeys(block, options.template.fields),
+    ...tableFormulaReferencedFieldKeys(patternDependencyExpression(block.fallback), options.template.fields)
+  ], sync);
+  subscribeBlockPattern(
+    block.fallback,
+    options.template.fields,
+    options.template.layout.blocks,
+    options.template.header,
+    options.numericFieldRuntime,
+    sync,
+    options.layout
+  );
 }
-function renderBlockList(blocks, template, layout, sample, options, context = "root", insideTab = false, language = "en", uiState) {
+function renderBlockList(blocks, template, layout, sample, options, context = "root", insideTab = false, language = "en", uiState, nestingDepth = 0) {
   const safeColumns = Math.max(4, Math.min(MAX_GRID_COLUMN_COUNT, Math.round(layout.columns || DEFAULT_GRID_COLUMN_COUNT)));
-  const grid = element6("div", `statblock-forge__preview-grid atlas-sb-forge-grid${context === "section" ? " atlas-sb-stack" : " is-root"} is-${context}${layout.dense ? " is-dense" : ""}`);
+  const visualDense = options.visualDenseLayout ?? layout.dense;
+  const grid = element6("div", `statblock-forge__preview-grid atlas-sb-forge-grid${context === "section" ? " atlas-sb-stack" : " is-root"} is-${context}${visualDense ? " is-dense" : ""}`);
   grid.dataset.columnCount = String(safeColumns);
   grid.setCssProps({ ["--forge-grid-column-count"]: String(safeColumns) });
   const nodeById = /* @__PURE__ */ new Map();
   for (const block of blocks) {
     registerFoldableSection(uiState, block, sample, options);
-    const node2 = renderBlockNode(block, template, layout, sample, options, void 0, insideTab, language, uiState);
+    const node2 = renderBlockNode(block, template, layout, sample, options, void 0, insideTab, language, uiState, nestingDepth);
     nodeById.set(block.id, node2);
     grid.append(node2);
   }
@@ -27098,13 +29154,13 @@ function syncSquareGridTrackHeight(grid) {
     window.addEventListener("resize", measure, { passive: true });
   }
 }
-function renderSection(block, template, layout, sample, options, inTab, uiState) {
+function renderSection(block, template, layout, sample, options, inTab, uiState, nestingDepth = 0) {
   const heading = isBlockLabelHidden(block) && !inTab ? "" : sectionHeading(block, sample);
   const wrapper = element6(
     "section",
     `atlas-sb-section statblock-forge__preview-section${inTab ? " is-tab-panel" : ""}${heading && !inTab ? " has-heading" : ""}`
   );
-  const children = renderBlockList(list(block.blocks), template, layout, sample, options, "section", inTab, options.language ?? "en", uiState);
+  const children = renderBlockList(list(block.blocks), template, layout, sample, options, "section", inTab, options.language ?? "en", uiState, nestingDepth + 1);
   children.dataset.parentId = block.id;
   if (!inTab && options.foldSectionsIntoFooter !== true && (block.collapsible === "open" || block.collapsible === "closed")) {
     const details = element6("details", "statblock-forge__preview-collapsible");
@@ -27119,13 +29175,14 @@ function renderSection(block, template, layout, sample, options, inTab, uiState)
   }
   return wrapper;
 }
-function renderRow(block, template, layout, sample, options, uiState) {
+function renderRow(block, template, layout, sample, options, uiState, nestingDepth = 0) {
   const align = block.align === "center" || block.align === "spread" ? block.align : "start";
-  const wrapper = element6("div", `atlas-sb-row statblock-forge__preview-row align-${align}${layout.dense ? " is-dense" : ""}`);
+  const visualDense = options.visualDenseLayout ?? layout.dense;
+  const wrapper = element6("div", `atlas-sb-row statblock-forge__preview-row align-${align}${visualDense ? " is-dense" : ""}`);
   wrapper.dataset.align = align;
   const children = list(block.blocks);
   const lines = groupRowChildrenBySpan(children, layout);
-  const gapRem = layout.dense ? 0.18 : 0.5;
+  const gapRem = visualDense ? 0.18 : 0.5;
   const childNodes = /* @__PURE__ */ new Map();
   const lineWrappers = [];
   for (const line of lines) {
@@ -27138,7 +29195,7 @@ function renderRow(block, template, layout, sample, options, uiState) {
       const span = lineSpans[index] ?? 6;
       const gapShare = line.length > 1 ? (line.length - 1) * gapRem * span / lineTotalSpan : 0;
       const width = `calc(${(span / 12 * 100).toFixed(4)}% - ${gapShare.toFixed(4)}rem)`;
-      const node2 = renderBlockNode(child, template, layout, sample, options, void 0, false, options.language ?? "en", uiState);
+      const node2 = renderBlockNode(child, template, layout, sample, options, void 0, false, options.language ?? "en", uiState, nestingDepth + 1);
       node2.setCssStyles({ flex: `0 1 ${width}` });
       node2.setCssStyles({ width });
       node2.setCssStyles({ minWidth: "0" });
@@ -27188,7 +29245,7 @@ function renderRow(block, template, layout, sample, options, uiState) {
   if (children.length === 0) wrapper.append(markForgeUiText(element6("div", "statblock-forge__container-empty is-row-placeholder", "Este container ainda n\xE3o possui blocos."), "Este container ainda n\xE3o possui blocos."));
   return wrapper;
 }
-function renderTabs(block, template, layout, sample, options, uiState) {
+function renderTabs(block, template, layout, sample, options, uiState, nestingDepth = 0) {
   const hasHeading = !isBlockLabelHidden(block) && typeof block.heading === "string" && block.heading.trim().length > 0;
   const wrapper = element6(
     "div",
@@ -27223,7 +29280,7 @@ function renderTabs(block, template, layout, sample, options, uiState) {
       tab.setAttribute("aria-selected", index === 0 ? "true" : "false");
       const panel = element6(
         "div",
-        `statblock-forge__preview-tab-panel statblock-forge__preview-grid is-section${layout.dense ? " is-dense" : ""}`
+        `statblock-forge__preview-tab-panel statblock-forge__preview-grid is-section${options.visualDenseLayout ?? layout.dense ? " is-dense" : ""}`
       );
       const panelColumns = Math.max(4, Math.min(MAX_GRID_COLUMN_COUNT, Math.round(layout.columns || DEFAULT_GRID_COLUMN_COUNT)));
       panel.dataset.columnCount = String(panelColumns);
@@ -27239,7 +29296,10 @@ function renderTabs(block, template, layout, sample, options, uiState) {
       applyBlockAppearance(sectionNode, section2, layout);
       const tabSectionPlacement = packPhysicalGrid([section2], { ...layout, dense: true }, true, sample)[0];
       applyGridPlacement(sectionNode, tabSectionPlacement);
-      sectionNode.append(renderSection(section2, template, layout, sample, options, true, uiState));
+      sectionNode.append(renderSection(section2, template, layout, sample, options, true, uiState, nestingDepth + 1));
+      if (layout.blocks[section2.id]?.adjustableHeight === true && options.onBlockHeightChange && uiState) {
+        attachStatblockBlockHeightHandle(sectionNode, section2, layout, options, uiState, nestingDepth + 1);
+      }
       panel.append(sectionNode);
       tab.addEventListener("click", (event) => {
         if (tab.dataset.forgeDragActivate === "true") {
@@ -27333,8 +29393,31 @@ function syncNestedLayoutInlineBleedsAfterMount(card) {
   });
 }
 function renderStatblock(options) {
-  const model = createStatblockRenderModel(options.template, options.layout, options.data);
-  const { template, layout, data } = model;
+  const sourceModel = createStatblockRenderModel(options.template, options.layout, options.data);
+  const sourceLayout = sourceModel.layout;
+  const visualDenseLayout = sourceLayout.dense;
+  const hasAdjustableBlocks = typeof options.onBlockHeightChange === "function" && Object.values(sourceLayout.blocks).some((metadata) => metadata.adjustableHeight === true);
+  const layout = hasAdjustableBlocks ? {
+    ...sourceLayout,
+    blocks: Object.fromEntries(Object.entries(sourceLayout.blocks).map(([id, metadata]) => [id, {
+      ...metadata,
+      appearance: { ...metadata.appearance }
+    }]))
+  } : sourceLayout;
+  if (hasAdjustableBlocks) {
+    captureGridPlacementAnchors(
+      list(sourceModel.template.layout.blocks),
+      layout,
+      sourceModel.data,
+      visualDenseLayout
+    );
+    for (const [blockId, rows] of Object.entries(options.blockHeightOverrides ?? {})) {
+      if (layout.blocks[blockId]?.adjustableHeight !== true || !Number.isFinite(rows)) continue;
+      layout.blocks[blockId].rows = Math.max(1, Math.min(MAX_BLOCK_ROWS, Math.round(rows)));
+    }
+    layout.dense = false;
+  }
+  const { template, data } = sourceModel;
   const tableReferences = tableCellReferenceIndex(template.layout.blocks);
   const numericRuntime = createNumericFieldRuntime(
     template.fields,
@@ -27344,11 +29427,25 @@ function renderStatblock(options) {
     options.getLiveFieldData,
     tableReferences,
     options.onFieldValuesChange,
-    template
+    template,
+    layout
+  );
+  const lookupData = createForgeLookupDataView(
+    data,
+    template.fields,
+    layout,
+    () => sampleWithTrackedNumberValues(
+      data,
+      template.fields,
+      (source) => numericRuntime.value(source, data) ?? numberValue(valueOf(data, source.key)),
+      template.layout.blocks,
+      template.header
+    ),
+    (formula, formulaSample, selfFieldKey) => numericRuntime.evaluateFormula(formula, formulaSample, void 0, selfFieldKey)
   );
   const markdownComponent = options.markdownComponent ?? new import_obsidian12.Component();
   if (!options.markdownComponent) markdownComponent.load();
-  const renderOptions = { ...options, markdownComponent, numericFieldRuntime: numericRuntime };
+  const renderOptions = { ...options, layout, visualDenseLayout, markdownComponent, numericFieldRuntime: numericRuntime };
   const card = element6("div", "atlas-statblock atlas-sb-sheet atlas-sb-sheet--full statblock-forge__statblock statblock-forge__preview-card");
   card.addEventListener(FORGE_STATBLOCK_SOURCE_DATA_CHANGED_EVENT, () => {
     numericRuntime.refreshCompendiumAvailability();
@@ -27357,8 +29454,8 @@ function renderStatblock(options) {
   card.dataset.template = template.id;
   card.dataset.layout = template.id;
   card.dataset.renderSurface = "statblock";
-  card.dataset.dense = String(layout.dense);
-  card.classList.toggle("is-dense", layout.dense);
+  card.dataset.dense = String(visualDenseLayout);
+  card.classList.toggle("is-dense", visualDenseLayout);
   const customTheme = layout.customTheme;
   const themeId = customTheme ? "custom" : normalizeStatblockThemeId(layout.themeId);
   card.dataset.forgeTheme = themeId;
@@ -27445,7 +29542,10 @@ function renderStatblock(options) {
     foldableSections: [],
     gridUpdates: []
   };
-  const grid = renderBlockList(list(template.layout.blocks), template, layout, data, renderOptions, "root", false, options.language ?? "en", uiState);
+  const grid = renderBlockList(list(template.layout.blocks), template, layout, lookupData, renderOptions, "root", false, options.language ?? "en", uiState);
+  numericRuntime.registerLayoutRefresh(() => {
+    for (const update of uiState.gridUpdates) update();
+  });
   layoutHost.append(grid);
   const footerButtons = /* @__PURE__ */ new Map();
   let foldedSectionScrollRestoreSequence = 0;
@@ -29704,6 +31804,8 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
       sidebar.append(appearanceHeading, this.renderThemeAppearanceSettings());
     } else if (this.sidebarTab === "properties") {
       sidebar.append(this.renderPropertiesPanel());
+    } else if (this.sidebarMode === "lookups") {
+      sidebar.append(this.renderLookupsSidebar());
     } else {
       sidebar.append(this.sidebarMode === "json" ? this.renderJsonSidebar() : this.sidebarMode === "rests" ? this.renderRecoverySidebar() : this.sidebarMode === "dice" ? this.renderDiceSidebar() : this.renderFieldSidebar());
     }
@@ -29859,6 +31961,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
     toolActions.append(button("Set Dice", () => {
       void this.openDiceSidebar();
     }, true));
+    toolActions.append(button("Lookups", () => this.openLookupsSidebar(), true));
     if (this.file) {
       if (this.file.extension === FORGE_TEMPLATE_EXTENSION2) {
       }
@@ -30325,6 +32428,20 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
     actions.append(button("Done", () => this.closeJsonSidebar()));
     panel.append(editor, status, actions);
     return panel;
+  }
+  openLookupsSidebar() {
+    if (this.jsonDraftText !== null && this.jsonDraftText !== this.jsonAppliedText && !this.applyJsonDraft()) return;
+    this.setSidebarMode("lookups");
+    this.render();
+  }
+  renderLookupsSidebar() {
+    return renderTemplateLookupsEditor({
+      template: this.template,
+      render: () => this.render(),
+      renderPreviewOnly: () => this.renderPreviewOnly(),
+      showNotice: (message) => this.showNotice(message),
+      confirmDelete: (itemName, onConfirm) => this.confirmDelete(itemName, onConfirm)
+    });
   }
   openRestSidebar() {
     if (this.jsonDraftText !== null && this.jsonDraftText !== this.jsonAppliedText && !this.applyJsonDraft()) return;
@@ -31155,7 +33272,20 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
     const inspectorLanguage = normalizeForgeLanguage(this.plugin.settings.language);
     const widthLabel = translateForgeText("Width (12 parts)", inspectorLanguage);
     const heightLabel = translateForgeText(`Altura (linhas \u2014 at\xE9 ${MAX_BLOCK_ROWS.toLocaleString("pt-BR")})`, inspectorLanguage);
-    panel.append(labeledControl(widthLabel, span), labeledControl(heightLabel, rows));
+    const adjustableHeight = toggleControl(
+      translateForgeText("Adjustable height in statblock", inspectorLanguage),
+      meta.adjustableHeight === true,
+      (enabled) => {
+        if (enabled) meta.adjustableHeight = true;
+        else delete meta.adjustableHeight;
+        this.renderPreviewOnly();
+      }
+    );
+    adjustableHeight.title = translateForgeText(
+      "Drag vertically to increase or decrease this block height. Other blocks keep their columns and are pushed down only when they collide.",
+      inspectorLanguage
+    );
+    panel.append(labeledControl(widthLabel, span), labeledControl(heightLabel, rows), adjustableHeight);
     panel.append(renderBlockAppearanceInspector({
       context: blockInspectorContext,
       metadata: meta,
@@ -32011,7 +34141,8 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
     for (const fieldKey of tableDataFields) {
       if (remainingTableDataFields.has(fieldKey)) continue;
       try {
-        removeTemplateField(this.template, fieldKey);
+        removeTemplateField(this.template, fieldKey, this.layout);
+        removeForgeLookupField(this.layout, fieldKey);
         removeFieldCompendium(this.layout, fieldKey);
         if (this.layout.fieldKinds) delete this.layout.fieldKinds[fieldKey];
       } catch (error) {
@@ -32036,9 +34167,10 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
     const previouslySelectedBlock = this.selectedBlockId ? findLayoutBlock(template, this.selectedBlockId) : null;
     const selectedBlockWasLinked = previouslySelectedBlock ? this.fieldKeysForBlock(previouslySelectedBlock).includes(key) : false;
     try {
-      removeTemplateField(template, key);
+      removeTemplateField(template, key, this.layout);
       if (this.layout) {
         removeAbilityPartAppearanceField(this.layout, key);
+        removeForgeLookupField(this.layout, key);
         removePinnedTemplateImageField(this.layout, key);
         removeFieldCompendium(this.layout, key);
         if (this.layout.fieldKinds) delete this.layout.fieldKinds[key];
@@ -32561,11 +34693,11 @@ function getAtlasTokenAdapterContexts(app) {
 }
 
 // src/atlas/atlasTokenStateReader.ts
-function isRecord17(value) {
+function isRecord20(value) {
   return (typeof value === "object" || typeof value === "function") && value !== null && !Array.isArray(value);
 }
 function readMember3(value, key) {
-  if (!isRecord17(value)) return void 0;
+  if (!isRecord20(value)) return void 0;
   try {
     return value[key];
   } catch {
@@ -32593,7 +34725,7 @@ function libraryAssetForToken(assetId, imagePath, assets) {
   return assets.find((asset) => asset.imagePath === imagePath && (asset.type === void 0 || asset.type === "token")) ?? null;
 }
 function readToken(id, value, assets) {
-  if (!isRecord17(value)) return null;
+  if (!isRecord20(value)) return null;
   const kind = readMember3(value, "kind");
   if (kind !== "token" && kind !== "character") return null;
   const assetId = nullableString(readMember3(value, "assetId"));
@@ -32636,7 +34768,7 @@ function readAtlasTokenState(atlasStore, tokenAssets = []) {
     return emptySnapshot("store-unavailable");
   }
   const state = callGetState(atlasStore);
-  if (!isRecord17(state)) return emptySnapshot("state-unavailable");
+  if (!isRecord20(state)) return emptySnapshot("state-unavailable");
   const rawMapPath = readMember3(state, "mapPath");
   const mapPathAvailable = typeof rawMapPath === "string" || rawMapPath === null;
   const mapPath = nullableString(rawMapPath);
@@ -32648,7 +34780,7 @@ function readAtlasTokenState(atlasStore, tokenAssets = []) {
   const selectedIds = selectedIdsAvailable ? [...rawSelectedIds] : [];
   const objects = readMember3(state, "objects");
   const rawTokens = readMember3(objects, "tokens");
-  const tokensAvailable = isRecord17(rawTokens);
+  const tokensAvailable = isRecord20(rawTokens);
   const tokens = [];
   let invalidTokenCount = 0;
   const tokensById = /* @__PURE__ */ new Map();
@@ -32688,7 +34820,7 @@ function readAtlasTokenStateFromContext(context) {
     try {
       const result = loadedTokenAssets.call(context.assetService);
       if (Array.isArray(result)) {
-        tokenAssets = result.filter((asset) => isRecord17(asset) && typeof readMember3(asset, "id") === "string" && (readMember3(asset, "type") === void 0 || readMember3(asset, "type") === "token"));
+        tokenAssets = result.filter((asset) => isRecord20(asset) && typeof readMember3(asset, "id") === "string" && (readMember3(asset, "type") === void 0 || readMember3(asset, "type") === "token"));
       }
     } catch {
     }
@@ -33149,11 +35281,11 @@ var ATLAS_TOKEN_IMAGE_EXTENSIONS = /* @__PURE__ */ new Set([
   "svg",
   "webp"
 ]);
-function isRecord18(value) {
+function isRecord21(value) {
   return (typeof value === "object" || typeof value === "function") && value !== null;
 }
 function readMember5(value, key) {
-  if (!isRecord18(value)) return void 0;
+  if (!isRecord21(value)) return void 0;
   try {
     return value[key];
   } catch {
@@ -34881,6 +37013,34 @@ var RestResultModal = class extends import_obsidian15.Modal {
   }
 };
 
+// src/statblocks/statblockBlockHeights.ts
+var FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY = "statblock-forge-block-heights";
+function boundedRows(value) {
+  const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
+  if (!Number.isFinite(parsed)) return null;
+  return Math.max(1, Math.min(MAX_BLOCK_ROWS, Math.round(parsed)));
+}
+function readStatblockBlockHeights(source) {
+  if (!isRecord3(source) || !isRecord3(source[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY])) return {};
+  const result = {};
+  for (const [blockId, rawRows] of Object.entries(source[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY])) {
+    const rows = boundedRows(rawRows);
+    if (!blockId.trim() || blockId.length > 160 || rows === null) continue;
+    result[blockId] = rows;
+  }
+  return result;
+}
+function withStatblockBlockHeight(current, blockId, rows) {
+  const result = readStatblockBlockHeights({ [FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY]: current });
+  if (!blockId.trim() || blockId.length > 160) return result;
+  if (rows === null) delete result[blockId];
+  else {
+    const normalized = boundedRows(rows);
+    if (normalized !== null) result[blockId] = normalized;
+  }
+  return result;
+}
+
 // src/views/statblockWheelNavigation.ts
 function wheelDeltaForElement(event, axis, element12) {
   const rawDelta = axis === "x" ? Math.abs(event.deltaY) >= Math.abs(event.deltaX) && event.deltaY !== 0 ? event.deltaY : event.deltaX : event.deltaY;
@@ -35133,6 +37293,7 @@ function attachStatblockSheetViewport(viewport, sheet, toolbar, initialZoom, onZ
   };
   const onPointerDown = (event) => {
     if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+    if (asElement(event.target)?.closest("[data-forge-block-height-resize-handle]")) return;
     const interactiveTarget = asElement(event.target)?.closest(
       'button, input, textarea, select, option, a, [contenteditable="true"], [role="button"], [data-forge-interactive]'
     ) ?? null;
@@ -35332,6 +37493,7 @@ var StatblockRenderSurface = class {
     this.savingFieldEdits = false;
     this.sourceMetadataRefreshGate = new SourceMetadataRefreshGate();
     this.imageFrames = {};
+    this.blockHeights = {};
     this.expandedSectionIds = /* @__PURE__ */ new Set();
     this.collapsedSectionIds = /* @__PURE__ */ new Set();
     this.expansionTemplateId = null;
@@ -35437,6 +37599,7 @@ var StatblockRenderSurface = class {
       this.layout = layout;
       this.loadedSource = source;
       this.imageFrames = readStatblockImageFrames(source.raw[FORGE_STATBLOCK_IMAGE_FRAMES_KEY]);
+      this.blockHeights = readStatblockBlockHeights(source.raw[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY]);
       const focusFirstEmpty = this.focusFirstEmptyOnNextRender;
       this.focusFirstEmptyOnNextRender = false;
       this.renderSurface(template, layout, source, focusFirstEmpty);
@@ -35561,6 +37724,8 @@ var StatblockRenderSurface = class {
       onImageFieldAction: (fieldKey, socket) => this.openImageFieldActions(template, source, fieldKey, socket),
       imageFrames: this.imageFrames,
       onImageFrameChange: (blockId, frame) => this.queueImageFrameSave(source, blockId, frame),
+      blockHeightOverrides: this.blockHeights,
+      onBlockHeightChange: (blockId, rows) => this.saveStatblockBlockHeight(source, blockId, rows),
       // Match Atlas image resolution for plain Vault paths, wiki links,
       // Markdown embeds, root-relative references and percent-encoded paths.
       resolveImage: (path) => resolveVaultImageResource(this.app, path, source.path)
@@ -35712,6 +37877,53 @@ var StatblockRenderSurface = class {
     this.counterSaveQueue = operation.catch((error) => {
       const detail = error instanceof Error ? error.message : String(error);
       this.showNotice(language === "pt-BR" ? `N\xE3o foi poss\xEDvel salvar a largura da ficha: ${detail}` : `Could not save statblock width: ${detail}`, 1e4);
+    });
+    return operation;
+  }
+  /** Persist a user's per-statblock height without modifying the shared Template. */
+  saveStatblockBlockHeight(source, blockId, rows) {
+    const nextHeights = withStatblockBlockHeight(this.blockHeights, blockId, rows);
+    this.blockHeights = nextHeights;
+    const heights = { ...nextHeights };
+    const operation = this.counterSaveQueue.then(async () => {
+      const sourceFile = this.app.vault.getAbstractFileByPath(source.path);
+      if (!(sourceFile instanceof import_obsidian16.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
+      this.savingFieldEdits = true;
+      try {
+        if (source.format === "markdown-frontmatter") {
+          this.sourceMetadataRefreshGate.expect(source.path);
+          try {
+            await this.app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
+              if (!isRecord3(frontmatter)) throw new Error("O frontmatter do statblock n\xE3o cont\xE9m um objeto v\xE1lido.");
+              if (Object.keys(heights).length === 0) delete frontmatter[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY];
+              else frontmatter[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY] = heights;
+            });
+          } catch (error) {
+            this.sourceMetadataRefreshGate.cancel(source.path);
+            throw error;
+          }
+        } else {
+          await this.app.vault.process(sourceFile, (contents) => {
+            const parsed = JSON.parse(contents);
+            if (!isRecord3(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
+            const target = parsed.format === "statblock-forge-data" && isRecord3(parsed.data) ? parsed.data : parsed;
+            if (Object.keys(heights).length === 0) delete target[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY];
+            else target[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY] = heights;
+            return `${JSON.stringify(parsed, null, 2)}
+`;
+          });
+        }
+        if (Object.keys(heights).length === 0) delete source.raw[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY];
+        else source.raw[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY] = heights;
+        this.initialSourceData = { ...source.raw, ...source.binding.data };
+        this.initialSourceFormat = source.format;
+      } finally {
+        this.savingFieldEdits = false;
+      }
+    });
+    this.counterSaveQueue = operation.catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      this.showNotice(`N\xE3o foi poss\xEDvel salvar a altura do bloco: ${message}`, 9e3);
     });
     return operation;
   }
@@ -38109,11 +40321,11 @@ var PREVIEW_PATH_HEADER_SELECTOR = ".atlas-statblock-link__preview-path";
 var BADGE_CLASS = "statblock-forge__atlas-picker-badge";
 var HIDDEN_NATIVE_CLASS = "statblock-forge__atlas-link-native-hidden";
 var PREVIEW_HOST_CLASS = "statblock-forge__atlas-link-preview";
-function isRecord19(value) {
+function isRecord22(value) {
   return typeof value === "object" && value !== null;
 }
 function callMember3(target, member) {
-  if (!isRecord19(target)) return void 0;
+  if (!isRecord22(target)) return void 0;
   const value = target[member];
   if (typeof value !== "function") return void 0;
   try {
@@ -38140,7 +40352,7 @@ function tokenAssetForDialog(app, dialog) {
     const assets = callMember3(context.assetService, "loadedTokenAssets");
     if (!Array.isArray(assets)) continue;
     for (const value of assets) {
-      if (!isRecord19(value)) continue;
+      if (!isRecord22(value)) continue;
       const asset2 = value;
       if (text(asset2.name).toLocaleLowerCase() !== wantedName || !text(asset2.imagePath)) continue;
       matches.set(text(asset2.imagePath), asset2);
@@ -38358,15 +40570,15 @@ var PREVIEW_OFFSET = 15;
 var PREVIEW_CLOSE_MS = 150;
 var PREVIEW_SCROLL_SELECTOR = ".statblock-forge__preview-body";
 var TOKEN_CARD_HEADER = ".atlas-sb-header, .atlas-sb-heading-row";
-function isRecord20(value) {
+function isRecord23(value) {
   return typeof value === "object" && value !== null;
 }
 function tokenFromState(store, pin) {
   try {
     const state = store?.getState?.();
-    if (!isRecord20(state) || !isRecord20(state.objects) || !isRecord20(state.objects.tokens)) return null;
+    if (!isRecord23(state) || !isRecord23(state.objects) || !isRecord23(state.objects.tokens)) return null;
     const token = state.objects.tokens[pin.id];
-    if (!isRecord20(token) || token.offMap === true) return null;
+    if (!isRecord23(token) || token.offMap === true) return null;
     return {
       tokenId: pin.id,
       name: typeof token.name === "string" && token.name.trim() ? token.name : pin.name ?? "",
@@ -38865,7 +41077,7 @@ function startForgeAtlasPreviewBridge(app, plugin) {
 }
 
 // src/atlas/atlasResourceTokenSyncModel.ts
-function isRecord21(value) {
+function isRecord24(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function normalizedKey2(value) {
@@ -38898,7 +41110,7 @@ function readPath(root, path) {
       current = current[Number(part)];
       continue;
     }
-    if (!isRecord21(current)) return { exists: false, value: void 0 };
+    if (!isRecord24(current)) return { exists: false, value: void 0 };
     const matched = matchingPathKey(current, part);
     if (matched === void 0) return { exists: false, value: void 0 };
     current = current[matched];
@@ -38911,7 +41123,7 @@ function numeric(value) {
 }
 function parseAtlasResourceValue(value, direction) {
   const spent = direction === "fills";
-  if (isRecord21(value)) {
+  if (isRecord24(value)) {
     const max2 = numeric(value.max);
     const current = numeric(value.current ?? value.value ?? (spent ? 0 : max2));
     if (max2 === null || current === null) return null;
@@ -39004,18 +41216,18 @@ var CAMPAIGNS_FOLDER = "atlas-vtt/campaigns/";
 function isAtlasRulesRecordPath(path) {
   return path.startsWith(CAMPAIGNS_FOLDER) && /^atlas-vtt\/campaigns\/[^/]+\/campaign\.json$/i.test(path) || isAtlasSystemPresetPath(path);
 }
-function isRecord22(value) {
+function isRecord25(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isVaultFile(value) {
-  return isRecord22(value) && typeof value.path === "string" && typeof value.basename === "string" && typeof value.extension === "string";
+  return isRecord25(value) && typeof value.path === "string" && typeof value.basename === "string" && typeof value.extension === "string";
 }
 function assetServiceForMap(map) {
-  if (!isRecord22(map.assetService)) return null;
+  if (!isRecord25(map.assetService)) return null;
   return map.assetService;
 }
 function storeForMap(map) {
-  return isRecord22(map.store) && typeof map.store.getState === "function" ? map.store : null;
+  return isRecord25(map.store) && typeof map.store.getState === "function" ? map.store : null;
 }
 function resourceSpecsForTemplate(template, resources) {
   const specs = [];
@@ -39553,7 +41765,7 @@ var FORGE_DOCUMENTATION_FILES = [
   },
   {
     "name": "27 - Dice Fields e Set Dice.md",
-    "content": "---\ntitle: Statblock Forge \u2014 Dice Fields e Set Dice\naliases:\n  - Conjuntos de dados\n  - Dice Sets\n  - Dados do Rest\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o/recursos-avan\xE7ados\n  - documenta\xE7\xE3o/dados\nparte: 4\n---\n\n# Dice Fields e Set Dice\n\nUm Field do tipo **Dice** representa uma express\xE3o que ser\xE1 rolada, como `2d6+3`, `1d20+5` ou `(1d8+2)*2`. O Forge valida a express\xE3o com o parser do motor de dados usado na integra\xE7\xE3o com Atlas e apresenta express\xF5es v\xE1lidas como links de rolagem.\n\nH\xE1 dois modos distintos de configurar um Dice Field:\n\n1. **F\xF3rmula literal:** o texto da rolagem \xE9 o pr\xF3prio Value do Field em cada statblock.\n2. **Dice Formula:** a express\xE3o \xE9 definida no Template e usa as mesmas refer\xEAncias num\xE9ricas compat\xEDveis das f\xF3rmulas Number/Rating para construir a rolagem resolvida.\n\nA a\xE7\xE3o **Set Dice** escolhe qual conjunto de dados/regras acompanhar\xE1 rolagens compat\xEDveis do Template. Ela n\xE3o substitui a express\xE3o do Field.\n\n## 1. Dice Field literal\n\nSem **Dice Formula**, o Field guarda uma express\xE3o de dados diretamente no Value da ficha. Isso \xE9 \xFAtil quando duas criaturas do mesmo Template possuem express\xF5es diferentes ou quando o usu\xE1rio deve poder editar a express\xE3o no pr\xF3prio statblock.\n\nExemplos:\n\n```text\n2d6+3\n1d20+5\n4d6kh3\n2d6[fire]\n```\n\nO conte\xFAdo precisa ser uma express\xE3o reconhecida pelo parser e conter pelo menos um dado. Texto explicativo n\xE3o faz parte do Dice Field. Para colocar rolagens dentro de uma descri\xE7\xE3o, use o reconhecimento de f\xF3rmulas em texto; consulte a documenta\xE7\xE3o de texto/rota\xE7\xE3o de rolagens quando dispon\xEDvel.\n\n### Refer\xEAncias `@field` em texto de dados\n\nA valida\xE7\xE3o do editor reconhece refer\xEAncias expl\xEDcitas em express\xF5es de dados como placeholders num\xE9ricos ao verificar a sintaxe. Para uma rolagem controlada pelo Template, use **Dice Formula**, que aceita `@fieldKey`, `{fieldKey}` e keys simples, usando o mesmo resolvedor de refer\xEAncias compat\xEDveis com n\xFAmeros das f\xF3rmulas Number/Rating.\n\n## 2. Dice Formula din\xE2mica com `@field` ou `{fieldKey}`\n\n**Dice Formula** \xE9 configurada nas propriedades do Field Dice no Template. Ela transforma os Values da ficha em uma express\xE3o de dados resolvida. As refer\xEAncias usam o mesmo resolvedor das f\xF3rmulas Number/Rating: use a key simples, `@key` ou `{key}`. Caminhos com pontos podem acessar op\xE7\xF5es de Checkboxes e Selection, propriedades num\xE9ricas de Values estruturados e c\xE9lulas de Tables. As chaves s\xE3o a forma mais segura para keys com h\xEDfen:\n\n```text\n@proficiency d{might}+{level}\n{proficiency}d@might+@level\n```\n\nCom estes Values:\n\n| Field | Tipo | Value na ficha |\n|---|---|---:|\n| `proficiency` | Number | 2 |\n| `might` | Number | 8 |\n| `level` | Rating | 3 |\n\nO Forge substitui os placeholders e produz:\n\n```text\n2d8+3\n```\n\nA f\xF3rmula configurada permanece no Template. Os n\xFAmeros `2`, `8` e `3` pertencem \xE0 ficha. Portanto, o mesmo Template pode gerar `2d8+3` para uma criatura e `4d10+5` para outra sem duplicar o Template.\n\n### Configurar uma Dice Formula\n\n1. Crie ou selecione um Field do tipo **Dice**.\n2. Abra as propriedades desse Field.\n3. Preencha **Dice Formula** com a express\xE3o usando `@fieldKey` ou `{fieldKey}`.\n4. Confira se cada refer\xEAncia aponta para outro Field do mesmo Template e retorna um valor compat\xEDvel com n\xFAmeros.\n5. Preencha os Samples com inteiros v\xE1lidos para conferir a f\xF3rmula resolvida.\n6. Salve o Template e teste em uma ficha real.\n\nO campo aceita at\xE9 **500 caracteres** para a f\xF3rmula configurada. O texto final ainda precisa respeitar os limites do parser de dados.\n\n### Quais Values podem ser referenciados\n\nA Dice Formula usa o mesmo resolvedor de refer\xEAncias das f\xF3rmulas Number/Rating. Ela pode acessar:\n\n- Values Number e Rating, incluindo o resultado exibido da f\xF3rmula pr\xF3pria do Field;\n- op\xE7\xF5es de Checkboxes e Selection como booleanos (`true` vira `1`, `false` vira `0`);\n- op\xE7\xF5es Selection configuradas com **Each with a number**, usando `.number`;\n- propriedades de objetos e posi\xE7\xF5es de arrays quando cont\xEAm um valor num\xE9rico/booleano;\n- c\xE9lulas exibidas de Tables, incluindo Row Formulas e f\xF3rmulas Number/Rating dos Fields filhos;\n- qualquer outro Value de Field que o resolvedor Number Formula consiga interpretar como n\xFAmero ou booleano.\n\nExemplos:\n\n```text\n{traits.flying} * {strength}\n{stance.aggressive} * {proficiency}\n{slots.0.max}d6kh{slots.0.used}\n{scores.row2.power}d{strength}kh{strength}\n```\n\nPara keys simples, tamb\xE9m s\xE3o aceitas refer\xEAncias sem delimitador e com `@key`. Use chaves em keys com h\xEDfen e em caminhos com pontos quando quiser evitar ambiguidades.\n\n### Pools de dados ponderados por Checkboxes\n\nUm Field Checkboxes pode ser referenciado como um Field inteiro: ele retorna `1` quando pelo menos uma op\xE7\xE3o configurada est\xE1 marcada e `0` quando nenhuma est\xE1 marcada. Multiplique esse booleano por um Field num\xE9rico para incluir ou excluir sua contribui\xE7\xE3o de um pool:\n\n```text\n({cb_strength}*{strength} + {cb_skill1}*{skill1} + {cb_skill2}*{skill2})d{strength}kh{strength}\n```\n\nPor exemplo, com Strength `3`, Skill 1 `2`, Skill 2 `4`, e somente `cb_strength` e `cb_skill1` marcados, a f\xF3rmula resulta em `5d3kh3`: role cinco d3 e mantenha os tr\xEAs maiores. Tamb\xE9m \xE9 poss\xEDvel referenciar uma op\xE7\xE3o individual, como `{traits.flying}`.\n\nFields Counter possuem refer\xEAncias por linha e agregadas. Por exemplo, `{spell_slots.0.max}`, `{spell_slots.0.used}` e `{spell_slots.0.remaining}` leem o m\xE1ximo, os usos gastos e os usos restantes da primeira linha. `.spent` \xE9 alias de `.used`; `.current` e `.available` s\xE3o aliases de `.remaining`. Os \xEDndices come\xE7am em zero e seguem a ordem combinada dos presets do Template e das linhas da ficha. Uma linha de preset pode ser consultada antes de ser materializada no Value da ficha; seu `used` inicial \xE9 zero.\n\nOs totais podem ser consultados por caminhos `.total`, como `{spell_slots.total.remaining}`, ou por atalhos na raiz, como `{spell_slots.remaining}`, `{spell_slots.used}` e `{spell_slots.max}`. `{spell_slots.count}` retorna a quantidade de linhas vis\xEDveis. Linhas com `max = 0` mant\xEAm seu \xEDndice, mas ficam ocultas e s\xE3o exclu\xEDdas dos agregados.\n\nCounters tamb\xE9m oferecem valores derivados: `.remainingPercent` (aliases `.percent`, `.availablePercent` e `.currentPercent`), `.usedPercent` (alias `.spentPercent`), `.isFull` e `.isEmpty`. Percentuais s\xE3o valores n\xE3o arredondados de `0` a `100`; estados cheio/vazio s\xE3o booleanos num\xE9ricos (`1` ou `0`). Percentuais agregados s\xE3o ponderados pelos m\xE1ximos das linhas. Os nomes das propriedades n\xE3o diferenciam mai\xFAsculas de min\xFAsculas, e formas com sublinhado/h\xEDfen como `.remaining_percent` s\xE3o aceitas. Uma linha oculta com `max = 0` n\xE3o possui percentual nem estado cheio/vazio.\n\nOs mesmos caminhos de Counter funcionam em f\xF3rmulas Number/Rating, Dice Formula, Table/Metric e Rest. Somente propriedades num\xE9ricas s\xE3o valores de f\xF3rmula; propriedades textuais como `name`, `reset` e `regain` n\xE3o s\xE3o. Dice Formula exige que todo valor resolvido usado na rolagem seja um inteiro seguro, ent\xE3o percentuais fracion\xE1rios n\xE3o podem ser inseridos diretamente como quantidade de dados/faces. Use uma f\xF3rmula Number/Rating como `floor({spell_slots.0.remainingPercent})` quando precisar de um inteiro.\n\nSe um Field Number/Rating referenciado possui uma f\xF3rmula pr\xF3pria, a Number Formula completa \xE9 calculada primeiro \u2014 incluindo opera\xE7\xF5es aritm\xE9ticas, compara\xE7\xF5es, l\xF3gica, condi\xE7\xF5es tern\xE1rias e fun\xE7\xF5es suportadas como `floor`, `ceil`, `round`, `abs`, `min` e `max`. Em seguida, Dice Formula substitui o valor calculado.\n\nO valor substitu\xEDdo ainda precisa ser um **inteiro seguro**. Quantidade de dados, faces, valores de keep/drop e constantes s\xE3o inteiros no parser de dados. Um Rating fracion\xE1rio como `1/4`, um decimal como `8.5`, dados ausentes ou texto n\xE3o num\xE9rico n\xE3o geram um link de rolagem. Essa \xE9 uma restri\xE7\xE3o da nota\xE7\xE3o de dados; ela n\xE3o altera como as f\xF3rmulas Number/Rating exibem resultados fracion\xE1rios.\n\nA pr\xF3pria Dice Formula continua sendo uma express\xE3o de rolagem, n\xE3o uma Number Formula geral. Quando precisar calcular um valor com fun\xE7\xF5es ou condi\xE7\xF5es da Number Formula, use um Field Number/Rating referenciado; o resultado ainda precisa ser um inteiro seguro para o parser de dados.\n\nUm Dice Field n\xE3o pode referenciar a si pr\xF3prio. Refer\xEAncias ausentes, caminhos inv\xE1lidos ou c\xE1lculos circulares deixam a f\xF3rmula indispon\xEDvel (`\u2014`); o Forge n\xE3o substitui silenciosamente esses valores por zero.\n\n### O que acontece quando um Field \xE9 alterado\n\n- Alterar qualquer Value referenciado \u2014 incluindo uma op\xE7\xE3o de Checkboxes, uma op\xE7\xE3o de Selection, uma propriedade estruturada ou uma c\xE9lula de Table \u2014 atualiza a Dice Formula exibida na ficha.\n- Se um Field Number/Rating referenciado possui sua pr\xF3pria f\xF3rmula, o resultado calculado exibido por esse Field \xE9 usado na substitui\xE7\xE3o.\n- Renomear a key pelo editor atualiza refer\xEAncias `@oldKey` e `{oldKey}` reconhecidas.\n- Um Field referenciado por Dice Formula n\xE3o pode ser exclu\xEDdo at\xE9 que a depend\xEAncia seja corrigida. Alterar o tipo \xE9 permitido, mas o Value resultante ainda precisa ser interpretado como n\xFAmero ou booleano.\n- O usu\xE1rio da ficha edita os Values de origem, n\xE3o a express\xE3o definida no Template.\n\n### Exemplo: dano por atributo e profici\xEAncia\n\nTemplate:\n\n| Field key | Tipo | Dice Formula / configura\xE7\xE3o |\n|---|---|---|\n| `weapon_dice` | Dice | `@proficiency d{might}+{level}` ou `{proficiency}d{might}+@level` |\n| `proficiency` | Number | Value individual |\n| `might` | Number | Value individual |\n| `level` | Rating | Value individual |\n\nFicha A: `proficiency = 2`, `might = 8`, `level = 3` \u2192 `2d8+3`.\n\nFicha B: `proficiency = 3`, `might = 10`, `level = 4` \u2192 `3d10+4`.\n\nAmbas usam a mesma defini\xE7\xE3o do Template.\n\n## Onde Dice Fields podem aparecer\n\nUm Dice Field segue a associa\xE7\xE3o normal entre Field e bloco. Os contextos confirmados incluem:\n\n- **Stat:** apresenta a f\xF3rmula como link individual.\n- **Line:** apresenta a f\xF3rmula em uma linha com outros Fields.\n- **Metric Container:** um Field Dice dentro do Container pode apresentar a express\xE3o resolvida como link; uma f\xF3rmula pr\xF3pria do slot Metric tem prioridade sobre o Dice Formula do Field.\n- **Texto de Entries, Lists, Pairs e Groups:** express\xF5es de dados reconhecidas no texto podem se tornar links por meio do scanner de rolagens em texto. Isso n\xE3o transforma o texto em um Dice Field nem cria depend\xEAncias `{fieldKey}` por si s\xF3.\n\nUm bloco controla apresenta\xE7\xE3o. O tipo Dice controla o dado. Uma f\xF3rmula din\xE2mica s\xF3 \xE9 aplicada quando o bloco/renderer est\xE1 exibindo o Field Dice associado.\n\n## Nota\xE7\xE3o de dados suportada\n\nA gram\xE1tica \xE9 compartilhada com o parser de dados do Atlas. Exemplos:\n\n| Recurso | Exemplo | Efeito |\n|---|---|---|\n| Dado padr\xE3o | `1d20`, `2d6` | Rola um ou mais dados de faces numeradas. |\n| Percentual | `d%` | Rola um d100. |\n| Fate | `3dF` | Rola tr\xEAs dados com \u22121, 0 ou +1. |\n| Soma/subtra\xE7\xE3o | `2d6+3`, `2d6-1d4` | Combina dados e constantes. |\n| Par\xEAnteses | `(1d8+2)*2` | Agrupa uma express\xE3o. |\n| Rerrolagem | `4d6r1` | Rerrola resultados indicados pelo modificador. |\n| Explos\xE3o | `2d6!` | Adiciona rolagens quando a regra de explos\xE3o se aplica. |\n| Manter | `4d6kh3`, `2d20kl1` | Mant\xE9m dados maiores/menores conforme o modificador. |\n| Descartar | `4d6dh1`, `4d6dl1` | Descarta dados maiores/menores conforme o modificador. |\n| Contar sucessos/falhas | `8d10cs>=8`, `8d10cf<2` | Conta dados que atendem \xE0 compara\xE7\xE3o. |\n| Etiqueta | `2d6[fire]` | Nomeia o grupo de dados no resultado. |\n| Vantagem/desvantagem escrita | `1d20+5 adv`, `1d20+5 dis` | Solicita vantagem (`adv`) ou desvantagem (`dis`) na rolagem. |\n\n> [!note] Sufixo de rolagem de statblock\n> `adv` e `dis` s\xE3o interpretados pelo sistema de links de rolagem do statblock, n\xE3o pela gram\xE1tica aritm\xE9tica geral. O sufixo deve ser a palavra final e n\xE3o se aplica a Number/Rating ou Rest Formula.\n\nModificadores podem ter regras de compara\xE7\xE3o e limites espec\xEDficos. Nem toda combina\xE7\xE3o de modificadores \xE9 v\xE1lida. Use exemplos simples primeiro e confira a mensagem do editor.\n\n### Limites do parser\n\nO motor limita express\xF5es para impedir f\xF3rmulas excessivas:\n\n| Limite | M\xE1ximo |\n|---|---:|\n| Comprimento da express\xE3o enviada ao parser | 100 caracteres |\n| Termos de dados/constantes | 20 |\n| Dados-base antes de rerrolagens/explos\xF5es | 100 |\n| Faces por dado | 1.000 |\n| Profundidade de par\xEAnteses | 8 |\n| Total absoluto calculado | 1.000.000.000 |\n\nA Dice Formula configurada no Template admite 500 caracteres porque cont\xE9m placeholders; depois da substitui\xE7\xE3o, a express\xE3o final precisa respeitar os limites do parser de rolagens. Uma f\xF3rmula que passa pela valida\xE7\xE3o dos placeholders pode ficar indispon\xEDvel se os Values resultarem em uma express\xE3o acima dos limites.\n\n## Dica `avg`\n\nPara express\xF5es simples, lineares e aditivas, o Forge pode exibir uma dica `avg` com uma m\xE9dia estimada. A m\xE9dia s\xF3 aparece quando o c\xE1lculo \xE9 confi\xE1vel para o subconjunto implementado.\n\n- `2d6+3` \u2192 `avg 10`.\n- `2d6-1d4` \u2192 `avg 4.5`.\n- `3dF` \u2192 `avg 0`.\n- `d%` \u2192 `avg 50.5`.\n\nA interface suprime a dica para refer\xEAncias din\xE2micas (`@...` ou `{...}`), rerrolagens, explos\xF5es, keep/drop, contagem de sucessos/falhas, produtos e quocientes. A aus\xEAncia de `avg` n\xE3o significa que a f\xF3rmula seja inv\xE1lida; significa que o Forge n\xE3o apresenta uma estimativa simplificada.\n\n## Set Dice\n\nNo editor do Template, use **Set Dice** para selecionar o conjunto de dados associado ao Template.\n\n| Op\xE7\xE3o | Dados/regras indicados |\n|---|---|\n| **Collection default** | Deixa o Atlas usar o conjunto configurado na cole\xE7\xE3o ativa. Remove `diceSetId` expl\xEDcito do Template. |\n| **d20** | `1d20`, cr\xEDticos naturais. |\n| **d20 roll-under** | `1d20`, regra de cr\xEDtico roll-under. |\n| **d100 roll-under** | `1d100`, regra roll-under. |\n| **d10 exploding** | `1d10`, regra de dado explosivo. |\n| **Power roll** | `2d10`, edge e bane. |\n| **Custom sets** | Conjuntos JSON v\xE1lidos encontrados na pasta esperada do Vault. |\n\nUma escolha expl\xEDcita \xE9 armazenada como `diceSetId` no Template. **Collection default** remove essa escolha expl\xEDcita e delega ao Atlas.\n\n### Conjuntos personalizados\n\nO Forge l\xEA conjuntos personalizados em:\n\n```text\natlas-vtt/dice-sets/\n```\n\nEle n\xE3o cria, edita nem exporta esses arquivos. O seletor l\xEA registros JSON v\xE1lidos, com um `id`, um `name`, um ou mais grupos de dados e uma regra de cr\xEDtico compat\xEDvel. Um registro pode incluir op\xE7\xF5es de explos\xE3o, vantagem e desvantagem.\n\nRegras gerais do validador do seletor:\n\n- nome com at\xE9 40 caracteres;\n- de 1 a 6 grupos de dados;\n- cada grupo usa quantidade de 1 a 20 e faces de 2 a 999;\n- soma das quantidades dos grupos de at\xE9 20 dados;\n- `crit` precisa ser `natural`, `roll-under`, `doubles`, `high-total` ou `none`;\n- op\xE7\xF5es adicionais de explos\xE3o/vantagem precisam obedecer ao formato esperado pelo Atlas.\n\nSe o JSON estiver inv\xE1lido, ele n\xE3o aparece no seletor. Se o Template apontar para um `diceSetId` que n\xE3o pode ser encontrado, escolha um conjunto dispon\xEDvel ou restaure o arquivo customizado correspondente. O Forge n\xE3o modifica a biblioteca do Atlas.\n\n## Vantagem, desvantagem e fila da pr\xF3xima rolagem\n\nOs links de rolagem usam o Dice Tool original do Atlas quando a ficha pertence a um mapa aberto. Sem mapa aberto, o Forge executa a rolagem localmente, usando o Dice Set do Template ou o mesmo Dice Set da cole\xE7\xE3o que o runtime verificado do Atlas selecionaria.\n\n- Clique no link para rolar normalmente.\n- `Shift` + clique solicita vantagem quando o conjunto/regras permitem.\n- `Alt` + clique solicita desvantagem quando permitido.\n- Clique com o bot\xE3o direito em uma f\xF3rmula para usar **Salvar rolagem na cole\xE7\xE3o Atlas**. D\xEA um nome \xE0 rolagem; o Forge grava a f\xF3rmula resolvida em `dicePresets` da cole\xE7\xE3o associada ao statblock. O Atlas permite at\xE9 40 rolagens salvas, com nomes de at\xE9 40 caracteres. A f\xF3rmula precisa ser compat\xEDvel com o parser do Atlas e ter no m\xE1ximo 100 caracteres. Quando a f\xF3rmula for uma rolagem aditiva simples, o di\xE1logo tamb\xE9m poder\xE1 salv\xE1-la como uma apar\xEAncia individual do Dice Lab: um Dice Set ativo correspondente ser\xE1 copiado com suas regras e apar\xEAncia, ou os pr\xF3prios dados da f\xF3rmula gerar\xE3o uma apar\xEAncia com cr\xEDtico natural. Voc\xEA poder\xE1 editar a rolagem salva depois no editor nativo do Atlas. F\xF3rmulas terminadas em `adv`/`dis` ou com modificadores n\xE3o suportados continuam como f\xF3rmulas comuns para preservar seu significado.\n- Tamb\xE9m \xE9 poss\xEDvel escrever `adv` ou `dis` como palavra final da f\xF3rmula: `1d20+5 adv`, `1d20+5 dis` ou `Stealth +5 adv`. O sufixo funciona em links de texto e em Dice Fields.\n- Quando o sufixo e o atalho do clique pedem lados opostos, eles se cancelam. Por exemplo, `1d20+5 adv` clicado com `Alt` rola sem vantagem nem desvantagem.\n- O Dice Set ativo precisa definir uma regra para o lado escrito; caso contr\xE1rio, o Forge n\xE3o executa a rolagem local como se fosse normal.\n- Clique com o bot\xE3o direito abre o menu contextual de rolagem.\n- **Add to next roll** coloca a f\xF3rmula na fila sem rolar imediatamente.\n- Como atalho, mantenha `N` pressionado e clique no link para adicionar/remover a f\xF3rmula da fila.\n\nAs f\xF3rmulas enfileiradas s\xE3o somadas \xE0 pr\xF3xima rolagem bem-sucedida da mesma ficha. A fila \xE9 por sess\xE3o e n\xE3o \xE9 salva no Template nem na nota. Uma rolagem indispon\xEDvel/falha n\xE3o consome os modificadores pendentes.\n\nO menu contextual inclui **Hist\xF3rico de rolagens** sem depender do fork. O Forge combina os registros `diceLog` persistidos e `rollHistory` transit\xF3rios dos mapas Atlas abertos com seu pr\xF3prio hist\xF3rico salvo em `data.json`. O hist\xF3rico do Forge mant\xE9m at\xE9 20 rolagens por ficha e 500 no total.\n\nAs rolagens feitas por links do Forge guardam a f\xF3rmula, a origem, o Dice Set e a vantagem/desvantagem usados. Se o mapa original ainda estiver aberto e vis\xEDvel, repetir a rolagem usa o DiceTool daquele mapa. Se o mapa tiver sido fechado, o Forge repete localmente com o Dice Set salvo. Entradas antigas lidas diretamente de um mapa continuam repet\xEDveis enquanto o mapa de origem estiver dispon\xEDvel; elas n\xE3o s\xE3o copiadas para o hist\xF3rico persistente do Forge apenas por serem exibidas.\n\n## Dice Formula, Number Formula e Rest Formula n\xE3o s\xE3o intercambi\xE1veis\n\n| Fam\xEDlia | Sintaxe de refer\xEAncia | Resultado |\n|---|---|---|\n| Number/Rating | `strength + proficiency`, `value * 2` | Um n\xFAmero determin\xEDstico; sem rolagem. |\n| Dice Formula | `@proficiency d{might}+{level}` ou `{proficiency}d{might}+@level` | Substitui Values inteiros e gera uma rolagem. |\n| Rest Formula | `(@level)d4`, `1d8+2` | Regra de recupera\xE7\xE3o/gasto, com refer\xEAncias `@field` e valida\xE7\xE3o pr\xF3pria. |\n| Counter `regain` | `1d4`, `2d6+1` | F\xF3rmula literal de dados por linha, usada no fluxo **Restore to full**. |\n\n> [!warning] N\xE3o copie a sintaxe sem adaptar\n> Number/Rating, Dice Formula e Rest aceitam refer\xEAncias `@field` e `{field}`; Number/Rating tamb\xE9m preserva a forma direta `field`. As fam\xEDlias mant\xEAm gram\xE1ticas e operadores pr\xF3prios.\n\n## Diagn\xF3stico\n\n| Sintoma | Verifica\xE7\xE3o |\n|---|---|\n| Dice Formula mostra `\u2014` | Verifique se todas as refer\xEAncias existem, se o caminho/op\xE7\xE3o \xE9 v\xE1lido e se cada valor resolvido \xE9 um inteiro seguro. |\n| F\xF3rmula n\xE3o resolve apesar dos Fields existirem | Confira se todos os Values substitu\xEDdos s\xE3o inteiros seguros. |\n| Parser rejeita a express\xE3o | Confira operadores, par\xEAnteses, modificadores e limites do parser. |\n| `avg` n\xE3o aparece | A express\xE3o pode conter modificadores, refer\xEAncias ou opera\xE7\xF5es sem m\xE9dia simples confi\xE1vel. |\n| Custom Set n\xE3o aparece | Verifique o JSON em `atlas-vtt/dice-sets/`, especialmente `id`, `name`, `dice` e `crit`. |\n| Uma rolagem n\xE3o usa o Set esperado | Confira o `diceSetId` do Template e o conjunto da cole\xE7\xE3o quando estiver em **Collection default**. |\n\n## Veja tamb\xE9m\n\n- [[25 - F\xF3rmulas em Number e Rating]] \u2014 c\xE1lculos determin\xEDsticos.\n- [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 Values booleanos usados em c\xE1lculos.\n- [[28 - Counters]] \u2014 f\xF3rmulas `regain`.\n- [[30 - Rest: configura\xE7\xE3o e fluxo]] \u2014 bot\xF5es de descanso.\n- [[31 - Regras e f\xF3rmulas de Rest]] \u2014 refer\xEAncias e f\xF3rmulas de recupera\xE7\xE3o.\n"
+    "content": "---\ntitle: Statblock Forge \u2014 Dice Fields e Set Dice\naliases:\n  - Conjuntos de dados\n  - Dice Sets\n  - Dados do Rest\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o/recursos-avan\xE7ados\n  - documenta\xE7\xE3o/dados\nparte: 4\n---\n\n# Dice Fields e Set Dice\n\nUm Field do tipo **Dice** representa uma express\xE3o que ser\xE1 rolada, como `2d6+3`, `1d20+5` ou `(1d8+2)*2`. O Forge valida a express\xE3o com o parser do motor de dados usado na integra\xE7\xE3o com Atlas e apresenta express\xF5es v\xE1lidas como links de rolagem.\n\nH\xE1 dois modos distintos de configurar um Dice Field:\n\n1. **F\xF3rmula literal:** o texto da rolagem \xE9 o pr\xF3prio Value do Field em cada statblock.\n2. **Dice Formula:** a express\xE3o \xE9 definida no Template e usa as mesmas refer\xEAncias num\xE9ricas compat\xEDveis das f\xF3rmulas Number/Rating para construir a rolagem resolvida.\n\nA a\xE7\xE3o **Set Dice** escolhe qual conjunto de dados/regras acompanhar\xE1 rolagens compat\xEDveis do Template. Ela n\xE3o substitui a express\xE3o do Field.\n\n## 1. Dice Field literal\n\nSem **Dice Formula**, o Field guarda uma express\xE3o de dados diretamente no Value da ficha. Isso \xE9 \xFAtil quando duas criaturas do mesmo Template possuem express\xF5es diferentes ou quando o usu\xE1rio deve poder editar a express\xE3o no pr\xF3prio statblock.\n\nExemplos:\n\n```text\n2d6+3\n1d20+5\n4d6kh3\n2d6[fire]\n```\n\nO conte\xFAdo precisa ser uma express\xE3o reconhecida pelo parser e conter pelo menos um dado. Texto explicativo n\xE3o faz parte do Dice Field. Para colocar rolagens dentro de uma descri\xE7\xE3o, use o reconhecimento de f\xF3rmulas em texto; consulte a documenta\xE7\xE3o de texto/rota\xE7\xE3o de rolagens quando dispon\xEDvel.\n\n### Refer\xEAncias `@field` em texto de dados\n\nA valida\xE7\xE3o do editor reconhece refer\xEAncias expl\xEDcitas em express\xF5es de dados como placeholders num\xE9ricos ao verificar a sintaxe. Para uma rolagem controlada pelo Template, use **Dice Formula**, que aceita `@fieldKey`, `{fieldKey}` e keys simples, usando o mesmo resolvedor de refer\xEAncias compat\xEDveis com n\xFAmeros das f\xF3rmulas Number/Rating.\n\n## 2. Dice Formula din\xE2mica com `@field` ou `{fieldKey}`\n\n**Dice Formula** \xE9 configurada nas propriedades do Field Dice no Template. Ela transforma os Values da ficha em uma express\xE3o de dados resolvida. As refer\xEAncias usam o mesmo resolvedor das f\xF3rmulas Number/Rating: use a key simples, `@key` ou `{key}`. Caminhos com pontos podem acessar op\xE7\xF5es de Checkboxes e Selection, propriedades num\xE9ricas de Values estruturados e c\xE9lulas de Tables. As chaves s\xE3o a forma mais segura para keys com h\xEDfen:\n\n```text\n@proficiency d{might}+{level}\n{proficiency}d@might+@level\n```\n\nCom estes Values:\n\n| Field | Tipo | Value na ficha |\n|---|---|---:|\n| `proficiency` | Number | 2 |\n| `might` | Number | 8 |\n| `level` | Rating | 3 |\n\nO Forge substitui os placeholders e produz:\n\n```text\n2d8+3\n```\n\nA f\xF3rmula configurada permanece no Template. Os n\xFAmeros `2`, `8` e `3` pertencem \xE0 ficha. Portanto, o mesmo Template pode gerar `2d8+3` para uma criatura e `4d10+5` para outra sem duplicar o Template.\n\n### Configurar uma Dice Formula\n\n1. Crie ou selecione um Field do tipo **Dice**.\n2. Abra as propriedades desse Field.\n3. Preencha **Dice Formula** com a express\xE3o usando `@fieldKey` ou `{fieldKey}`.\n4. Confira se cada refer\xEAncia aponta para outro Field do mesmo Template e retorna um valor compat\xEDvel com n\xFAmeros.\n5. Preencha os Samples com inteiros v\xE1lidos para conferir a f\xF3rmula resolvida.\n6. Salve o Template e teste em uma ficha real.\n\nO campo aceita at\xE9 **5.000 caracteres**, o mesmo limite das f\xF3rmulas Number/Rating. O texto final ainda precisa respeitar os limites do parser de dados.\n\n### Quais Values podem ser referenciados\n\nA Dice Formula usa o mesmo resolvedor de refer\xEAncias das f\xF3rmulas Number/Rating. Ela pode acessar:\n\n- Values Number e Rating, incluindo o resultado exibido da f\xF3rmula pr\xF3pria do Field;\n- op\xE7\xF5es de Checkboxes e Selection como booleanos (`true` vira `1`, `false` vira `0`);\n- op\xE7\xF5es Selection configuradas com **Each with a number**, usando `.number`;\n- propriedades de objetos e posi\xE7\xF5es de arrays quando cont\xEAm um valor num\xE9rico/booleano;\n- c\xE9lulas exibidas de Tables, incluindo Row Formulas e f\xF3rmulas Number/Rating dos Fields filhos;\n- qualquer outro Value de Field que o resolvedor Number Formula consiga interpretar como n\xFAmero ou booleano.\n\nExemplos:\n\n```text\n{traits.flying} * {strength}\n{stance.aggressive} * {proficiency}\n{slots.0.max}d6kh{slots.0.used}\n{scores.row2.power}d{strength}kh{strength}\n```\n\nPara keys simples, tamb\xE9m s\xE3o aceitas refer\xEAncias sem delimitador e com `@key`. Use chaves em keys com h\xEDfen e em caminhos com pontos quando quiser evitar ambiguidades.\n\n### Pools de dados ponderados por Checkboxes\n\nUm Field Checkboxes pode ser referenciado como um Field inteiro: ele retorna `1` quando pelo menos uma op\xE7\xE3o configurada est\xE1 marcada e `0` quando nenhuma est\xE1 marcada. Multiplique esse booleano por um Field num\xE9rico para incluir ou excluir sua contribui\xE7\xE3o de um pool:\n\n```text\n({cb_strength}*{strength} + {cb_skill1}*{skill1} + {cb_skill2}*{skill2})d{strength}kh{strength}\n```\n\nPor exemplo, com Strength `3`, Skill 1 `2`, Skill 2 `4`, e somente `cb_strength` e `cb_skill1` marcados, a f\xF3rmula resulta em `5d3kh3`: role cinco d3 e mantenha os tr\xEAs maiores. Tamb\xE9m \xE9 poss\xEDvel referenciar uma op\xE7\xE3o individual, como `{traits.flying}`.\n\nFields Counter possuem refer\xEAncias por linha e agregadas. Por exemplo, `{spell_slots.0.max}`, `{spell_slots.0.used}` e `{spell_slots.0.remaining}` leem o m\xE1ximo, os usos gastos e os usos restantes da primeira linha. `.spent` \xE9 alias de `.used`; `.current` e `.available` s\xE3o aliases de `.remaining`. Os \xEDndices come\xE7am em zero e seguem a ordem combinada dos presets do Template e das linhas da ficha. Uma linha de preset pode ser consultada antes de ser materializada no Value da ficha; seu `used` inicial \xE9 zero.\n\nOs totais podem ser consultados por caminhos `.total`, como `{spell_slots.total.remaining}`, ou por atalhos na raiz, como `{spell_slots.remaining}`, `{spell_slots.used}` e `{spell_slots.max}`. `{spell_slots.count}` retorna a quantidade de linhas vis\xEDveis. Linhas com `max = 0` mant\xEAm seu \xEDndice, mas ficam ocultas e s\xE3o exclu\xEDdas dos agregados.\n\nCounters tamb\xE9m oferecem valores derivados: `.remainingPercent` (aliases `.percent`, `.availablePercent` e `.currentPercent`), `.usedPercent` (alias `.spentPercent`), `.isFull` e `.isEmpty`. Percentuais s\xE3o valores n\xE3o arredondados de `0` a `100`; estados cheio/vazio s\xE3o booleanos num\xE9ricos (`1` ou `0`). Percentuais agregados s\xE3o ponderados pelos m\xE1ximos das linhas. Os nomes das propriedades n\xE3o diferenciam mai\xFAsculas de min\xFAsculas, e formas com sublinhado/h\xEDfen como `.remaining_percent` s\xE3o aceitas. Uma linha oculta com `max = 0` n\xE3o possui percentual nem estado cheio/vazio.\n\nOs mesmos caminhos de Counter funcionam em f\xF3rmulas Number/Rating, Dice Formula, Table/Metric e Rest. Somente propriedades num\xE9ricas s\xE3o valores de f\xF3rmula; propriedades textuais como `name`, `reset` e `regain` n\xE3o s\xE3o. Dice Formula exige que todo valor resolvido usado na rolagem seja um inteiro seguro, ent\xE3o percentuais fracion\xE1rios n\xE3o podem ser inseridos diretamente como quantidade de dados/faces. Use uma f\xF3rmula Number/Rating como `floor({spell_slots.0.remainingPercent})` quando precisar de um inteiro.\n\nSe um Field Number/Rating referenciado possui uma f\xF3rmula pr\xF3pria, a Number Formula completa \xE9 calculada primeiro \u2014 incluindo opera\xE7\xF5es aritm\xE9ticas, compara\xE7\xF5es, l\xF3gica, condi\xE7\xF5es tern\xE1rias e fun\xE7\xF5es suportadas como `floor`, `ceil`, `round`, `abs`, `min` e `max`. Em seguida, Dice Formula substitui o valor calculado.\n\nO valor substitu\xEDdo ainda precisa ser um **inteiro seguro**. Quantidade de dados, faces, valores de keep/drop e constantes s\xE3o inteiros no parser de dados. Um Rating fracion\xE1rio como `1/4`, um decimal como `8.5`, dados ausentes ou texto n\xE3o num\xE9rico n\xE3o geram um link de rolagem. Essa \xE9 uma restri\xE7\xE3o da nota\xE7\xE3o de dados; ela n\xE3o altera como as f\xF3rmulas Number/Rating exibem resultados fracion\xE1rios.\n\nA pr\xF3pria Dice Formula continua sendo uma express\xE3o de rolagem, n\xE3o uma Number Formula geral. Quando precisar calcular um valor com fun\xE7\xF5es ou condi\xE7\xF5es da Number Formula, use um Field Number/Rating referenciado; o resultado ainda precisa ser um inteiro seguro para o parser de dados.\n\nUm Dice Field n\xE3o pode referenciar a si pr\xF3prio. Refer\xEAncias ausentes, caminhos inv\xE1lidos ou c\xE1lculos circulares deixam a f\xF3rmula indispon\xEDvel (`\u2014`); o Forge n\xE3o substitui silenciosamente esses valores por zero.\n\n### O que acontece quando um Field \xE9 alterado\n\n- Alterar qualquer Value referenciado \u2014 incluindo uma op\xE7\xE3o de Checkboxes, uma op\xE7\xE3o de Selection, uma propriedade estruturada ou uma c\xE9lula de Table \u2014 atualiza a Dice Formula exibida na ficha.\n- Se um Field Number/Rating referenciado possui sua pr\xF3pria f\xF3rmula, o resultado calculado exibido por esse Field \xE9 usado na substitui\xE7\xE3o.\n- Renomear a key pelo editor atualiza refer\xEAncias `@oldKey` e `{oldKey}` reconhecidas.\n- Um Field referenciado por Dice Formula n\xE3o pode ser exclu\xEDdo at\xE9 que a depend\xEAncia seja corrigida. Alterar o tipo \xE9 permitido, mas o Value resultante ainda precisa ser interpretado como n\xFAmero ou booleano.\n- O usu\xE1rio da ficha edita os Values de origem, n\xE3o a express\xE3o definida no Template.\n\n### Exemplo: dano por atributo e profici\xEAncia\n\nTemplate:\n\n| Field key | Tipo | Dice Formula / configura\xE7\xE3o |\n|---|---|---|\n| `weapon_dice` | Dice | `@proficiency d{might}+{level}` ou `{proficiency}d{might}+@level` |\n| `proficiency` | Number | Value individual |\n| `might` | Number | Value individual |\n| `level` | Rating | Value individual |\n\nFicha A: `proficiency = 2`, `might = 8`, `level = 3` \u2192 `2d8+3`.\n\nFicha B: `proficiency = 3`, `might = 10`, `level = 4` \u2192 `3d10+4`.\n\nAmbas usam a mesma defini\xE7\xE3o do Template.\n\n## Onde Dice Fields podem aparecer\n\nUm Dice Field segue a associa\xE7\xE3o normal entre Field e bloco. Os contextos confirmados incluem:\n\n- **Stat:** apresenta a f\xF3rmula como link individual.\n- **Line:** apresenta a f\xF3rmula em uma linha com outros Fields.\n- **Metric Container:** um Field Dice dentro do Container pode apresentar a express\xE3o resolvida como link; uma f\xF3rmula pr\xF3pria do slot Metric tem prioridade sobre o Dice Formula do Field.\n- **Texto de Entries, Lists, Pairs e Groups:** express\xF5es de dados reconhecidas no texto podem se tornar links por meio do scanner de rolagens em texto. Isso n\xE3o transforma o texto em um Dice Field nem cria depend\xEAncias `{fieldKey}` por si s\xF3.\n\nUm bloco controla apresenta\xE7\xE3o. O tipo Dice controla o dado. Uma f\xF3rmula din\xE2mica s\xF3 \xE9 aplicada quando o bloco/renderer est\xE1 exibindo o Field Dice associado.\n\n## Nota\xE7\xE3o de dados suportada\n\nA gram\xE1tica \xE9 compartilhada com o parser de dados do Atlas. Exemplos:\n\n| Recurso | Exemplo | Efeito |\n|---|---|---|\n| Dado padr\xE3o | `1d20`, `2d6` | Rola um ou mais dados de faces numeradas. |\n| Percentual | `d%` | Rola um d100. |\n| Fate | `3dF` | Rola tr\xEAs dados com \u22121, 0 ou +1. |\n| Soma/subtra\xE7\xE3o | `2d6+3`, `2d6-1d4` | Combina dados e constantes. |\n| Par\xEAnteses | `(1d8+2)*2` | Agrupa uma express\xE3o. |\n| Rerrolagem | `4d6r1` | Rerrola resultados indicados pelo modificador. |\n| Explos\xE3o | `2d6!` | Adiciona rolagens quando a regra de explos\xE3o se aplica. |\n| Manter | `4d6kh3`, `2d20kl1` | Mant\xE9m dados maiores/menores conforme o modificador. |\n| Descartar | `4d6dh1`, `4d6dl1` | Descarta dados maiores/menores conforme o modificador. |\n| Contar sucessos/falhas | `8d10cs>=8`, `8d10cf<2` | Conta dados que atendem \xE0 compara\xE7\xE3o. |\n| Etiqueta | `2d6[fire]` | Nomeia o grupo de dados no resultado. |\n| Vantagem/desvantagem escrita | `1d20+5 adv`, `1d20+5 dis` | Solicita vantagem (`adv`) ou desvantagem (`dis`) na rolagem. |\n\n> [!note] Sufixo de rolagem de statblock\n> `adv` e `dis` s\xE3o interpretados pelo sistema de links de rolagem do statblock, n\xE3o pela gram\xE1tica aritm\xE9tica geral. O sufixo deve ser a palavra final e n\xE3o se aplica a Number/Rating ou Rest Formula.\n\nModificadores podem ter regras de compara\xE7\xE3o e limites espec\xEDficos. Nem toda combina\xE7\xE3o de modificadores \xE9 v\xE1lida. Use exemplos simples primeiro e confira a mensagem do editor.\n\n### Limites do parser\n\nO motor limita express\xF5es para impedir f\xF3rmulas excessivas:\n\n| Limite | M\xE1ximo |\n|---|---:|\n| Comprimento da express\xE3o enviada ao parser | 100 caracteres |\n| Termos de dados/constantes | 20 |\n| Dados-base antes de rerrolagens/explos\xF5es | 100 |\n| Faces por dado | 1.000 |\n| Profundidade de par\xEAnteses | 8 |\n| Total absoluto calculado | 1.000.000.000 |\n\nA Dice Formula configurada no Template admite at\xE9 5.000 caracteres, o mesmo limite das f\xF3rmulas Number/Rating, porque cont\xE9m placeholders; depois da substitui\xE7\xE3o, a express\xE3o final precisa respeitar os limites do parser de rolagens. Uma f\xF3rmula que passa pela valida\xE7\xE3o dos placeholders pode ficar indispon\xEDvel se os Values resultarem em uma express\xE3o acima dos limites.\n\n## Dica `avg`\n\nPara express\xF5es simples, lineares e aditivas, o Forge pode exibir uma dica `avg` com uma m\xE9dia estimada. A m\xE9dia s\xF3 aparece quando o c\xE1lculo \xE9 confi\xE1vel para o subconjunto implementado.\n\n- `2d6+3` \u2192 `avg 10`.\n- `2d6-1d4` \u2192 `avg 4.5`.\n- `3dF` \u2192 `avg 0`.\n- `d%` \u2192 `avg 50.5`.\n\nA interface suprime a dica para refer\xEAncias din\xE2micas (`@...` ou `{...}`), rerrolagens, explos\xF5es, keep/drop, contagem de sucessos/falhas, produtos e quocientes. A aus\xEAncia de `avg` n\xE3o significa que a f\xF3rmula seja inv\xE1lida; significa que o Forge n\xE3o apresenta uma estimativa simplificada.\n\n## Set Dice\n\nNo editor do Template, use **Set Dice** para selecionar o conjunto de dados associado ao Template.\n\n| Op\xE7\xE3o | Dados/regras indicados |\n|---|---|\n| **Collection default** | Deixa o Atlas usar o conjunto configurado na cole\xE7\xE3o ativa. Remove `diceSetId` expl\xEDcito do Template. |\n| **d20** | `1d20`, cr\xEDticos naturais. |\n| **d20 roll-under** | `1d20`, regra de cr\xEDtico roll-under. |\n| **d100 roll-under** | `1d100`, regra roll-under. |\n| **d10 exploding** | `1d10`, regra de dado explosivo. |\n| **Power roll** | `2d10`, edge e bane. |\n| **Custom sets** | Conjuntos JSON v\xE1lidos encontrados na pasta esperada do Vault. |\n\nUma escolha expl\xEDcita \xE9 armazenada como `diceSetId` no Template. **Collection default** remove essa escolha expl\xEDcita e delega ao Atlas.\n\n### Conjuntos personalizados\n\nO Forge l\xEA conjuntos personalizados em:\n\n```text\natlas-vtt/dice-sets/\n```\n\nEle n\xE3o cria, edita nem exporta esses arquivos. O seletor l\xEA registros JSON v\xE1lidos, com um `id`, um `name`, um ou mais grupos de dados e uma regra de cr\xEDtico compat\xEDvel. Um registro pode incluir op\xE7\xF5es de explos\xE3o, vantagem e desvantagem.\n\nRegras gerais do validador do seletor:\n\n- nome com at\xE9 40 caracteres;\n- de 1 a 6 grupos de dados;\n- cada grupo usa quantidade de 1 a 20 e faces de 2 a 999;\n- soma das quantidades dos grupos de at\xE9 20 dados;\n- `crit` precisa ser `natural`, `roll-under`, `doubles`, `high-total` ou `none`;\n- op\xE7\xF5es adicionais de explos\xE3o/vantagem precisam obedecer ao formato esperado pelo Atlas.\n\nSe o JSON estiver inv\xE1lido, ele n\xE3o aparece no seletor. Se o Template apontar para um `diceSetId` que n\xE3o pode ser encontrado, escolha um conjunto dispon\xEDvel ou restaure o arquivo customizado correspondente. O Forge n\xE3o modifica a biblioteca do Atlas.\n\n## Vantagem, desvantagem e fila da pr\xF3xima rolagem\n\nOs links de rolagem usam o Dice Tool original do Atlas quando a ficha pertence a um mapa aberto. Sem mapa aberto, o Forge executa a rolagem localmente, usando o Dice Set do Template ou o mesmo Dice Set da cole\xE7\xE3o que o runtime verificado do Atlas selecionaria.\n\n- Clique no link para rolar normalmente.\n- `Shift` + clique solicita vantagem quando o conjunto/regras permitem.\n- `Alt` + clique solicita desvantagem quando permitido.\n- Clique com o bot\xE3o direito em uma f\xF3rmula para usar **Salvar rolagem na cole\xE7\xE3o Atlas**. D\xEA um nome \xE0 rolagem; o Forge grava a f\xF3rmula resolvida em `dicePresets` da cole\xE7\xE3o associada ao statblock. O Atlas permite at\xE9 40 rolagens salvas, com nomes de at\xE9 40 caracteres. A f\xF3rmula precisa ser compat\xEDvel com o parser do Atlas e ter no m\xE1ximo 100 caracteres. Quando a f\xF3rmula for uma rolagem aditiva simples, o di\xE1logo tamb\xE9m poder\xE1 salv\xE1-la como uma apar\xEAncia individual do Dice Lab: um Dice Set ativo correspondente ser\xE1 copiado com suas regras e apar\xEAncia, ou os pr\xF3prios dados da f\xF3rmula gerar\xE3o uma apar\xEAncia com cr\xEDtico natural. Voc\xEA poder\xE1 editar a rolagem salva depois no editor nativo do Atlas. F\xF3rmulas terminadas em `adv`/`dis` ou com modificadores n\xE3o suportados continuam como f\xF3rmulas comuns para preservar seu significado.\n- Tamb\xE9m \xE9 poss\xEDvel escrever `adv` ou `dis` como palavra final da f\xF3rmula: `1d20+5 adv`, `1d20+5 dis` ou `Stealth +5 adv`. O sufixo funciona em links de texto e em Dice Fields.\n- Quando o sufixo e o atalho do clique pedem lados opostos, eles se cancelam. Por exemplo, `1d20+5 adv` clicado com `Alt` rola sem vantagem nem desvantagem.\n- O Dice Set ativo precisa definir uma regra para o lado escrito; caso contr\xE1rio, o Forge n\xE3o executa a rolagem local como se fosse normal.\n- Clique com o bot\xE3o direito abre o menu contextual de rolagem.\n- **Add to next roll** coloca a f\xF3rmula na fila sem rolar imediatamente.\n- Como atalho, mantenha `N` pressionado e clique no link para adicionar/remover a f\xF3rmula da fila.\n\nAs f\xF3rmulas enfileiradas s\xE3o somadas \xE0 pr\xF3xima rolagem bem-sucedida da mesma ficha. A fila \xE9 por sess\xE3o e n\xE3o \xE9 salva no Template nem na nota. Uma rolagem indispon\xEDvel/falha n\xE3o consome os modificadores pendentes.\n\nO menu contextual inclui **Hist\xF3rico de rolagens** sem depender do fork. O Forge combina os registros `diceLog` persistidos e `rollHistory` transit\xF3rios dos mapas Atlas abertos com seu pr\xF3prio hist\xF3rico salvo em `data.json`. O hist\xF3rico do Forge mant\xE9m at\xE9 20 rolagens por ficha e 500 no total.\n\nAs rolagens feitas por links do Forge guardam a f\xF3rmula, a origem, o Dice Set e a vantagem/desvantagem usados. Se o mapa original ainda estiver aberto e vis\xEDvel, repetir a rolagem usa o DiceTool daquele mapa. Se o mapa tiver sido fechado, o Forge repete localmente com o Dice Set salvo. Entradas antigas lidas diretamente de um mapa continuam repet\xEDveis enquanto o mapa de origem estiver dispon\xEDvel; elas n\xE3o s\xE3o copiadas para o hist\xF3rico persistente do Forge apenas por serem exibidas.\n\n## Dice Formula, Number Formula e Rest Formula n\xE3o s\xE3o intercambi\xE1veis\n\n| Fam\xEDlia | Sintaxe de refer\xEAncia | Resultado |\n|---|---|---|\n| Number/Rating | `strength + proficiency`, `value * 2` | Um n\xFAmero determin\xEDstico; sem rolagem. |\n| Dice Formula | `@proficiency d{might}+{level}` ou `{proficiency}d{might}+@level` | Substitui Values inteiros e gera uma rolagem. |\n| Rest Formula | `(@level)d4`, `1d8+2` | Regra de recupera\xE7\xE3o/gasto, com refer\xEAncias `@field` e valida\xE7\xE3o pr\xF3pria. |\n| Counter `regain` | `1d4`, `2d6+1` | F\xF3rmula literal de dados por linha, usada no fluxo **Restore to full**. |\n\n> [!warning] N\xE3o copie a sintaxe sem adaptar\n> Number/Rating, Dice Formula e Rest aceitam refer\xEAncias `@field` e `{field}`; Number/Rating tamb\xE9m preserva a forma direta `field`. As fam\xEDlias mant\xEAm gram\xE1ticas e operadores pr\xF3prios.\n\n## Diagn\xF3stico\n\n| Sintoma | Verifica\xE7\xE3o |\n|---|---|\n| Dice Formula mostra `\u2014` | Verifique se todas as refer\xEAncias existem, se o caminho/op\xE7\xE3o \xE9 v\xE1lido e se cada valor resolvido \xE9 um inteiro seguro. |\n| F\xF3rmula n\xE3o resolve apesar dos Fields existirem | Confira se todos os Values substitu\xEDdos s\xE3o inteiros seguros. |\n| Parser rejeita a express\xE3o | Confira operadores, par\xEAnteses, modificadores e limites do parser. |\n| `avg` n\xE3o aparece | A express\xE3o pode conter modificadores, refer\xEAncias ou opera\xE7\xF5es sem m\xE9dia simples confi\xE1vel. |\n| Custom Set n\xE3o aparece | Verifique o JSON em `atlas-vtt/dice-sets/`, especialmente `id`, `name`, `dice` e `crit`. |\n| Uma rolagem n\xE3o usa o Set esperado | Confira o `diceSetId` do Template e o conjunto da cole\xE7\xE3o quando estiver em **Collection default**. |\n\n## Veja tamb\xE9m\n\n- [[25 - F\xF3rmulas em Number e Rating]] \u2014 c\xE1lculos determin\xEDsticos.\n- [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 Values booleanos usados em c\xE1lculos.\n- [[28 - Counters]] \u2014 f\xF3rmulas `regain`.\n- [[30 - Rest: configura\xE7\xE3o e fluxo]] \u2014 bot\xF5es de descanso.\n- [[31 - Regras e f\xF3rmulas de Rest]] \u2014 refer\xEAncias e f\xF3rmulas de recupera\xE7\xE3o.\n"
   },
   {
     "name": "28 - Counters.md",
@@ -39644,7 +41856,7 @@ var FORGE_STYLE_PACKAGE_VERSION = 1;
 var FORGE_STYLE_PACKAGE_EXTENSION = "forgestyle";
 var MAX_FORGE_STYLE_PACKAGE_BYTES = 512 * 1024;
 var MAX_FORGE_STYLES_PER_PACKAGE = 100;
-function isRecord23(value) {
+function isRecord26(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 var PACKAGE_KEYS = ["format", "version", "kind", "name", "themes", "borders"];
@@ -39680,11 +41892,11 @@ function safePackageName(value) {
   return value.trim();
 }
 function isValidPackageTheme(value) {
-  if (!isRecord23(value)) return false;
+  if (!isRecord26(value)) return false;
   assertExactKeys(value, THEME_KEYS, "theme");
   assertSafeText(value.name, "theme name", 64);
   const palette = value.palette;
-  if (!isRecord23(palette)) return false;
+  if (!isRecord26(palette)) return false;
   assertExactKeys(palette, PALETTE_KEYS2, "palette");
   return normalizeForgeCustomTheme(value) !== null;
 }
@@ -39692,7 +41904,7 @@ function isBoundedNumber(value, min, max) {
   return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
 }
 function isValidPackageBorder(value) {
-  if (!isRecord23(value)) return false;
+  if (!isRecord26(value)) return false;
   assertExactKeys(value, BORDER_KEYS, "border");
   assertSafeText(value.name, "border name", 64);
   if (!["none", "solid", "double", "dashed", "dotted", "groove", "ridge"].includes(String(value.style))) return false;
@@ -39743,7 +41955,7 @@ function parseForgeStylePackage(source) {
   } catch {
     throw new Error("The selected .forgestyle file is not valid JSON.");
   }
-  if (!isRecord23(parsed) || parsed.format !== FORGE_STYLE_PACKAGE_FORMAT) {
+  if (!isRecord26(parsed) || parsed.format !== FORGE_STYLE_PACKAGE_FORMAT) {
     throw new Error("This file is not a Statblock Forge style package.");
   }
   assertExactKeys(parsed, PACKAGE_KEYS, "package");
@@ -40046,21 +42258,21 @@ var StylePackageImportModal = class extends import_obsidian24.Modal {
 };
 
 // src/templates/templateEditorDraftStorage.ts
-function isRecord24(value) {
+function isRecord27(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isStringOrNull(value) {
   return value === null || typeof value === "string";
 }
 function isDraft(value) {
-  if (!isRecord24(value) || !isRecord24(value.template) || !isRecord24(value.layout)) return false;
-  if (value.template.format !== "atlas-statblock-template" || typeof value.template.id !== "string" || !Array.isArray(value.template.fields) || !isRecord24(value.template.layout) || !Array.isArray(value.template.layout.blocks)) return false;
-  if (value.layout.format !== "statblock-forge-layout" || value.layout.version !== 1 || value.layout.templateId !== value.template.id || !isRecord24(value.layout.blocks)) return false;
+  if (!isRecord27(value) || !isRecord27(value.template) || !isRecord27(value.layout)) return false;
+  if (value.template.format !== "atlas-statblock-template" || typeof value.template.id !== "string" || !Array.isArray(value.template.fields) || !isRecord27(value.template.layout) || !Array.isArray(value.template.layout.blocks)) return false;
+  if (value.layout.format !== "statblock-forge-layout" || value.layout.version !== 1 || value.layout.templateId !== value.template.id || !isRecord27(value.layout.blocks)) return false;
   if (typeof value.recoveryDraftId !== "string" || !value.recoveryDraftId) return false;
   if (typeof value.displayName !== "string" || !value.displayName) return false;
   if (!isStringOrNull(value.filePath) || !isStringOrNull(value.originalText)) return false;
   if (typeof value.canOverwriteCurrentFile !== "boolean") return false;
-  if (!isRecord24(value.dirtyBaseline) || typeof value.dirtyBaseline.templateJson !== "string" || typeof value.dirtyBaseline.layoutJson !== "string") return false;
+  if (!isRecord27(value.dirtyBaseline) || typeof value.dirtyBaseline.templateJson !== "string" || typeof value.dirtyBaseline.layoutJson !== "string") return false;
   if (!isStringOrNull(value.jsonDraftText) || !isStringOrNull(value.jsonAppliedText)) return false;
   if (typeof value.jsonStatus !== "string") return false;
   if (!["fields", "field", "options", "json", "rests", "dice"].includes(String(value.sidebarMode))) return false;
@@ -40074,7 +42286,7 @@ function readPersistedTemplateEditorDrafts(value) {
   if (!Array.isArray(value)) return [];
   const drafts = [];
   for (const item of value) {
-    if (!isRecord24(item) || item.schemaVersion !== 1 || typeof item.savedAt !== "number" || !Number.isFinite(item.savedAt)) continue;
+    if (!isRecord27(item) || item.schemaVersion !== 1 || typeof item.savedAt !== "number" || !Number.isFinite(item.savedAt)) continue;
     if (!isDraft(item.draft)) continue;
     drafts.push({
       schemaVersion: 1,
@@ -40099,14 +42311,14 @@ var FORGE_DICE_HISTORY_TOTAL_LIMIT = 500;
 function isForgeDiceHistorySnapshotCurrent(snapshotRevision, currentRevision) {
   return Number.isSafeInteger(snapshotRevision) && Number.isSafeInteger(currentRevision) && snapshotRevision === currentRevision;
 }
-function isRecord25(value) {
+function isRecord28(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function text2(value, maximum = 1e3) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maximum ? value : null;
 }
 function sourceOf(value) {
-  if (!isRecord25(value)) return null;
+  if (!isRecord28(value)) return null;
   const statblockPath = text2(value.statblockPath, 2048);
   if (!statblockPath) return null;
   return {
@@ -40118,7 +42330,7 @@ function sourceOf(value) {
   };
 }
 function diceSetOf(value) {
-  if (!isRecord25(value)) return null;
+  if (!isRecord28(value)) return null;
   const id = text2(value.id, 256);
   if (id) {
     const builtIn = forgeRestDiceSetById(id);
@@ -40127,7 +42339,7 @@ function diceSetOf(value) {
   return parseForgeRestDiceSet(value);
 }
 function recipeOf(value, statblockPath, engine) {
-  if (!isRecord25(value)) return null;
+  if (!isRecord28(value)) return null;
   const source = sourceOf(value.source);
   if (!source || source.statblockPath !== statblockPath) return null;
   const diceSet = diceSetOf(value.diceSet);
@@ -40149,7 +42361,7 @@ function readForgeDiceHistory(value) {
   const ids = /* @__PURE__ */ new Set();
   const perPath = /* @__PURE__ */ new Map();
   for (const raw of value) {
-    if (!isRecord25(raw)) continue;
+    if (!isRecord28(raw)) continue;
     const id = text2(raw.id, 256);
     const formula = text2(raw.formula, 512);
     const statblockPath = text2(raw.statblockPath, 2048);
@@ -40192,7 +42404,7 @@ function upsertForgeDiceHistory(current, incoming) {
 // src/atlas/forgeTokenLinkModel.ts
 var FORGE_TOKEN_LINK_STORE_FORMAT = "statblock-forge-token-links";
 var FORGE_TOKEN_LINK_STORE_VERSION = 1;
-function isRecord26(value) {
+function isRecord29(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readString(value) {
@@ -40219,7 +42431,7 @@ function createDictionary() {
   return /* @__PURE__ */ Object.create(null);
 }
 function normalizeForgeTokenLinkTarget(value) {
-  if (!isRecord26(value)) return null;
+  if (!isRecord29(value)) return null;
   const statblockPath = normalizeVaultRelativePath(value.statblockPath);
   const templateId = readString(value.templateId);
   if (!statblockPath || !statblockPath.toLowerCase().endsWith(".md") || !templateId) return null;
@@ -40242,7 +42454,7 @@ function parseForgeTokenLinkStore(value) {
   if (value === null || value === void 0) {
     return { status: "empty", data: createEmptyForgeTokenLinkStore(), issues: [] };
   }
-  if (!isRecord26(value) || value.format !== FORGE_TOKEN_LINK_STORE_FORMAT) {
+  if (!isRecord29(value) || value.format !== FORGE_TOKEN_LINK_STORE_FORMAT) {
     return { status: "invalid", data: null, issues: ["O formato do armazenamento de v\xEDnculos Forge \xE9 inv\xE1lido."] };
   }
   if (value.version !== FORGE_TOKEN_LINK_STORE_VERSION) {
@@ -40255,7 +42467,7 @@ function parseForgeTokenLinkStore(value) {
   const issues = [];
   const assetLinks = createDictionary();
   const instanceOverrides = createDictionary();
-  if (!isRecord26(value.assetLinks)) {
+  if (!isRecord29(value.assetLinks)) {
     issues.push("A cole\xE7\xE3o assetLinks est\xE1 ausente ou inv\xE1lida.");
   } else {
     for (const [rawAssetId, rawTarget] of Object.entries(value.assetLinks)) {
@@ -40268,11 +42480,11 @@ function parseForgeTokenLinkStore(value) {
       assetLinks[assetId] = target;
     }
   }
-  if (!isRecord26(value.instanceOverrides)) {
+  if (!isRecord29(value.instanceOverrides)) {
     issues.push("A cole\xE7\xE3o instanceOverrides est\xE1 ausente ou inv\xE1lida.");
   } else {
     for (const [storedKey, rawOverride] of Object.entries(value.instanceOverrides)) {
-      if (!isRecord26(rawOverride)) {
+      if (!isRecord29(rawOverride)) {
         issues.push(`Exce\xE7\xE3o de inst\xE2ncia inv\xE1lida ignorada: ${storedKey}.`);
         continue;
       }
@@ -40957,12 +43169,18 @@ var ForgeDiceRollTogetherApi = class {
     const resolvedDiceSet = await this.resolveTemplateDiceSet(template, options.requireDiceSet ?? true);
     const diceSet = resolvedDiceSet.diceSet;
     const fields = clone(template.fields);
-    const diceFields = template.fields.filter((field) => field.type === "dice" && hasDiceFieldFormula(field)).map((field) => ({
-      fieldKey: field.key,
-      label: field.label || field.key,
-      formula: diceFieldFormula(field),
-      references: diceFieldFormulaReferences(diceFieldFormula(field), template.fields)
-    }));
+    const diceFields = template.fields.filter((field) => field.type === "dice" && hasDiceFieldFormula(field)).map((field) => {
+      if (field.postRollRules !== void 0 && !isPostRollRules(field.postRollRules)) {
+        throw new Error(`Dice Field ${field.label || field.key} contains invalid Post-Roll Rules.`);
+      }
+      return {
+        fieldKey: field.key,
+        label: field.label || field.key,
+        formula: diceFieldFormula(field),
+        references: diceFieldFormulaReferences(diceFieldFormula(field), template.fields),
+        ...Array.isArray(field.postRollRules) && field.postRollRules.length ? { postRollRules: clone(field.postRollRules) } : {}
+      };
+    });
     const headerHitPoints = isPlainRecord(template.header?.hitPoints) ? clone(template.header.hitPoints) : null;
     const contract = {
       version: 3,

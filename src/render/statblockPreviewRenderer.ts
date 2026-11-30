@@ -26,11 +26,11 @@ import { resolveForgeBlockLabel } from '../templates/blockLabelModel.ts';
 import { bindImageFocalLayout } from '../templates/imageFramingFocus.ts';
 import { resolveNestedLayoutInlineBleeds } from './nestedLayoutSizing.ts';
 import { normalizeStatblockThemeId, themePaletteFor } from '../templates/statblockThemes.ts';
-import { groupRowChildrenBySpan, packPhysicalGrid, packVisibleGrid, requiredRowsForBlock, requiredRowsForRowLines } from '../templates/gridLayout.ts';
+import { captureGridPlacementAnchors, groupRowChildrenBySpan, packPhysicalGrid, packVisibleGrid, requiredRowsForBlock, requiredRowsForRowLines } from '../templates/gridLayout.ts';
 import { foldedSectionFooterLabel, isFoldedSectionExpanded, setFoldedSectionExpanded } from '../templates/foldedSectionModel.ts';
 import { alignTargetAtViewportY } from './foldedSectionPointerAnchor.ts';
-import { DEFAULT_GRID_COLUMN_COUNT, GRID_COLUMN_COUNT, MAX_GRID_COLUMN_COUNT } from '../templates/layoutLimits.ts';
-import { readTemplateGridGeometry } from '../views/templateGridGeometry.ts';
+import { DEFAULT_GRID_COLUMN_COUNT, GRID_COLUMN_COUNT, MAX_BLOCK_ROWS, MAX_GRID_COLUMN_COUNT } from '../templates/layoutLimits.ts';
+import { gridRowsFromScaledPointerDelta, readTemplateGridGeometry } from '../views/templateGridGeometry.ts';
 import { evaluatePreviewFormula, groupPreviewGroups } from './previewValueModel.ts';
 import { createStatblockRenderModel, templatePreviewData } from './statblockRenderModel.ts';
 import { calculateNumericFieldValue, hasNumericFieldFormulaSettings, isFormulaCapableNumericField } from '../templates/numericFieldModel.ts';
@@ -55,7 +55,7 @@ import { parseSelectionFieldPicks, readSelectionField, serializeSelectionFieldPi
 import { resolveInlineCounterRows, updateInlineCounterPipValue, updateInlineCounterUsedValue } from '../statblocks/inlineCountersFieldEditorModel.ts';
 import { counterUsesNumericDisplay, shouldShowCounterNumericValue } from '../statblocks/counterDisplayModel.ts';
 import { DEFAULT_COUNTERS_PER_ROW, normalizeCountersPerRow } from '../templates/counterLayoutModel.ts';
-import { FORGE_RESOURCE_VALUES_KEY, forgeResourceValuesAreValid, forgeTrackedResourceCurrent, setForgeTrackedResourceCurrent } from '../statblocks/forgeResourceValues.ts';
+import { FORGE_RESOURCE_VALUES_KEY, forgeResourceValuesAreValid, forgeTrackedResourceCurrent, forgeTrackedResourceDefinitionsFor, setForgeTrackedResourceCurrent } from '../statblocks/forgeResourceValues.ts';
 import { forgeTrackValues } from '../statblocks/forgeTrackValueModel.ts';
 import { gaugeClickStepAfterPointerRelease, gaugePointerReleaseStep, steppedGaugeValue } from '../statblocks/gaugeStepModel.ts';
 import { gaugeSegmentGeometry, normalizeGaugeSegmentDefinitions, normalizeGaugeValuePosition, type GaugeSegmentValue } from '../templates/gaugeSegmentsModel.ts';
@@ -64,15 +64,18 @@ import {
   forgeBoxStageStates, independentBoxesEnabled, setForgeBoxStageStates, FORGE_BOX_STATES_KEY,
 } from '../statblocks/forgeBoxStageModel.ts';
 import { refreshForgeBoxFormulaReferences } from '../statblocks/forgeBoxFormulaReferenceModel.ts';
-import { trackedNumberDisplayForField } from '../statblocks/trackedNumberDisplayModel.ts';
+import { affectedFieldKeys, buildFieldDependentsIndex, fieldFormulaDependencyKeys } from '../statblocks/fieldDependencyModel.ts';
+import { sampleWithTrackedNumberValues, trackedNumberDisplayForField } from '../statblocks/trackedNumberDisplayModel.ts';
+import { createForgeLookupDataView, forgeLookupDefinitionForField, forgeLookupDependencyKeys, isForgeLookupField } from '../templates/forgeLookupFieldModel.ts';
 import { expandStatblockPattern } from '../templates/patternValueModel.ts';
+import { patternDependencyExpression } from '../templates/templateLookupModel.ts';
 import { openImageSocketActionsMenu } from './imageSocketActionsMenu.ts';
 import { imageReferenceText } from './vaultImageResolver.ts';
 import { DEFAULT_STATBLOCK_IMAGE_FRAME, normalizeStatblockImageFrame, panStatblockImageFrame, statblockImagePanTranslation, type StatblockImageFrame, type StatblockImageFrames } from '../statblocks/statblockImageFraming.ts';
 import { rollableBonusFormula } from '../statblocks/statblockValueRolls.ts';
 import { tableCellRollFormulas } from '../statblocks/tableCellRollsModel.ts';
 import { resolveTableRowFormulaValues, tableCellReferenceIndex, tableColumnAggregateContext, tableColumnFormulaValue, tableFormulaMap } from '../statblocks/tableFormulaModel.ts';
-import { TABLE_DISPLAYED_FIELD_KEYS_CONTEXT } from '../statblocks/tableRowFormulaResolver.ts';
+import { TABLE_DISPLAYED_FIELD_KEYS_CONTEXT, tableFormulaReferencedFieldKeys } from '../statblocks/tableRowFormulaResolver.ts';
 import { appendForgeStatblockDiceFieldDisplay, appendForgeStatblockDiceText, setForgeStatblockDiceLink, tagForgeStatblockDiceFieldLinks } from './statblockDiceLinkElement.ts';
 import { linkForgeStatblockDice } from './statblockDiceLinks.ts';
 
@@ -143,6 +146,12 @@ export interface StatblockRenderOptions {
   expandedSectionIds?: Set<string>;
   /** Mutable per-view state for Sections explicitly collapsed in the folded-section footer. */
   collapsedSectionIds?: Set<string>;
+  /** Per-statblock row overrides for blocks enabled with Adjustable height. */
+  blockHeightOverrides?: Readonly<Record<string, number>>;
+  /** Persist a block's statblock-local height override; absent in editor previews. */
+  onBlockHeightChange?: (blockId: string, rows: number) => Promise<void> | void;
+  /** Visual Dense state is retained while runtime placement uses stable anchors. */
+  visualDenseLayout?: boolean;
   /** Language used only for Forge-generated UI labels and empty placeholders. */
   language?: ForgeLanguage;
 }
@@ -549,11 +558,20 @@ interface NumericFieldRuntime {
   setBaseValue(fieldKey: string, value: unknown): Promise<void>;
   setBaseValues(values: Record<string, unknown>): Promise<void>;
   subscribe(fieldKey: string, update: () => void): void;
-  /** Refresh every formula output after a non-numeric source Field changes. */
-  subscribeAll(update: () => void): void;
-  refreshAll(): void;
+  /** Subscribe to a known set of source Fields; duplicate notifications are coalesced. */
+  subscribeFields(fieldKeys: readonly string[], update: () => void): void;
+  /** Subscribe to a Field and the sources used by its formula, when present. */
+  subscribeField(field: ForgeField, update: () => void): void;
+  /** Subscribe to only the declared Fields referenced by a formula or pattern. */
+  subscribeFormula(formula: string, update: () => void): void;
+  /** Refresh a source Field and the calculated Fields that depend on it. */
+  refreshFields(fieldKeys: readonly string[]): void;
   /** Refresh the rendered rows for an Entries Field after a cross-tab move. */
   refreshEntryList(fieldKey: string): void;
+  /** Repack sibling Grids after an inline collection changes its content height. */
+  refreshLayout(): void;
+  /** Register the current renderer's Grid placement refresh callback. */
+  registerLayoutRefresh(update: (() => void) | null): void;
   /** Read the renderer's current mutable statblock data. */
   getCurrentData(): JsonRecord;
   /** Subscribe only to updates that can change Compendium item availability. */
@@ -576,31 +594,37 @@ function createNumericFieldRuntime(
   tableReferences: ReturnType<typeof tableCellReferenceIndex> = {},
   onValuesChange?: (values: Record<string, unknown>) => Promise<void> | void,
   template?: ForgeTemplate,
+  layout?: ForgeLayoutDocument,
 ): NumericFieldRuntime {
   const listeners = new Map<string, Set<() => void>>();
-  const allListeners = new Set<() => void>();
+  const fieldDependents = buildFieldDependentsIndex(fields, layout);
+  const committedFieldValues = new Map<string, { hadValue: boolean; value: unknown }>();
   const compendiumAvailabilityListeners = new Set<() => void>();
   const notifyCompendiumAvailability = (): void => {
     for (const update of compendiumAvailabilityListeners) update();
   };
   const entryListRenderers = new Map<string, Set<() => void>>();
-  const notify = (fieldKey: string): void => {
-    for (const update of listeners.get(fieldKey) ?? []) update();
-  };
-  const notifyAll = (): void => {
-    for (const group of listeners.values()) {
-      for (const update of group) update();
+  const notifyChanged = (fieldKeys: readonly string[]): void => {
+    const affected = affectedFieldKeys(fieldKeys, fieldDependents);
+    const pending = new Set<() => void>();
+    for (const fieldKey of affected) {
+      for (const update of listeners.get(fieldKey) ?? []) pending.add(update);
     }
-    for (const update of allListeners) update();
-    notifyCompendiumAvailability();
+    for (const update of pending) update();
   };
+  let pendingSaves = 0;
   let savingValue = false;
+  let boxReferencesDirty = true;
+  let persistenceQueue: Promise<void> = Promise.resolve();
+  const fieldWriteVersions = new Map<string, number>();
   let navigationHandler: ((fieldKey: string, step: 1 | -1) => Promise<void>) | null = null;
+  let layoutRefreshHandler: (() => void) | null = null;
   const refreshBoxReferences = (): void => {
-    if (!template) return;
+    if (!template || !boxReferencesDirty) return;
     refreshForgeBoxFormulaReferences(template, data, (field, values) =>
       calculateNumericFieldValue(field, values, (formula, formulaSample, slotValue, currentFieldKey) =>
         evaluatePreviewFormula(formula, formulaSample, slotValue, fields, tableReferences, data, currentFieldKey)));
+    boxReferencesDirty = false;
   };
   const evaluateFormula = (formula: string, sample: Record<string, unknown>, slotValue: unknown, selfFieldKey?: string): number | null => {
     refreshBoxReferences();
@@ -633,28 +657,50 @@ function createNumericFieldRuntime(
         fieldKey,
         { hadValue: Object.prototype.hasOwnProperty.call(data, fieldKey), value: data[fieldKey] },
       ]));
-      for (const [fieldKey, value] of entries) data[fieldKey] = value;
+      const writeVersions = new Map<string, number>();
+      for (const [fieldKey, value] of entries) {
+        if (!committedFieldValues.has(fieldKey)) committedFieldValues.set(fieldKey, previous.get(fieldKey)!);
+        const nextVersion = (fieldWriteVersions.get(fieldKey) ?? 0) + 1;
+        fieldWriteVersions.set(fieldKey, nextVersion);
+        writeVersions.set(fieldKey, nextVersion);
+        data[fieldKey] = value;
+      }
+      boxReferencesDirty = true;
+      pendingSaves += 1;
       savingValue = true;
-      notifyAll();
-      try {
+      // Update the visible value immediately, but only notify the changed
+      // Fields and their transitive formula dependents. Persistence continues
+      // in a serialized queue so rapid clicks cannot overwrite newer saves.
+      notifyChanged(entries.map(([fieldKey]) => fieldKey));
+      let persisted = false;
+      const save = persistenceQueue.catch(() => undefined).then(async () => {
         if (onValuesChange) await onValuesChange(changed);
         else {
           for (const [fieldKey, value] of entries) await onValueChange!(fieldKey, value);
         }
-        // Notify again after persistence: consumers such as the Compendium
-        // picker must reconcile with the committed values, not only the draft.
-        notifyAll();
+      });
+      persistenceQueue = save.catch(() => undefined);
+      try {
+        await save;
+        persisted = true;
+        for (const [fieldKey, value] of entries) committedFieldValues.set(fieldKey, { hadValue: true, value });
       } catch (error) {
         for (const [fieldKey, previousValue] of previous) {
-          if (previousValue.hadValue) data[fieldKey] = previousValue.value;
+          // A later optimistic click owns the current value; an older failed
+          // write must not roll that newer edit back in the renderer.
+          if (fieldWriteVersions.get(fieldKey) !== writeVersions.get(fieldKey)) continue;
+          const committed = committedFieldValues.get(fieldKey) ?? previousValue;
+          if (committed.hadValue) data[fieldKey] = committed.value;
           else delete data[fieldKey];
         }
-        notifyAll();
+        boxReferencesDirty = true;
         throw error;
       } finally {
-        savingValue = false;
-        // Subscribers disable inline controls while a value is being saved.
-        notifyAll();
+        pendingSaves = Math.max(0, pendingSaves - 1);
+        savingValue = pendingSaves > 0;
+        // One targeted refresh restores controls after persistence or rollback.
+        notifyChanged(entries.map(([fieldKey]) => fieldKey));
+        if (persisted) notifyCompendiumAvailability();
       }
     },
     subscribe(fieldKey, update) {
@@ -662,16 +708,32 @@ function createNumericFieldRuntime(
       group.add(update);
       listeners.set(fieldKey, group);
     },
-    subscribeAll(update) {
-      allListeners.add(update);
+    subscribeFields(fieldKeys, update) {
+      for (const fieldKey of new Set(fieldKeys.filter((key) => typeof key === 'string' && key.length > 0))) {
+        runtime.subscribe(fieldKey, update);
+      }
     },
-    refreshAll() {
-      notifyAll();
+    subscribeField(field, update) {
+      runtime.subscribeFields([field.key, ...fieldFormulaDependencyKeys(field, fields, layout)], update);
+    },
+    subscribeFormula(formula, update) {
+      runtime.subscribeFields(tableFormulaReferencedFieldKeys(patternDependencyExpression(formula), fields), update);
+    },
+    refreshFields(fieldKeys) {
+      boxReferencesDirty = true;
+      notifyChanged(fieldKeys);
+      notifyCompendiumAvailability();
     },
     refreshEntryList(fieldKey) {
       const renderers = entryListRenderers.get(fieldKey);
       if (!renderers) return;
       for (const refresh of Array.from(renderers)) refresh();
+    },
+    refreshLayout() {
+      layoutRefreshHandler?.();
+    },
+    registerLayoutRefresh(update) {
+      layoutRefreshHandler = update;
     },
     getCurrentData() {
       // The owning StatblockRenderSurface updates its source binding only after
@@ -1469,10 +1531,7 @@ function createInlineNumericFieldValue(
     }, options.preserveDisplayFormatting === false ? undefined : value);
   }
 
-  if (!options.displayElement) {
-    runtime?.subscribe(field.key, redraw);
-    runtime?.subscribeAll(redraw);
-  }
+  if (!options.displayElement) runtime?.subscribeField(field, redraw);
   return slot.slot;
 }
 
@@ -2165,7 +2224,7 @@ function createInlineTextFieldValue(
       };
     }, display);
   }
-  if (formulaBackedDice) runtime?.subscribeAll(redraw);
+  if (formulaBackedDice) runtime?.subscribeField(field, redraw);
   else runtime?.subscribe(field.key, redraw);
   return slot.slot;
 }
@@ -2673,33 +2732,143 @@ function sampleHeader(
   return headerNode;
 }
 
-function expandedPattern(pattern: unknown, sample: JsonRecord): string | null {
-  return expandStatblockPattern(pattern, sample, readablePreviewValue);
+function expandedPattern(pattern: unknown, sample: JsonRecord, lookups?: unknown): string | null {
+  return expandStatblockPattern(pattern, sample, readablePreviewValue, lookups);
 }
 
-function renderTitle(app: App, markdownComponent: Component, sourcePath: string, block: ForgeBlock, fields: readonly ForgeField[], sample: JsonRecord, numericRuntime?: NumericFieldRuntime): HTMLElement {
+/**
+ * Atlas-style Patterns read the current value of tracked Number Fields. That
+ * value is stored separately from the Field's maximum in
+ * `__forgeResourceValues`, so expose it under the Field key while expanding a
+ * Pattern (including Text blocks, not only Stat blocks).
+ */
+function sampleForPattern(
+  sample: JsonRecord,
+  fields: readonly ForgeField[],
+  sourceBlocks: readonly ForgeBlock[],
+  header: JsonRecord | undefined,
+  numericRuntime?: NumericFieldRuntime,
+): JsonRecord {
+  return sampleWithTrackedNumberValues(
+    sample,
+    fields,
+    (source) => numericRuntime?.value(source, sample) ?? numberValue(valueOf(sample, source.key)),
+    sourceBlocks,
+    header,
+  );
+}
+
+function expandBlockPattern(
+  pattern: unknown,
+  sample: JsonRecord,
+  lookups: unknown,
+  fields: readonly ForgeField[],
+  sourceBlocks: readonly ForgeBlock[],
+  header: JsonRecord | undefined,
+  numericRuntime?: NumericFieldRuntime,
+): string | null {
+  return expandedPattern(pattern, sampleForPattern(sample, fields, sourceBlocks, header, numericRuntime), lookups);
+}
+
+/**
+ * Subscribe to a computed Forge Lookup Field and to the separate current value
+ * store when its source is a tracked Number Field. Ordinary Field dependencies
+ * are expanded transitively by NumericFieldRuntime's dependency index.
+ */
+function subscribeForgeLookupField(
+  field: ForgeField | undefined,
+  layout: ForgeLayoutDocument,
+  fields: readonly ForgeField[],
+  sourceBlocks: readonly ForgeBlock[],
+  header: JsonRecord | undefined,
+  numericRuntime: NumericFieldRuntime | undefined,
+  update: () => void,
+): void {
+  if (!field || !numericRuntime) return;
+  const definition = forgeLookupDefinitionForField(layout, field);
+  if (!definition) return;
+  numericRuntime.subscribeField(field, update);
+  // A tracked Number may be used either as the Lookup source or inside a
+  // numeric threshold Formula. Both cases read the separate current-value
+  // store, so subscribe to that store for every tracked dependency.
+  const dependencyKeys = new Set(forgeLookupDependencyKeys(
+    definition,
+    new Set(fields.map((candidate) => candidate.key)),
+  ));
+  const trackedDependencies = forgeTrackedResourceDefinitionsFor(fields, sourceBlocks, header)
+    .filter((resource) => dependencyKeys.has(resource.field.key));
+  if (trackedDependencies.length > 0) {
+    numericRuntime.subscribe(FORGE_RESOURCE_VALUES_KEY, update);
+    for (const resource of trackedDependencies) numericRuntime.subscribeField(resource.maxField, update);
+  }
+}
+
+/** Subscribe to Pattern Fields and to the separate current values of tracked Fields it reads. */
+function subscribeBlockPattern(
+  pattern: unknown,
+  fields: readonly ForgeField[],
+  sourceBlocks: readonly ForgeBlock[],
+  header: JsonRecord | undefined,
+  numericRuntime: NumericFieldRuntime | undefined,
+  update: () => void,
+  layout?: ForgeLayoutDocument,
+): void {
+  if (typeof pattern !== 'string' || !pattern.trim() || !numericRuntime) return;
+  numericRuntime.subscribeFormula(pattern, update);
+  const referenced = new Set(tableFormulaReferencedFieldKeys(patternDependencyExpression(pattern), fields));
+  const trackedResources = forgeTrackedResourceDefinitionsFor(fields, sourceBlocks, header)
+    .filter((resource) => referenced.has(resource.field.key));
+  if (layout) {
+    for (const fieldKey of referenced) {
+      const referencedField = fieldOf(fields, fieldKey);
+      if (isForgeLookupField(layout, referencedField)) {
+        subscribeForgeLookupField(referencedField, layout, fields, sourceBlocks, header, numericRuntime, update);
+      }
+    }
+  }
+  if (trackedResources.length === 0) return;
+  numericRuntime.subscribe(FORGE_RESOURCE_VALUES_KEY, update);
+  for (const resource of trackedResources) numericRuntime.subscribeField(resource.maxField, update);
+}
+
+function renderTitle(app: App, markdownComponent: Component, sourcePath: string, block: ForgeBlock, fields: readonly ForgeField[], sample: JsonRecord, layout: ForgeLayoutDocument, numericRuntime?: NumericFieldRuntime, lookups?: unknown, sourceBlocks: readonly ForgeBlock[] = [], header?: JsonRecord): HTMLElement {
   const raw = valueOf(sample, block.field);
-  const pattern = expandedPattern(block.pattern, sample);
+  const pattern = expandBlockPattern(block.pattern, sample, lookups, fields, sourceBlocks, header, numericRuntime);
   const value = pattern ?? readablePreviewValue(raw);
   const level = Math.max(1, Math.min(3, Math.floor(Number(block.level) || 2)));
   const title = element(`h${level}` as 'h1' | 'h2' | 'h3', `atlas-sb-heading statblock-forge__preview-title level-${level}`);
   title.dataset.level = String(level);
   const field = fieldOf(fields, block.field);
-  if (pattern === null && (field?.type === 'dice' && hasDiceFieldFormula(field) || isInlineTextField(field) && numericRuntime?.canEdit)) title.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field!, sample, numericRuntime));
+  const computedLookup = isForgeLookupField(layout, field);
+  if (pattern === null && !computedLookup && (field?.type === 'dice' && hasDiceFieldFormula(field) || isInlineTextField(field) && numericRuntime?.canEdit)) title.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field!, sample, numericRuntime));
   else if (pattern === null && field?.type === 'markdown' && value) renderAtlasMarkdown(app, markdownComponent, sourcePath, title, value);
   else title.textContent = value || '—';
   if (pattern !== null) {
-    numericRuntime?.subscribeAll(() => {
-      const next = expandedPattern(block.pattern, sample);
-      if (next !== null && title.textContent !== next) title.textContent = next;
-    });
+    const updatePattern = (): void => {
+      const next = expandBlockPattern(block.pattern, sample, lookups, fields, sourceBlocks, header, numericRuntime);
+      if (next !== null && title.textContent !== next) {
+        title.textContent = next;
+        numericRuntime?.refreshLayout();
+      }
+    };
+    subscribeBlockPattern(block.pattern, fields, sourceBlocks, header, numericRuntime, updatePattern, layout);
+  } else if (computedLookup && field) {
+    const updateLookup = (): void => {
+      const next = readablePreviewValue(valueOf(sample, field.key));
+      if (title.textContent !== next) {
+        title.textContent = next || '—';
+        numericRuntime?.refreshLayout();
+      }
+    };
+    subscribeForgeLookupField(field, layout, fields, sourceBlocks, header, numericRuntime, updateLookup);
   }
   return title;
 }
 
-function renderStat(app: App, markdownComponent: Component, sourcePath: string, block: ForgeBlock, fields: readonly ForgeField[], sample: JsonRecord, layout: ForgeLayoutDocument, sourceBlocks: readonly ForgeBlock[], header?: JsonRecord, numericRuntime?: NumericFieldRuntime): HTMLElement {
+function renderStat(app: App, markdownComponent: Component, sourcePath: string, block: ForgeBlock, fields: readonly ForgeField[], sample: JsonRecord, layout: ForgeLayoutDocument, sourceBlocks: readonly ForgeBlock[], header?: JsonRecord, numericRuntime?: NumericFieldRuntime, lookups?: unknown): HTMLElement {
   const key = typeof block.field === 'string' ? block.field : '';
   const field = fieldOf(fields, key);
+  const computedLookup = isForgeLookupField(layout, field);
   const readNumber = (source: ForgeField): number | null => isFormulaCapableNumericField(source) && numericRuntime
     ? numericRuntime.value(source, sample)
     : numberValue(valueOf(sample, source.key));
@@ -2707,9 +2876,8 @@ function renderStat(app: App, markdownComponent: Component, sourcePath: string, 
     ? trackedNumberDisplayForField(field, fields, sample, readNumber, sourceBlocks, header)
     : null;
   // Atlas Patterns read a tracked Number's current value, not its maximum.
-  const patternSample = trackedValue ? { ...sample, [key]: trackedValue.current } : sample;
   const raw = trackedValue ? trackedValue.current : valueOf(sample, key);
-  const pattern = expandedPattern(block.pattern, patternSample);
+  const pattern = expandBlockPattern(block.pattern, sample, lookups, fields, sourceBlocks, header, numericRuntime);
   const signedRaw = block.display === 'signed' && typeof raw === 'number' && raw > 0 ? `+${raw}` : raw;
   const value = pattern ?? withUnit(signedRaw, field);
   // No Label is a block-level presentation choice. It overrides both a Field
@@ -2721,7 +2889,7 @@ function renderStat(app: App, markdownComponent: Component, sourcePath: string, 
   const isNumericField = field !== undefined && (field.type === 'number' || field.type === 'rating');
   const labelNode = label ? markInlineFieldNameForEdit(
     element('span', 'atlas-sb-label statblock-forge__preview-stat-label', label),
-    field, numericRuntime, pattern === null && (isNumericField || isInlineTextField(field)),
+    field, numericRuntime, pattern === null && !computedLookup && (isNumericField || isInlineTextField(field)),
   ) : undefined;
   const valueNode = element('span', 'atlas-sb-value statblock-forge__preview-stat-value');
   let trackedCurrentText: Text | null = null;
@@ -2730,15 +2898,148 @@ function renderStat(app: App, markdownComponent: Component, sourcePath: string, 
   let trackedMaximumEditor: HTMLElement | null = null;
   let trackedDecreaseButton: HTMLButtonElement | null = null;
   let trackedIncreaseButton: HTMLButtonElement | null = null;
-  const changeTrackedCurrent = (delta: number): void => {
-    if (!numericRuntime?.canEdit || !field || field.type !== 'number' || numericRuntime.isSaving) return;
-    const latest = trackedNumberDisplayForField(field, fields, sample, readNumber, sourceBlocks, header);
-    if (!latest) return;
-    const nextCurrent = Math.max(0, Math.min(latest.maximum, latest.current + delta));
-    if (nextCurrent === latest.current) return;
-    const nextData: JsonRecord = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
-    if (!setForgeTrackedResourceCurrent(nextData, field.key, nextCurrent)) return;
-    void numericRuntime.setBaseValue(FORGE_RESOURCE_VALUES_KEY, nextData[FORGE_RESOURCE_VALUES_KEY]).catch(() => undefined);
+  const changeTrackedCurrent = async (delta: number): Promise<boolean> => {
+    if (!numericRuntime?.canEdit || !field || field.type !== 'number' || numericRuntime.isSaving) return false;
+    // Read the runtime's live data rather than the render snapshot. A held
+    // gesture can outlive a refresh, and each repeat must build on the value
+    // written by the previous step instead of reusing a stale Resource value.
+    const liveSample = numericRuntime.getCurrentData();
+    const latest = trackedNumberDisplayForField(
+      field,
+      fields,
+      liveSample,
+      (source) => numericRuntime.value(source, liveSample) ?? numberValue(valueOf(liveSample, source.key)),
+      sourceBlocks,
+      header,
+    );
+    if (!latest) return false;
+    const nextCurrent = steppedGaugeValue(latest.current, latest.maximum, delta < 0 ? -1 : 1, Math.abs(delta));
+    if (nextCurrent === null || nextCurrent === latest.current) return false;
+    const nextData: JsonRecord = { [FORGE_RESOURCE_VALUES_KEY]: liveSample[FORGE_RESOURCE_VALUES_KEY] };
+    if (!setForgeTrackedResourceCurrent(nextData, field.key, nextCurrent)) return false;
+    try {
+      await numericRuntime.setBaseValue(FORGE_RESOURCE_VALUES_KEY, nextData[FORGE_RESOURCE_VALUES_KEY]);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const bindTrackedNumberStepButton = (button: HTMLButtonElement, direction: -1 | 1): void => {
+    // Match Gauge's extended press: a short tap changes one point; after the
+    // hold threshold, the value changes by ten and repeats while held.
+    const holdDelayMs = 420;
+    const repeatDelayMs = 160;
+    const gestureKey = `${block.id}::tracked-number::${key}::${direction}`;
+
+    const clearGestureTimers = (gesture: GaugePointerGesture): void => {
+      if (gesture.holdTimer !== null) window.clearTimeout(gesture.holdTimer);
+      if (gesture.repeatTimer !== null) window.clearTimeout(gesture.repeatTimer);
+      gesture.holdTimer = null;
+      gesture.repeatTimer = null;
+    };
+    const removeGesture = (gesture: GaugePointerGesture): void => {
+      clearGestureTimers(gesture);
+      gesture.detachListeners();
+      if (gesture.suppressionTimer !== null) window.clearTimeout(gesture.suppressionTimer);
+      gesture.suppressionTimer = null;
+      if (gaugePointerGestures.get(gesture.key) === gesture) gaugePointerGestures.delete(gesture.key);
+    };
+    const finishGesture = (gesture: GaugePointerGesture, cancelled: boolean): void => {
+      if (!gesture.pointerDown) return;
+      gesture.pointerDown = false;
+      clearGestureTimers(gesture);
+      gesture.detachListeners();
+      if (!cancelled) {
+        const releaseStep = gaugePointerReleaseStep(gesture.longPressTriggered);
+        if (releaseStep !== null) void gesture.changeCurrent(gesture.direction * releaseStep);
+      }
+      // Consume the browser's follow-up click so pointerup never adds a
+      // second point after either the tap or the held adjustment.
+      gesture.suppressClick = true;
+      if (gesture.suppressionTimer !== null) window.clearTimeout(gesture.suppressionTimer);
+      gesture.suppressionTimer = window.setTimeout(() => removeGesture(gesture), 1500);
+    };
+    const performHeldStep = async (gesture: GaugePointerGesture): Promise<void> => {
+      if (!gesture.pointerDown) return;
+      if (numericRuntime?.isSaving) {
+        gesture.repeatTimer = window.setTimeout(() => {
+          gesture.repeatTimer = null;
+          void performHeldStep(gesture);
+        }, repeatDelayMs);
+        return;
+      }
+      const changed = await gesture.changeCurrent(gesture.direction * 10);
+      if (!gesture.pointerDown) return;
+      // Stop at the minimum/maximum, while keeping the gesture alive long
+      // enough to suppress the native click generated on release.
+      if (!changed) return;
+      gesture.repeatTimer = window.setTimeout(() => {
+        gesture.repeatTimer = null;
+        void performHeldStep(gesture);
+      }, repeatDelayMs);
+    };
+    function onPointerUp(event: PointerEvent): void {
+      const gesture = gaugePointerGestures.get(gestureKey);
+      if (!gesture || event.pointerId !== gesture.pointerId) return;
+      finishGesture(gesture, false);
+    }
+    function onPointerCancel(event: PointerEvent): void {
+      const gesture = gaugePointerGestures.get(gestureKey);
+      if (!gesture || event.pointerId !== gesture.pointerId) return;
+      finishGesture(gesture, true);
+    }
+    function onWindowBlur(): void {
+      const gesture = gaugePointerGestures.get(gestureKey);
+      if (gesture) finishGesture(gesture, true);
+    }
+
+    button.title = numericRuntime?.language === 'pt-BR'
+      ? 'Clique para alterar 1 ponto; segure para alterar 10 por vez'
+      : 'Click to change by 1; hold to change by 10';
+    button.addEventListener('pointerdown', (event: PointerEvent) => {
+      if (button.disabled || (event.pointerType === 'mouse' && event.button !== 0)) return;
+      const previous = gaugePointerGestures.get(gestureKey);
+      if (previous) removeGesture(previous);
+      const gesture: GaugePointerGesture = {
+        key: gestureKey,
+        pointerId: event.pointerId,
+        direction,
+        pointerDown: true,
+        longPressTriggered: false,
+        suppressClick: true,
+        holdTimer: null,
+        repeatTimer: null,
+        suppressionTimer: null,
+        detachListeners: () => {
+          window.removeEventListener('pointerup', onPointerUp, true);
+          window.removeEventListener('pointercancel', onPointerCancel, true);
+          window.removeEventListener('blur', onWindowBlur, true);
+        },
+        changeCurrent: changeTrackedCurrent,
+      };
+      gaugePointerGestures.set(gestureKey, gesture);
+      window.addEventListener('pointerup', onPointerUp, true);
+      window.addEventListener('pointercancel', onPointerCancel, true);
+      window.addEventListener('blur', onWindowBlur, true);
+      gesture.holdTimer = window.setTimeout(() => {
+        gesture.holdTimer = null;
+        if (!gesture.pointerDown) return;
+        gesture.longPressTriggered = true;
+        void performHeldStep(gesture);
+      }, holdDelayMs);
+    });
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const gesture = gaugePointerGestures.get(gestureKey);
+      const clickStep = gaugeClickStepAfterPointerRelease(Boolean(gesture?.suppressClick));
+      if (clickStep === null) {
+        if (gesture) removeGesture(gesture);
+        return;
+      }
+      // Keyboard activation has no pointer sequence and remains a one-point step.
+      void changeTrackedCurrent(direction * clickStep);
+    });
   };
   const refreshTrackedDisplay = (): void => {
     if (!field || field.type !== 'number' || !trackedCurrentText || !trackedMaximumText) return;
@@ -2781,20 +3082,12 @@ function renderStat(app: App, markdownComponent: Component, sourcePath: string, 
       trackedDecreaseButton.type = 'button';
       trackedDecreaseButton.setAttribute('aria-label', numericRuntime.language === 'pt-BR' ? `Diminuir ${field?.label || key}` : `Decrease ${field?.label || key}`);
       trackedDecreaseButton.disabled = trackedValue.current <= 0 || numericRuntime.isSaving;
-      trackedDecreaseButton.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        changeTrackedCurrent(-1);
-      });
+      bindTrackedNumberStepButton(trackedDecreaseButton, -1);
       trackedIncreaseButton = element('button', 'atlas-sb-counter__step statblock-forge__tracked-number-step', '+') as HTMLButtonElement;
       trackedIncreaseButton.type = 'button';
       trackedIncreaseButton.setAttribute('aria-label', numericRuntime.language === 'pt-BR' ? `Aumentar ${field?.label || key}` : `Increase ${field?.label || key}`);
       trackedIncreaseButton.disabled = trackedValue.current >= trackedValue.maximum || numericRuntime.isSaving;
-      trackedIncreaseButton.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        changeTrackedCurrent(1);
-      });
+      bindTrackedNumberStepButton(trackedIncreaseButton, 1);
       stepper.append(trackedDecreaseButton, trackedCurrentText, trackedMaximumContainer, trackedIncreaseButton);
       trackedNode.append(stepper);
     } else {
@@ -2804,18 +3097,27 @@ function renderStat(app: App, markdownComponent: Component, sourcePath: string, 
     if (trackedValue.maxField.key === field?.key && numericRuntime?.canEdit) refreshTrackedDisplay();
   } else if (pattern === null && isNumericField && field) valueNode.append(renderNumericFieldValue(field, sample, numericRuntime, block.display === 'signed'));
   else if (pattern === null && field?.type === 'dice' && hasDiceFieldFormula(field)) valueNode.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
-  else if (pattern === null && isInlineTextField(field) && numericRuntime?.canEdit) valueNode.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
+  else if (pattern === null && !computedLookup && isInlineTextField(field) && numericRuntime?.canEdit) valueNode.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
   else if (pattern === null && field?.type === 'markdown' && value) renderAtlasMarkdown(app, markdownComponent, sourcePath, valueNode, value);
   else valueNode.textContent = value;
   const syncRollableValue = (): void => {
     if (trackedCurrentText) refreshTrackedDisplay();
+    if (pattern === null && computedLookup && field) {
+      const next = readablePreviewValue(valueOf(sample, key));
+      if (valueNode.textContent !== next) {
+        valueNode.textContent = next || '—';
+        numericRuntime?.refreshLayout();
+      }
+    }
     if (pattern !== null) {
       const nextTracked = field?.type === 'number'
         ? trackedNumberDisplayForField(field, fields, sample, readNumber, sourceBlocks, header)
         : null;
-      const nextSample = nextTracked ? { ...sample, [key]: nextTracked.current } : sample;
-      const next = expandedPattern(block.pattern, nextSample);
-      if (next !== null && valueNode.textContent !== next) valueNode.textContent = next;
+      const next = expandBlockPattern(block.pattern, sample, lookups, fields, sourceBlocks, header, numericRuntime);
+      if (next !== null && valueNode.textContent !== next) {
+        valueNode.textContent = next;
+        numericRuntime?.refreshLayout();
+      }
     }
     const rollText = trackedCurrentText ? trackedCurrentText.data : (valueNode.textContent ?? '');
     const rollFormula = rollableBonusFormula(rollText, block.rollable);
@@ -2825,13 +3127,13 @@ function renderStat(app: App, markdownComponent: Component, sourcePath: string, 
   syncRollableValue();
   if (numericRuntime && trackedValue) {
     numericRuntime.subscribe(FORGE_RESOURCE_VALUES_KEY, syncRollableValue);
-    numericRuntime.subscribe(trackedValue.maxField.key, syncRollableValue);
-    numericRuntime.subscribeAll(syncRollableValue);
+    numericRuntime.subscribeField(trackedValue.maxField, syncRollableValue);
+    if (field) numericRuntime.subscribeField(field, syncRollableValue);
   }
-  if (pattern !== null) numericRuntime?.subscribeAll(syncRollableValue);
+  if (pattern !== null) subscribeBlockPattern(block.pattern, fields, sourceBlocks, header, numericRuntime, syncRollableValue, layout);
+  else if (computedLookup && field) subscribeForgeLookupField(field, layout, fields, sourceBlocks, header, numericRuntime, syncRollableValue);
   else if (field && numericRuntime && (field.type === 'number' || field.type === 'rating')) {
-    numericRuntime.subscribe(field.key, syncRollableValue);
-    numericRuntime.subscribeAll(syncRollableValue);
+    numericRuntime.subscribeField(field, syncRollableValue);
   }
   if (labelAboveValue) {
     // Above Label means the value precedes its descriptor in the vertical pair.
@@ -2966,13 +3268,12 @@ function renderMetric(
           syncRollableMetric();
         };
         // Metric formulas can reference Checkboxes and Selection options directly.
-        if (formula) numericRuntime?.subscribeAll(redraw);
+        if (formula) numericRuntime?.subscribeFormula(formula, redraw);
         else if (diceField && numericRuntime) {
-          if (formulaBackedDice) numericRuntime.subscribeAll(syncDiceMetric);
+          if (formulaBackedDice) numericRuntime.subscribeField(diceField, syncDiceMetric);
           else numericRuntime.subscribe(diceField.key, syncDiceMetric);
         } else if (field && numericRuntime && isFormulaCapableNumericField(field)) {
-          numericRuntime.subscribe(field.key, syncRollableMetric);
-          numericRuntime.subscribeAll(syncRollableMetric);
+          numericRuntime.subscribeField(field, syncRollableMetric);
         }
         applyFieldTypographyToNode(cell, layout, field?.key);
         row.append(cell);
@@ -3841,9 +4142,9 @@ function renderTableFields(
 
   draw();
   if (runtime && (Object.keys(rowFormulaMap).length > 0 || Object.keys(columnFormulaMap).length > 0)) {
-    // Formula cells and the footer depend on other columns, so refresh the
-    // complete Table whenever any source Field changes outside this Table.
-    runtime.subscribeAll(draw);
+    const formulaDependencies = [...Object.values(rowFormulaMap), ...Object.values(columnFormulaMap)]
+      .flatMap((formula) => tableFormulaReferencedFieldKeys(formula, fields));
+    runtime.subscribeFields(formulaDependencies, draw);
   }
   if (typeof ResizeObserver !== 'undefined' && equalColumnCount > 0) {
     forgeTableColumnResizeObservers.get(wrapper)?.disconnect();
@@ -4048,7 +4349,12 @@ function createInlineListFieldValue(
         const snapshot = [...items];
         lastWrite = lastWrite.then(async () => {
           try {
-            await runtime.setBaseValue(field.key, snapshot);
+            const write = runtime.setBaseValue(field.key, snapshot);
+            // List length can change a Tags block's automatic row allocation.
+            // Repack immediately after the runtime applies its optimistic value,
+            // rather than waiting for the Vault write to finish.
+            runtime.refreshLayout();
+            await write;
             // Keep the newest chip and the input visible when a long List has
             // overflowed its bounded editor viewport.
             viewport.scrollTop = viewport.scrollHeight;
@@ -4061,6 +4367,7 @@ function createInlineListFieldValue(
             input.setAttribute('aria-invalid', 'true');
             items = inlineListItems(sample[field.key]);
             renderChips();
+            runtime.refreshLayout();
             return false;
           }
         });
@@ -4122,8 +4429,7 @@ function createInlineListFieldValue(
     }, display);
   }
   const refresh = (): void => { refreshEditor?.(); redraw(); };
-  runtime.subscribe(field.key, refresh);
-  runtime.subscribeAll(refresh);
+  runtime.subscribeField(field, refresh);
   return slot.slot;
 }
 
@@ -4199,7 +4505,7 @@ function renderEntryCounter(
           count.textContent = `${marks.filter(Boolean).length}/${maximum}`;
           mark.classList.toggle('is-filled', next[index] === true);
           mark.setAttribute('aria-pressed', next[index] ? 'true' : 'false');
-          numericRuntime?.refreshAll();
+          numericRuntime?.refreshFields([fieldKey]);
           onMaximumChange?.(fieldKey, entryIndex);
         });
         indicator.append(mark);
@@ -4228,7 +4534,7 @@ function renderEntryCounter(
       count.textContent = `${marks.filter(Boolean).length}/${maximum}`;
       decrement.disabled = maximum <= 1;
       increment.disabled = maximum >= 12;
-      numericRuntime?.refreshAll();
+      numericRuntime?.refreshFields([fieldKey]);
       onMaximumChange?.(fieldKey, entryIndex);
     });
     const increment = element('button', 'statblock-forge__ability-counter-max-button', '+');
@@ -4246,7 +4552,7 @@ function renderEntryCounter(
       count.textContent = `${marks.filter(Boolean).length}/${maximum}`;
       decrement.disabled = maximum <= 1;
       increment.disabled = maximum >= 12;
-      numericRuntime?.refreshAll();
+      numericRuntime?.refreshFields([fieldKey]);
       onMaximumChange?.(fieldKey, entryIndex);
     });
     increment.disabled = maximum >= 12;
@@ -5768,8 +6074,7 @@ function createInlinePairsFieldValue(
     }, display);
   }
   const refresh = (): void => { refreshEditor?.(); redraw(); };
-  runtime?.subscribe(field.key, refresh);
-  runtime?.subscribeAll(refresh);
+  runtime?.subscribeField(field, refresh);
   return slot.slot;
 }
 
@@ -5872,20 +6177,23 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
   if (trailingMaximum) track.append(trailingMaximum);
 
   const useGauge = block.look === 'gauge';
-  if (!useGauge) {
-    // Boxes must retain their intrinsic width so Mobile does not wrap earlier
-    // than Desktop merely because the containing flex item is narrower.
-    trackContent.setCssStyles({ flex: '0 0 auto', width: 'max-content', maxWidth: 'none' });
-  }
+  // Boxes use a responsive wrapping container. Their individual dimensions stay
+  // fixed, while the container is allowed to shrink to the available block width.
   let gaugeTrack: HTMLElement | null = null;
   let gaugeFill: HTMLElement | null = null;
   let gaugeSegmentsRoot: HTMLElement | null = null;
-  // drawTrack is declared outside the Gauge construction branch and updates
-  // this node after every value change, so it must live in the outer scope.
+  // drawTrack is declared after the Gauge setup block and updates this node.
+  // Keep the reference in the renderTrack scope so it remains available when
+  // the initial values are drawn and whenever the Track is refreshed.
   let gaugeValueNode: HTMLElement | null = null;
   const extraGaugeSegments = useGauge ? normalizeGaugeSegmentDefinitions(block.gaugeSegments, fields, fieldKey) : [];
   let gaugeMinus: HTMLButtonElement | null = null;
   let gaugePlus: HTMLButtonElement | null = null;
+  // Keep Box DOM nodes stable between clicks. Only the changed state/ARIA
+  // attributes are updated; event listeners and box elements are not rebuilt.
+  let renderedBoxesRoot: HTMLElement | null = null;
+  let renderedBoxNodes: HTMLElement[] = [];
+  let renderedBoxesMaximum = -1;
   if (useGauge) {
     // Gauge keeps its controls and meter mounted. This is important when the
     // bar itself opens the Number editor: a saved maximum must not replace the
@@ -6159,86 +6467,98 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
       return;
     }
 
-    trackContent.replaceChildren();
     // Atlas draws at most twelve 12px boxes per line, with 4px gaps, and
-    // switches to a gauge above 36 boxes. The class names intentionally match
-    // Atlas so its semantics remain familiar while Forge keeps its own scope.
-    const boxes = element('span', 'atlas-sb-track-boxes statblock-forge__track-boxes');
+    // switches to a gauge above 36 boxes. Preserve the DOM for a stable maximum.
+    if (!renderedBoxesRoot || renderedBoxesMaximum !== safeMax) {
+      const boxes = element('span', 'atlas-sb-track-boxes statblock-forge__track-boxes');
+      const boxNodes: HTMLElement[] = [];
+      if (safeMax === 0) {
+        // An explicit zero maximum is a real value, not an empty/missing Field.
+        const zero = element('span', 'statblock-forge__track-zero-value', '0');
+        zero.setAttribute('aria-hidden', 'true');
+        boxes.append(zero);
+      }
+      const canSet = Boolean(numericRuntime?.canEdit && field && isFormulaCapableNumericField(field));
+      for (let index = 0; index < safeMax; index += 1) {
+        const box = element(canSet ? 'button' : 'span', 'atlas-sb-track-box statblock-forge__track-box') as HTMLElement;
+        if (canSet) {
+          const button = box as HTMLButtonElement;
+          button.type = 'button';
+          button.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!numericRuntime || !field) return;
+            const latestFilled = Math.max(0, Math.floor(Number(track.dataset.currentValue) || 0));
+            if (usesAdvancedBoxStates) {
+              const nextStates = advanceForgeBoxStage(currentStageStates, index, clickStages, independent);
+              const nextCurrent = activeForgeBoxCount(nextStates);
+              const boxData: JsonRecord = { [FORGE_BOX_STATES_KEY]: sample[FORGE_BOX_STATES_KEY] };
+              if (!setForgeBoxStageStates(boxData, block.id, nextStates)) return;
+              const changes: Record<string, unknown> = { [FORGE_BOX_STATES_KEY]: boxData[FORGE_BOX_STATES_KEY] };
+              if (selfTracked) {
+                const resourceData: JsonRecord = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
+                if (!setForgeTrackedResourceCurrent(resourceData, fieldKey, nextCurrent)) return;
+                changes[FORGE_RESOURCE_VALUES_KEY] = resourceData[FORGE_RESOURCE_VALUES_KEY];
+              } else changes[fieldKey] = nextCurrent;
+              currentStageStates = nextStates;
+              void numericRuntime.setBaseValues(changes).catch(() => undefined);
+              return;
+            }
+            const next = latestFilled === index + 1 ? index : index + 1;
+            if (selfTracked) {
+              const nextData: JsonRecord = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
+              if (!setForgeTrackedResourceCurrent(nextData, fieldKey, next)) return;
+              void numericRuntime.setBaseValue(FORGE_RESOURCE_VALUES_KEY, nextData[FORGE_RESOURCE_VALUES_KEY]).catch(() => undefined);
+            } else {
+              void numericRuntime.setBaseValue(fieldKey, next).catch(() => undefined);
+            }
+          });
+        }
+        boxNodes.push(box);
+        boxes.append(box);
+      }
+      renderedBoxesRoot = boxes;
+      renderedBoxNodes = boxNodes;
+      renderedBoxesMaximum = safeMax;
+      trackContent.replaceChildren(boxes);
+    }
+
+    const boxes = renderedBoxesRoot;
     boxes.setAttribute('role', 'meter');
     boxes.setAttribute('aria-label', `${accessibleLabel}: ${safeFilled} de ${safeMax}`);
     boxes.setAttribute('aria-valuemin', '0');
     boxes.setAttribute('aria-valuemax', String(safeMax));
     boxes.setAttribute('aria-valuenow', String(safeFilled));
-    if (safeMax === 0) {
-      // An explicit zero maximum is a real value, not an empty/missing Field.
-      // Show the zero rather than forcing a phantom one-box track.
-      const zero = element('span', 'statblock-forge__track-zero-value', '0');
-      zero.setAttribute('aria-hidden', 'true');
-      boxes.append(zero);
-    }
+    boxes.dataset.clickStages = String(clickStages);
+    boxes.dataset.independent = String(independent);
     currentStageStates = usesAdvancedBoxStates
       ? forgeBoxStageStates(sample, block.id, safeMax, clickStages, safeFilled)
       : Array.from({ length: safeMax }, (_, index) => index < safeFilled ? 1 : 0);
-    boxes.dataset.clickStages = String(clickStages);
-    boxes.dataset.independent = String(independent);
-    for (let index = 0; index < safeMax; index += 1) {
+
+    for (let index = 0; index < renderedBoxNodes.length; index += 1) {
+      const box = renderedBoxNodes[index]!;
       const stage = currentStageStates[index] ?? 0;
       const marked = usesAdvancedBoxStates ? stage > 0 : index < safeFilled;
-      const canSet = Boolean(numericRuntime?.canEdit && field && isFormulaCapableNumericField(field));
-      const stageClass = usesAdvancedBoxStates ? ` is-stage-${stage}` : '';
-      const box = element(canSet ? 'button' : 'span', `atlas-sb-track-box statblock-forge__track-box${marked ? ' is-marked' : ''}${stageClass}`) as HTMLElement;
+      box.className = `atlas-sb-track-box statblock-forge__track-box${marked ? ' is-marked' : ''}${usesAdvancedBoxStates ? ` is-stage-${stage}` : ''}`;
       if (usesAdvancedBoxStates) box.dataset.stage = String(stage);
-      if (canSet) {
-        const button = box as HTMLButtonElement;
-        button.type = 'button';
-        button.setAttribute('aria-pressed', String(marked));
-        const isPortuguese = numericRuntime?.language === 'pt-BR';
+      else delete box.dataset.stage;
+      if (box instanceof HTMLButtonElement) {
+        box.setAttribute('aria-pressed', String(marked));
         const stageDescription = usesAdvancedBoxStates
           ? stage > 0
-            ? (isPortuguese ? `, etapa ${stage} de ${clickStages}` : `, stage ${stage} of ${clickStages}`)
-            : (isPortuguese ? ', vazio' : ', empty')
+            ? (numericRuntime?.language === 'pt-BR' ? `, etapa ${stage} de ${clickStages}` : `, stage ${stage} of ${clickStages}`)
+            : (numericRuntime?.language === 'pt-BR' ? ', vazio' : ', empty')
           : '';
-        button.setAttribute('aria-label', `${accessibleLabel}: ${index + 1} de ${safeMax}${stageDescription}`);
-        button.addEventListener('click', (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (!numericRuntime || !field || numericRuntime.isSaving) return;
-          if (usesAdvancedBoxStates) {
-            const nextStates = advanceForgeBoxStage(currentStageStates, index, clickStages, independent);
-            const nextCurrent = activeForgeBoxCount(nextStates);
-            const boxData: JsonRecord = { [FORGE_BOX_STATES_KEY]: sample[FORGE_BOX_STATES_KEY] };
-            if (!setForgeBoxStageStates(boxData, block.id, nextStates)) return;
-            const changes: Record<string, unknown> = { [FORGE_BOX_STATES_KEY]: boxData[FORGE_BOX_STATES_KEY] };
-            if (selfTracked) {
-              const resourceData: JsonRecord = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
-              if (!setForgeTrackedResourceCurrent(resourceData, fieldKey, nextCurrent)) return;
-              changes[FORGE_RESOURCE_VALUES_KEY] = resourceData[FORGE_RESOURCE_VALUES_KEY];
-            } else {
-              changes[fieldKey] = nextCurrent;
-            }
-            currentStageStates = nextStates;
-            void numericRuntime.setBaseValues(changes).catch(() => undefined);
-            return;
-          }
-          const next = safeFilled === index + 1 ? index : index + 1;
-          if (selfTracked) {
-            const nextData: JsonRecord = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
-            if (!setForgeTrackedResourceCurrent(nextData, fieldKey, next)) return;
-            void numericRuntime.setBaseValue(FORGE_RESOURCE_VALUES_KEY, nextData[FORGE_RESOURCE_VALUES_KEY]).then(() => { const latest = forgeTrackValues(readMaximum(), currentValue(), counts); drawTrack(latest.current, latest.maximum); }).catch(() => undefined);
-          } else {
-            void numericRuntime.setBaseValue(fieldKey, next).then(() => { const latest = forgeTrackValues(readMaximum(), currentValue(), counts); drawTrack(latest.current, latest.maximum); }).catch(() => undefined);
-          }
-        });
+        box.setAttribute('aria-label', `${accessibleLabel}: ${index + 1} de ${safeMax}${stageDescription}`);
       }
-      if (marked && usesAdvancedBoxStates && clickStages > 1) {
-        const color = stageColors[stage - 1];
-        if (color) box.setCssStyles({ backgroundColor: color, borderColor: color });
-      } else if (marked && appearance.trackFillColor) box.setCssStyles({ backgroundColor: appearance.trackFillColor });
-      else if (!marked && appearance.trackEmptyColor) box.setCssStyles({ backgroundColor: appearance.trackEmptyColor });
-      if (appearance.trackBorderColor) box.setCssStyles({ borderColor: appearance.trackBorderColor });
-      boxes.append(box);
+      const stageColor = marked && usesAdvancedBoxStates && clickStages > 1 ? stageColors[stage - 1] : undefined;
+      const fillColor = stageColor ?? (marked ? appearance.trackFillColor : appearance.trackEmptyColor);
+      if (fillColor) box.setCssStyles({ backgroundColor: fillColor });
+      else box.style.removeProperty('background-color');
+      if (stageColor || appearance.trackBorderColor) {
+        box.setCssStyles({ borderColor: appearance.trackBorderColor ?? stageColor! });
+      } else box.style.removeProperty('border-color');
     }
-    trackContent.append(boxes);
     // Keep the maximum immediately after the final box. Its value is the
     // actual maximum source Field and is edited in place when permitted.
     if (trailingMaximum) trailingMaximum.hidden = false;
@@ -6251,10 +6571,33 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
       currentStageStates = forgeBoxStageStates(sample, block.id, next.maximum, clickStages, next.current);
       drawTrack(next.current, next.maximum);
     };
-    numericRuntime.subscribe(field.key, redrawTrack);
-    if (maximumField && maximumField.key !== field.key) numericRuntime.subscribe(maximumField.key, redrawTrack);
-    numericRuntime.subscribe(FORGE_RESOURCE_VALUES_KEY, redrawTrack);
-    numericRuntime.subscribeAll(redrawTrack);
+    const trackDependencies = new Set<string>([FORGE_RESOURCE_VALUES_KEY]);
+    // A multi-stage click can change the selected stage without changing the
+    // number of active boxes (for example stage 1 -> stage 2). In that case
+    // the numeric Field value is identical, so the Track must also subscribe
+    // to its dedicated stage-metadata key to redraw on the same click.
+    if (usesAdvancedBoxStates) trackDependencies.add(FORGE_BOX_STATES_KEY);
+    if (field) {
+      trackDependencies.add(field.key);
+      for (const key of fieldFormulaDependencyKeys(field, fields)) trackDependencies.add(key);
+    }
+    if (maximumField) {
+      trackDependencies.add(maximumField.key);
+      for (const key of fieldFormulaDependencyKeys(maximumField, fields)) trackDependencies.add(key);
+    }
+    for (const segment of extraGaugeSegments) {
+      const segmentField = fields.find((candidate) => candidate.key === segment.field);
+      const segmentMaxField = segment.maxField ? fields.find((candidate) => candidate.key === segment.maxField) : undefined;
+      if (segmentField) {
+        trackDependencies.add(segmentField.key);
+        for (const key of fieldFormulaDependencyKeys(segmentField, fields)) trackDependencies.add(key);
+      }
+      if (segmentMaxField) {
+        trackDependencies.add(segmentMaxField.key);
+        for (const key of fieldFormulaDependencyKeys(segmentMaxField, fields)) trackDependencies.add(key);
+      }
+    }
+    numericRuntime.subscribeFields([...trackDependencies], redrawTrack);
   }
   return wrapper;
 }
@@ -6316,147 +6659,196 @@ function renderCounters(
     }
     if (numericRuntime?.canEdit) void numericRuntime.setBaseValue(field.key, next).catch(() => undefined);
   };
+  interface CounterRowDom {
+    rowIndex: number;
+    rowData: NonNullable<ReturnType<typeof counterRows>>[number];
+    decrease: HTMLButtonElement | null;
+    increase: HTMLButtonElement | null;
+    count: HTMLElement | null;
+    pips: HTMLElement | null;
+    pipNodes: HTMLElement[];
+    pipButtons: HTMLButtonElement[];
+  }
+  let renderedStructure = '';
+  let renderedRows: CounterRowDom[] = [];
   const draw = (): void => {
-    cells.replaceChildren();
     const rows = counterRows(valueOf(sample, block.field), field);
     if (rows === null) {
-      cells.append(element('span', 'statblock-forge__preview-score-mismatch', readablePreviewValue(valueOf(sample, block.field))));
+      if (renderedStructure !== '__invalid__') {
+        cells.replaceChildren(element('span', 'statblock-forge__preview-score-mismatch', readablePreviewValue(valueOf(sample, block.field))));
+        renderedStructure = '__invalid__';
+        renderedRows = [];
+      }
       return;
     }
     if (!rows.length) {
-      cells.append(markForgeUiText(element('span', 'statblock-forge__hint', 'Nenhum Counter configurado.'), 'Nenhum Counter configurado.'));
+      if (renderedStructure !== '__empty__') {
+        cells.replaceChildren(markForgeUiText(element('span', 'statblock-forge__hint', 'Nenhum Counter configurado.'), 'Nenhum Counter configurado.'));
+        renderedStructure = '__empty__';
+        renderedRows = [];
+      }
       return;
     }
     const rowsToRender = onlyRowIndex === undefined
       ? rows.map((rowData, rowIndex) => ({ rowData, rowIndex }))
       : rows[onlyRowIndex] ? [{ rowData: rows[onlyRowIndex]!, rowIndex: onlyRowIndex }] : [];
     if (onlyRowIndex !== undefined && rowsToRender.length === 0) {
-      cells.append(element('span', 'statblock-forge__table-slot-value', '—'));
+      if (renderedStructure !== '__missing_row__') {
+        cells.replaceChildren(element('span', 'statblock-forge__table-slot-value', '—'));
+        renderedStructure = '__missing_row__';
+        renderedRows = [];
+      }
       return;
     }
 
-    rowsToRender.forEach(({ rowData, rowIndex }) => {
-      const row = element('span', 'atlas-sb-counter statblock-forge__preview-counter-row');
-      const main = element('span', 'statblock-forge__preview-counter-main');
-      // Each Counter occupies one grid cell: its name is the first line and
-      // its indicators are rendered beneath that name in a separate row.
-      main.setCssStyles({ display: 'flex' });
-      main.setCssStyles({ flexDirection: 'column' });
-      main.setCssStyles({ flexWrap: 'nowrap' });
-      main.setCssStyles({ alignItems: 'center' });
-      main.setCssStyles({ justifyContent: 'center' });
-      main.setCssStyles({ gap: '0.28rem' });
-      main.setCssStyles({ width: '100%' });
-      main.setCssStyles({ minWidth: '0' });
-      main.setCssStyles({ maxWidth: '100%' });
-      // Counter names are optional. An empty name must remain visually empty;
-      // the generic text below is used only for accessible control labels.
-      const counterName = rowData.name.trim();
-      if (counterName) {
-        const name = element('span', 'statblock-forge__preview-counter-name', counterName);
-        name.setCssStyles({ display: 'block' });
-        name.setCssStyles({ width: '100%' });
-        name.setCssStyles({ lineHeight: '1' });
-        name.setCssStyles({ margin: '0' });
-        name.setCssStyles({ flex: '0 0 auto' });
-        row.append(name);
-      }
-      const showNumericValue = shouldShowCounterNumericValue(field?.showCounterValue === true, rowData.max);
-      const accessibleName = counterName || `Counter ${rowIndex + 1}`;
-      const setUsed = (used: number): void => persistUsed(rowIndex, used);
-      if (counterUsesNumericDisplay(rowData.max)) {
-        const stepper = element('span', 'atlas-sb-counter__stepper');
-        const decrease = element(isEditable ? 'button' : 'span', 'atlas-sb-counter__step', '−');
-        if (decrease instanceof HTMLButtonElement) {
-          decrease.type = 'button';
-          decrease.disabled = rowData.remaining <= 0;
-          decrease.setAttribute('aria-label', numericRuntime?.language === 'pt-BR' ? `Usar ${accessibleName}` : `Use ${accessibleName}`);
-          decrease.addEventListener('click', (event) => {
-            event.stopPropagation();
-            setUsed(rowData.used + 1);
-          });
+    // Names, maximums, display mode and pip count define structure. Ordinary
+    // clicks change only values/ARIA/classes, so the row and button DOM survive.
+    const structure = JSON.stringify(rowsToRender.map(({ rowData, rowIndex }) => [
+      rowIndex,
+      rowData.name,
+      rowData.max,
+      rowData.regain ?? '',
+      rowData.independentPips === true,
+      counterUsesNumericDisplay(rowData.max),
+      shouldShowCounterNumericValue(field?.showCounterValue === true, rowData.max),
+    ]));
+
+    if (structure !== renderedStructure) {
+      cells.replaceChildren();
+      renderedRows = [];
+      rowsToRender.forEach(({ rowData, rowIndex }) => {
+        const row = element('span', 'atlas-sb-counter statblock-forge__preview-counter-row');
+        const main = element('span', 'statblock-forge__preview-counter-main');
+        main.setCssStyles({
+          display: 'flex', flexDirection: 'column', flexWrap: 'nowrap', alignItems: 'center',
+          justifyContent: 'center', gap: '0.28rem', width: '100%', minWidth: '0', maxWidth: '100%',
+        });
+        const counterName = rowData.name.trim();
+        if (counterName) {
+          const name = element('span', 'statblock-forge__preview-counter-name', counterName);
+          name.setCssStyles({ display: 'block', width: '100%', lineHeight: '1', margin: '0', flex: '0 0 auto' });
+          row.append(name);
         }
-        const count = showNumericValue ? element('span', 'atlas-sb-counter__count statblock-forge__preview-counter-value', `${rowData.remaining} / ${rowData.max}`) : null;
-        const increase = element(isEditable ? 'button' : 'span', 'atlas-sb-counter__step', '+');
-        if (increase instanceof HTMLButtonElement) {
-          increase.type = 'button';
-          increase.disabled = rowData.used <= 0;
-          increase.setAttribute('aria-label', numericRuntime?.language === 'pt-BR' ? `Recuperar ${accessibleName}` : `Restore ${accessibleName}`);
-          increase.addEventListener('click', (event) => {
-            event.stopPropagation();
-            setUsed(rowData.used - 1);
-          });
-        }
-        stepper.append(decrease);
-        if (count) stepper.append(count);
-        stepper.append(increase);
-        main.append(stepper);
-      } else {
-        const pips = element('span', 'atlas-sb-counter__pips statblock-forge__preview-counter-pips');
-        pips.setCssStyles({ display: 'inline-flex' });
-        pips.setCssStyles({ flexWrap: 'wrap' });
-        pips.setCssStyles({ alignItems: 'center' });
-        pips.setCssStyles({ justifyContent: 'center' });
-        pips.setCssStyles({ gap: '0' });
-        pips.setCssStyles({ width: 'max-content' });
-        pips.setCssStyles({ maxWidth: '100%' });
-        pips.setCssStyles({ boxSizing: 'border-box' });
-        pips.setCssStyles({ margin: '0 auto' });
-        pips.setCssStyles({ lineHeight: '0' });
-        pips.setAttribute('role', isEditable ? 'group' : 'img');
-        pips.setAttribute('aria-label', `${accessibleName}: ${rowData.remaining}/${rowData.max}`);
-        for (let index = 0; index < rowData.max; index += 1) {
-          const left = rowData.independentPips === true && Array.isArray(rowData.pipStates)
-            ? rowData.pipStates[index] === true : index < rowData.remaining;
-          const pip = element('span', `atlas-sb-counter__pip${left ? ' is-left' : ''}`);
-          pip.setCssStyles({ borderColor: appearance.trackBorderColor ?? 'var(--forge-track-border, var(--forge-theme-track-border, var(--atlas-sb-track-box-color, var(--background-modifier-border))))' });
-          pip.setCssStyles({ backgroundColor: left
-            ? appearance.trackFillColor ?? 'var(--forge-track-fill, var(--forge-theme-track-fill, var(--atlas-sb-track-box-color, var(--interactive-accent))))'
-            : appearance.trackEmptyColor ?? 'var(--forge-track-empty, var(--forge-theme-track-empty, var(--background-primary)))' });
-          if (isEditable) {
-            const button = element('button', 'atlas-sb-counter__pip-button');
-            button.type = 'button';
-            button.setAttribute('aria-pressed', left ? 'true' : 'false');
-            button.setAttribute('aria-label', numericRuntime?.language === 'pt-BR'
-              ? `${accessibleName}, marcador ${index + 1} de ${rowData.max}`
-              : `${accessibleName}, pip ${index + 1} of ${rowData.max}`);
-            button.addEventListener('click', (event) => {
+        const showNumericValue = shouldShowCounterNumericValue(field?.showCounterValue === true, rowData.max);
+        const accessibleName = counterName || `Counter ${rowIndex + 1}`;
+        const state: CounterRowDom = {
+          rowIndex, rowData, decrease: null, increase: null, count: null, pips: null,
+          pipNodes: [], pipButtons: [],
+        };
+        if (counterUsesNumericDisplay(rowData.max)) {
+          const stepper = element('span', 'atlas-sb-counter__stepper');
+          const decrease = element(isEditable ? 'button' : 'span', 'atlas-sb-counter__step', '−');
+          if (decrease instanceof HTMLButtonElement) {
+            decrease.type = 'button';
+            decrease.setAttribute('aria-label', numericRuntime?.language === 'pt-BR' ? `Usar ${accessibleName}` : `Use ${accessibleName}`);
+            decrease.addEventListener('click', (event) => {
               event.stopPropagation();
-              if (rowData.independentPips === true && field) {
-                const next = updateInlineCounterPipValue(sample[field.key], field, rowIndex, index, !left);
-                if (onCounterValueChange) onCounterValueChange(next);
-                else if (numericRuntime?.canEdit) void numericRuntime.setBaseValue(field.key, next).catch(() => undefined);
-              } else {
-                const remaining = index < rowData.remaining ? index : index + 1;
-                setUsed(rowData.max - remaining);
-              }
+              persistUsed(state.rowIndex, state.rowData.used + 1);
             });
-            button.append(pip);
-            pips.append(button);
-          } else {
-            const hitbox = element('span', 'atlas-sb-counter__pip-hitbox');
-            hitbox.append(pip);
-            pips.append(hitbox);
+            state.decrease = decrease;
+          }
+          const count = showNumericValue ? element('span', 'atlas-sb-counter__count statblock-forge__preview-counter-value', `${rowData.remaining} / ${rowData.max}`) : null;
+          const increase = element(isEditable ? 'button' : 'span', 'atlas-sb-counter__step', '+');
+          if (increase instanceof HTMLButtonElement) {
+            increase.type = 'button';
+            increase.setAttribute('aria-label', numericRuntime?.language === 'pt-BR' ? `Recuperar ${accessibleName}` : `Restore ${accessibleName}`);
+            increase.addEventListener('click', (event) => {
+              event.stopPropagation();
+              persistUsed(state.rowIndex, state.rowData.used - 1);
+            });
+            state.increase = increase;
+          }
+          stepper.append(decrease);
+          if (count) { stepper.append(count); state.count = count; }
+          stepper.append(increase);
+          main.append(stepper);
+        } else {
+          const pips = element('span', 'atlas-sb-counter__pips statblock-forge__preview-counter-pips');
+          pips.setCssStyles({
+            display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center',
+            gap: '0', width: 'max-content', maxWidth: '100%', boxSizing: 'border-box', margin: '0 auto', lineHeight: '0',
+          });
+          pips.setAttribute('role', isEditable ? 'group' : 'img');
+          pips.setAttribute('aria-label', `${accessibleName}: ${rowData.remaining}/${rowData.max}`);
+          for (let index = 0; index < rowData.max; index += 1) {
+            const pip = element('span', 'atlas-sb-counter__pip');
+            if (isEditable) {
+              const button = element('button', 'atlas-sb-counter__pip-button') as HTMLButtonElement;
+              button.type = 'button';
+              button.setAttribute('aria-label', numericRuntime?.language === 'pt-BR'
+                ? `${accessibleName}, marcador ${index + 1} de ${rowData.max}`
+                : `${accessibleName}, pip ${index + 1} of ${rowData.max}`);
+              button.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const current = state.rowData;
+                if (current.independentPips === true && field) {
+                  const isLeft = button.getAttribute('aria-pressed') === 'true';
+                  const next = updateInlineCounterPipValue(sample[field.key], field, state.rowIndex, index, !isLeft);
+                  if (onCounterValueChange) onCounterValueChange(next);
+                  else if (numericRuntime?.canEdit) void numericRuntime.setBaseValue(field.key, next).catch(() => undefined);
+                } else {
+                  const remaining = index < current.remaining ? index : index + 1;
+                  persistUsed(state.rowIndex, current.max - remaining);
+                }
+              });
+              button.append(pip);
+              pips.append(button);
+              state.pipButtons.push(button);
+            } else {
+              const hitbox = element('span', 'atlas-sb-counter__pip-hitbox');
+              hitbox.append(pip);
+              pips.append(hitbox);
+            }
+            state.pipNodes.push(pip);
+          }
+          state.pips = pips;
+          main.append(pips);
+          if (showNumericValue) {
+            const count = element('span', 'atlas-sb-counter__count statblock-forge__preview-counter-value', `${rowData.remaining} / ${rowData.max}`);
+            state.count = count;
+            main.append(count);
           }
         }
-        main.append(pips);
-        if (showNumericValue) main.append(element('span', 'atlas-sb-counter__count statblock-forge__preview-counter-value', `${rowData.remaining} / ${rowData.max}`));
-      }
-      row.append(main);
-      if (rowData.regain) {
-        const regain = element('small', 'atlas-sb-counter__regain', `Recupera: ${rowData.regain}`);
-        regain.dataset.forgeUiText = `Recupera: ${rowData.regain}`;
-        row.append(regain);
-      }
-      cells.append(row);
+        row.append(main);
+        if (rowData.regain) {
+          const regain = element('small', 'atlas-sb-counter__regain', `Recupera: ${rowData.regain}`);
+          regain.dataset.forgeUiText = `Recupera: ${rowData.regain}`;
+          row.append(regain);
+        }
+        cells.append(row);
+        renderedRows.push(state);
+      });
+      renderedStructure = structure;
+    }
+
+    // Fast path: update text, button states and pip classes without replacing
+    // any row, pip, listener or focusable element.
+    rowsToRender.forEach(({ rowData }, index) => {
+      const state = renderedRows[index];
+      if (!state) return;
+      state.rowData = rowData;
+      if (state.count) state.count.textContent = `${rowData.remaining} / ${rowData.max}`;
+      if (state.decrease) state.decrease.disabled = rowData.remaining <= 0;
+      if (state.increase) state.increase.disabled = rowData.used <= 0;
+      if (state.pips) state.pips.setAttribute('aria-label', `${rowData.name.trim() || `Counter ${state.rowIndex + 1}`}: ${rowData.remaining}/${rowData.max}`);
+      state.pipNodes.forEach((pip, pipIndex) => {
+        const left = rowData.independentPips === true && Array.isArray(rowData.pipStates)
+          ? rowData.pipStates[pipIndex] === true : pipIndex < rowData.remaining;
+        pip.className = `atlas-sb-counter__pip${left ? ' is-left' : ''}`;
+        pip.setCssStyles({
+          borderColor: appearance.trackBorderColor ?? 'var(--forge-track-border, var(--forge-theme-track-border, var(--atlas-sb-track-box-color, var(--background-modifier-border))))',
+          backgroundColor: left
+            ? appearance.trackFillColor ?? 'var(--forge-track-fill, var(--forge-theme-track-fill, var(--atlas-sb-track-box-color, var(--interactive-accent))))'
+            : appearance.trackEmptyColor ?? 'var(--forge-track-empty, var(--forge-theme-track-empty, var(--background-primary)))',
+        });
+        const button = state.pipButtons[pipIndex];
+        if (button) button.setAttribute('aria-pressed', left ? 'true' : 'false');
+      });
     });
   };
 
   draw();
-  if (field?.type === 'counters' && numericRuntime) {
-    numericRuntime.subscribe(field.key, draw);
-    numericRuntime.subscribeAll(draw);
-  }
+  if (field?.type === 'counters' && numericRuntime) numericRuntime.subscribe(field.key, draw);
   return wrapper;
 }
 
@@ -7008,7 +7400,7 @@ function renderCheckboxes(
       const next = withCheckboxOptionValue(data, field, option.key, checkbox.checked);
       data[field.key] = next;
       syncCheckboxInputs();
-      const refreshDependentFields = (): void => numericRuntime?.refreshAll();
+      const refreshDependentFields = (): void => numericRuntime?.refreshFields([field.key]);
       const rollbackCheckboxValue = (): void => {
         if (hadPrevious) data[field.key] = previous;
         else delete data[field.key];
@@ -7063,6 +7455,7 @@ function renderLeafBlock(
   onImageFrameChange?: (blockId: string, frame: StatblockImageFrame) => void,
   header?: JsonRecord,
   sourceBlocks: readonly ForgeBlock[] = [],
+  templateLookups?: unknown,
 ): HTMLElement {
   const key = typeof block.field === 'string' ? block.field : '';
   const field = fieldOf(fields, key);
@@ -7084,33 +7477,38 @@ function renderLeafBlock(
       applyTextWithBasicMarkdown(heading, String(block.text ?? 'Novo título'));
       return heading;
     }
-    case 'title': return renderTitle(app, markdownComponent, sourcePath, block, fields, sample, numericRuntime);
+    case 'title': return renderTitle(app, markdownComponent, sourcePath, block, fields, sample, layout, numericRuntime, templateLookups, sourceBlocks, header);
     case 'line': {
       const keys = Array.isArray(block.fields) ? block.fields.filter((value): value is string => typeof value === 'string') : [];
       const line = element('div', 'statblock-forge__preview-line');
-      const pattern = expandedPattern(block.pattern, sample);
+      const pattern = expandBlockPattern(block.pattern, sample, templateLookups, fields, sourceBlocks, header, numericRuntime);
       if (pattern !== null) {
         line.textContent = pattern;
-        numericRuntime?.subscribeAll(() => {
-          const next = expandedPattern(block.pattern, sample);
-          if (next !== null && line.textContent !== next) line.textContent = next;
-        });
+        const updatePattern = (): void => {
+          const next = expandBlockPattern(block.pattern, sample, templateLookups, fields, sourceBlocks, header, numericRuntime);
+          if (next !== null && line.textContent !== next) {
+            line.textContent = next;
+            numericRuntime?.refreshLayout();
+          }
+        };
+        subscribeBlockPattern(block.pattern, fields, sourceBlocks, header, numericRuntime, updatePattern, layout);
       } else keys.forEach((fieldKey, index) => {
         if (index) line.append(document.createTextNode(typeof block.separator === 'string' ? block.separator : ' · '));
         const field = fieldOf(fields, fieldKey);
         const raw = sample[fieldKey];
         const useFormula = field?.type === 'number' || field?.type === 'rating';
+        const computedLookup = isForgeLookupField(layout, field);
         const label = isBlockLabelHidden(block) ? '' : fieldLabel(field, fieldKey);
         const fieldGroup = element('span', 'statblock-forge__preview-line-field');
         if (label) fieldGroup.append(markInlineFieldNameForEdit(
           element('strong', 'statblock-forge__preview-line-label', `${label} `),
-          field, numericRuntime, Boolean(field && (useFormula || isInlineTextField(field))),
+          field, numericRuntime, Boolean(field && (useFormula || !computedLookup && isInlineTextField(field))),
         ));
         if (useFormula && field) {
           fieldGroup.append(renderNumericFieldValue(field, sample, numericRuntime, false, 'statblock-forge__preview-line-value'));
         } else if (field?.type === 'dice' && hasDiceFieldFormula(field)) {
           fieldGroup.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime, 'statblock-forge__preview-line-value'));
-        } else if (isInlineTextField(field) && numericRuntime?.canEdit) {
+        } else if (!computedLookup && isInlineTextField(field) && numericRuntime?.canEdit) {
           fieldGroup.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime, 'statblock-forge__preview-line-value'));
         } else if (field?.type === 'markdown' && raw !== undefined && raw !== null && raw !== '') {
           const markdown = element('div', 'statblock-forge__preview-line-value atlas-sb-prose');
@@ -7118,14 +7516,21 @@ function renderLeafBlock(
           fieldGroup.append(markdown);
         } else {
           const value = readablePreviewValue(raw);
-          fieldGroup.append(element('span', 'statblock-forge__preview-line-value', value || '—'));
+          const valueNode = element('span', 'statblock-forge__preview-line-value', value || '—');
+          fieldGroup.append(valueNode);
+          if (isForgeLookupField(layout, field) && field) {
+            subscribeForgeLookupField(field, layout, fields, sourceBlocks, header, numericRuntime, () => {
+              valueNode.textContent = readablePreviewValue(valueOf(sample, field.key)) || '—';
+              numericRuntime?.refreshLayout();
+            });
+          }
         }
         applyFieldTypographyToNode(fieldGroup, layout, field?.key);
         line.append(fieldGroup);
       });
       return line;
     }
-    case 'stat': return renderStat(app, markdownComponent, sourcePath, block, fields, sample, layout, sourceBlocks, header, numericRuntime);
+    case 'stat': return renderStat(app, markdownComponent, sourcePath, block, fields, sample, layout, sourceBlocks, header, numericRuntime, templateLookups);
     case 'metric': return renderMetric(app, markdownComponent, sourcePath, block, fields, sample, layout, numericRuntime, Boolean(onScoreTableEdit));
     case 'scores': return renderScores(app, markdownComponent, sourcePath, block, sample, fields, layout, resolveImage, onScoreTableEdit
       ? (edit) => onScoreTableEdit(block.id, edit)
@@ -7140,14 +7545,36 @@ function renderLeafBlock(
       const textHeading = visibleFieldBlockLabel(block, block.heading, isFieldSource ? field : undefined, key, false, false);
       if (textHeading) wrapper.append(markInlineFieldNameForEdit(
         element('strong', 'statblock-forge__preview-block-heading', textHeading),
-        isFieldSource ? field : undefined, numericRuntime, isFieldSource && isInlineTextField(field),
+        isFieldSource ? field : undefined, numericRuntime, isFieldSource && !computedLookup && isInlineTextField(field),
       ));
-      const value = isFieldSource ? readablePreviewValue(valueOf(sample, key)) : block.text as string;
+      const pattern = expandBlockPattern(block.pattern, sample, templateLookups, fields, sourceBlocks, header, numericRuntime);
+      const computedLookup = isFieldSource && isForgeLookupField(layout, field);
+      const value = pattern ?? (isFieldSource ? readablePreviewValue(valueOf(sample, key)) : block.text as string);
       const content = element('div', 'atlas-sb-prose statblock-forge__preview-text-content');
-      if (isFieldSource && field?.type === 'dice' && hasDiceFieldFormula(field)) content.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
-      else if (isFieldSource && isInlineTextField(field) && numericRuntime?.canEdit) content.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
+      if (pattern !== null) {
+        const renderPattern = (): void => {
+          const next = expandBlockPattern(block.pattern, sample, templateLookups, fields, sourceBlocks, header, numericRuntime);
+          if (next === null) return;
+          content.replaceChildren();
+          renderAtlasMarkdown(app, markdownComponent, sourcePath, content, next);
+          numericRuntime?.refreshLayout();
+        };
+        renderPattern();
+        subscribeBlockPattern(block.pattern, fields, sourceBlocks, header, numericRuntime, renderPattern, layout);
+      } else if (isFieldSource && field?.type === 'dice' && hasDiceFieldFormula(field)) content.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
+      else if (isFieldSource && !computedLookup && isInlineTextField(field) && numericRuntime?.canEdit) content.append(createInlineTextFieldValue(app, markdownComponent, sourcePath, field, sample, numericRuntime));
       else if (value) renderAtlasMarkdown(app, markdownComponent, sourcePath, content, value);
       else markForgeUiText(content, 'Nenhum texto de exemplo.');
+      if (computedLookup && field) {
+        const renderLookup = (): void => {
+          const next = readablePreviewValue(valueOf(sample, field.key));
+          content.replaceChildren();
+          if (next) renderAtlasMarkdown(app, markdownComponent, sourcePath, content, next);
+          else markForgeUiText(content, 'Nenhum texto de exemplo.');
+          numericRuntime?.refreshLayout();
+        };
+        subscribeForgeLookupField(field, layout, fields, sourceBlocks, header, numericRuntime, renderLookup);
+      }
       wrapper.append(content);
       return wrapper;
     }
@@ -7324,6 +7751,7 @@ function renderBlockNode(
   insideTab = false,
   language: ForgeLanguage = 'en',
   uiState?: StatblockLayoutUiState,
+  nestingDepth = 0,
 ): HTMLElement {
   const node = element('div', `atlas-sb-item statblock-forge__preview-block is-${block.type}`);
   applyAtlasBlockFrame(node, block);
@@ -7345,19 +7773,180 @@ function renderBlockNode(
   applyGridPlacement(node, placement);
   // Every descendant Grid uses the root statblock's global tracks. Do not
   // shrink the grid's column count to the containing block's physical span.
-  if (block.type === 'section') node.append(renderSection(block, template, layout, sample, options, false, uiState));
-  else if (block.type === 'row') node.append(renderRow(block, template, layout, sample, options, uiState));
-  else if (block.type === 'tabs') node.append(renderTabs(block, template, layout, sample, options, uiState));
+  if (block.type === 'section') node.append(renderSection(block, template, layout, sample, options, false, uiState, nestingDepth));
+  else if (block.type === 'row') node.append(renderRow(block, template, layout, sample, options, uiState, nestingDepth));
+  else if (block.type === 'tabs') node.append(renderTabs(block, template, layout, sample, options, uiState, nestingDepth));
   else {
     const source = renderLeafBlock(
       options.app, options.markdownComponent!, options.sourcePath ?? '', block, template.fields, sample, layout, options.resolveImage, options.onScoreTableEdit,
-      options.interactiveCounters, insideTab, options.language ?? 'en', options.onAbilityCounterMaxChange, options.numericFieldRuntime, options.onFieldValueChange, options.onImageFieldAction, options.onImageBlockSelect, options.imageFrames, options.onImageFrameChange, template.header, template.layout.blocks,
+      options.interactiveCounters, insideTab, options.language ?? 'en', options.onAbilityCounterMaxChange, options.numericFieldRuntime, options.onFieldValueChange, options.onImageFieldAction, options.onImageBlockSelect, options.imageFrames, options.onImageFrameChange, template.header, template.layout.blocks, template.lookups,
     );
     node.append(source);
     applyFieldTypographyToNode(node, layout, boundField?.key);
     appendWhenEmptyFallback(node, source, block, sample, options);
   }
+  if (layout.blocks[block.id]?.adjustableHeight === true && options.onBlockHeightChange && uiState) {
+    attachStatblockBlockHeightHandle(node, block, layout, options, uiState, nestingDepth);
+  }
   return node;
+}
+
+/** Adds a note-local vertical resize grip. Layout updates use stable anchors,
+ * so Dense mode never compacts or shifts blocks sideways during this gesture. */
+function attachStatblockBlockHeightHandle(
+  node: HTMLElement,
+  block: ForgeBlock,
+  layout: ForgeLayoutDocument,
+  options: StatblockRenderOptions,
+  uiState: StatblockLayoutUiState,
+  nestingDepth = 0,
+): void {
+  if (node.querySelector(':scope > .statblock-forge__statblock-height-handle')) return;
+  // packPhysicalGrid() normalizes sparse-layout anchors by replacing each
+  // layout.blocks entry with a fresh object during the initial render and every
+  // subsequent placement pass. Resolve the current entry on demand instead of
+  // retaining a reference that becomes stale before the first pointer gesture.
+  const metadataForBlock = () => layout.blocks[block.id]
+    ?? (layout.blocks[block.id] = { span: 12, rows: 1, appearance: {} });
+  node.classList.add('has-statblock-height-handle', 'is-statblock-height-adjustable');
+  const handle = element('button', 'statblock-forge__statblock-height-handle');
+  // Parent and descendant blocks can share the same bottom-right coordinates
+  // when nested grids fill their container. Give each nesting level a distinct
+  // corner so resize hit targets never sit directly on top of one another.
+  const handlePositions = ['bottom-right', 'top-right', 'top-left', 'bottom-left'] as const;
+  const handlePosition = handlePositions[Math.abs(Math.trunc(nestingDepth)) % handlePositions.length] ?? 'bottom-right';
+  handle.classList.add(`is-height-handle-${handlePosition}`);
+  handle.dataset.forgeHeightHandleDepth = String(Math.max(0, Math.trunc(nestingDepth)));
+  handle.type = 'button';
+  handle.draggable = false;
+  handle.title = translateForgeText('Adjust block height', options.language ?? 'en');
+  handle.setAttribute('aria-label', translateForgeText('Adjust block height', options.language ?? 'en'));
+  handle.setAttribute('role', 'slider');
+  handle.setAttribute('aria-orientation', 'vertical');
+  handle.setAttribute('aria-valuemin', '1');
+  handle.setAttribute('aria-valuemax', String(MAX_BLOCK_ROWS));
+  handle.setAttribute('aria-roledescription', 'vertical resize handle');
+  handle.dataset.forgeBlockHeightResizeHandle = 'true';
+  handle.addEventListener('dragstart', (event) => event.preventDefault());
+
+  const currentRows = (): number => Math.max(
+    1,
+    Math.min(
+      MAX_BLOCK_ROWS,
+      Math.max(Number(metadataForBlock().rows) || 1, Number.parseInt(node.dataset.contentRows ?? '', 10) || 1),
+    ),
+  );
+  const announceRows = (rows: number): void => {
+    handle.setAttribute('aria-valuenow', String(rows));
+    handle.setAttribute('aria-valuetext', `${rows} ${rows === 1 ? 'row' : 'rows'}`);
+    handle.dataset.rows = String(rows);
+  };
+  const refreshLayout = (): void => {
+    for (const update of uiState.gridUpdates) update();
+  };
+  const persistRows = (rows: number): void => {
+    announceRows(rows);
+    void Promise.resolve(options.onBlockHeightChange?.(block.id, rows)).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      const notice = options.language === 'pt-BR' ? `Não foi possível salvar a altura do bloco: ${message}` : `Could not save block height: ${message}`;
+      console.error(`[Statblock Forge] ${notice}`);
+    });
+  };
+  announceRows(currentRows());
+
+  handle.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || event.isPrimary === false) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // Nested Sections and tab panels have their own preview Grids, but their
+    // row tracks inherit the root statblock's square track size. Measuring the
+    // nearest nested Grid can produce a different row pitch (or a zero-sized
+    // hidden tab panel), making pointer movement snap to the wrong number of
+    // rows. Always measure against the visible root Grid; fall back to the
+    // nearest Grid for isolated renderer/test contexts.
+    const grid = node.closest<HTMLElement>('.statblock-forge__statblock')
+      ?.querySelector<HTMLElement>('.statblock-forge__preview-grid.is-root')
+      ?? node.closest<HTMLElement>('.statblock-forge__preview-grid');
+    if (!grid) return;
+    const geometry = readTemplateGridGeometry(grid);
+    const rowStep = Math.max(1, geometry.rowHeight + geometry.rowGap);
+    // The whole sheet is CSS-scaled by the viewport. Pointer coordinates are
+    // screen-space while Grid geometry is in unscaled CSS pixels; use the
+    // block's rendered-to-layout ratio so one visible Grid row always equals
+    // one resize step at every zoom level.
+    const blockLayoutHeight = node.offsetHeight;
+    const blockRenderedHeight = node.getBoundingClientRect().height;
+    const verticalScale = blockLayoutHeight > 0 && blockRenderedHeight > 0
+      ? blockRenderedHeight / blockLayoutHeight
+      : 1;
+    const originalMetadataRows = Math.max(1, Number(metadataForBlock().rows) || 1);
+    const startRows = Math.max(originalMetadataRows, Number.parseInt(node.dataset.contentRows ?? '', 10) || 1);
+    const startY = event.clientY;
+    const pointerId = event.pointerId;
+    const ownerDocument = handle.ownerDocument;
+    let nextRows = startRows;
+    let finished = false;
+    let didResize = false;
+
+    // This render-specific layout was prepared from the original Dense
+    // placements before per-statblock height overrides were applied. Turning
+    // on sparse placement here preserves each block's current column and row;
+    // only real collisions can push following blocks downward.
+    const update = (rows: number): void => {
+      const boundedRows = Math.max(1, Math.min(MAX_BLOCK_ROWS, Math.round(rows)));
+      if (boundedRows === nextRows) return;
+      nextRows = boundedRows;
+      didResize = true;
+      metadataForBlock().rows = nextRows;
+      refreshLayout();
+      announceRows(nextRows);
+    };
+    node.classList.add('is-statblock-height-resizing');
+
+    const onMove = (moveEvent: PointerEvent): void => {
+      if (finished || moveEvent.pointerId !== pointerId) return;
+      moveEvent.preventDefault();
+      update(startRows + gridRowsFromScaledPointerDelta(moveEvent.clientY - startY, rowStep, verticalScale));
+    };
+    const finish = (commit: boolean): void => {
+      if (finished) return;
+      finished = true;
+      ownerDocument.removeEventListener('pointermove', onMove, true);
+      ownerDocument.removeEventListener('pointerup', onUp, true);
+      ownerDocument.removeEventListener('pointercancel', onCancel, true);
+      node.classList.remove('is-statblock-height-resizing');
+      if (commit && didResize) persistRows(nextRows);
+      else if (!commit && didResize) {
+        metadataForBlock().rows = originalMetadataRows;
+        refreshLayout();
+        announceRows(currentRows());
+      }
+    };
+    const onUp = (upEvent: PointerEvent): void => {
+      if (upEvent.pointerId === pointerId) finish(true);
+    };
+    const onCancel = (cancelEvent: PointerEvent): void => {
+      if (cancelEvent.pointerId === pointerId) finish(false);
+    };
+    // Capture at Document level so events still arrive when another component
+    // stops bubbling (the sheet viewport listens in capture phase for touch).
+    ownerDocument.addEventListener('pointermove', onMove, { capture: true, passive: false });
+    ownerDocument.addEventListener('pointerup', onUp, true);
+    ownerDocument.addEventListener('pointercancel', onCancel, true);
+    try { handle.setPointerCapture?.(pointerId); } catch { /* Document listeners remain the WebView fallback. */ }
+  });
+
+  handle.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    const rows = Math.max(1, Math.min(MAX_BLOCK_ROWS, currentRows() + delta * (event.shiftKey ? 5 : 1)));
+    metadataForBlock().rows = rows;
+    refreshLayout();
+    persistRows(rows);
+  });
+  node.append(handle);
 }
 
 /**
@@ -7440,7 +8029,15 @@ function appendWhenEmptyFallback(
   let lastRenderedText: string | null = null;
   let wasActive = false;
   const sync = (): void => {
-    const expanded = expandedPattern(block.fallback, sample) ?? '';
+    const expanded = expandBlockPattern(
+      block.fallback,
+      sample,
+      options.template.lookups,
+      options.template.fields,
+      options.template.layout.blocks,
+      options.template.header,
+      options.numericFieldRuntime,
+    ) ?? '';
     const active = shouldShowWhenEmptyFallback(block, sample, options.template.fields) && expanded.trim().length > 0;
     if (active !== wasActive) {
       wasActive = active;
@@ -7457,10 +8054,23 @@ function appendWhenEmptyFallback(
       content,
       expanded,
     );
+    options.numericFieldRuntime?.refreshLayout();
   };
 
   sync();
-  options.numericFieldRuntime?.subscribeAll(sync);
+  options.numericFieldRuntime?.subscribeFields([
+    ...whenEmptyFallbackSourceFieldKeys(block, options.template.fields),
+    ...tableFormulaReferencedFieldKeys(patternDependencyExpression(block.fallback), options.template.fields),
+  ], sync);
+  subscribeBlockPattern(
+    block.fallback,
+    options.template.fields,
+    options.template.layout.blocks,
+    options.template.header,
+    options.numericFieldRuntime,
+    sync,
+    options.layout,
+  );
 }
 
 function renderBlockList(
@@ -7473,20 +8083,26 @@ function renderBlockList(
   insideTab = false,
   language: ForgeLanguage = 'en',
   uiState?: StatblockLayoutUiState,
+  nestingDepth = 0,
 ): HTMLElement {
   const safeColumns = Math.max(4, Math.min(MAX_GRID_COLUMN_COUNT, Math.round(layout.columns || DEFAULT_GRID_COLUMN_COUNT)));
-  const grid = element('div', `statblock-forge__preview-grid atlas-sb-forge-grid${context === 'section' ? ' atlas-sb-stack' : ' is-root'} is-${context}${layout.dense ? ' is-dense' : ''}`);
+  const visualDense = options.visualDenseLayout ?? layout.dense;
+  const grid = element('div', `statblock-forge__preview-grid atlas-sb-forge-grid${context === 'section' ? ' atlas-sb-stack' : ' is-root'} is-${context}${visualDense ? ' is-dense' : ''}`);
   grid.dataset.columnCount = String(safeColumns);
   grid.setCssProps({ ['--forge-grid-column-count']: String(safeColumns) });
   const nodeById = new Map<string, HTMLElement>();
   for (const block of blocks) {
     registerFoldableSection(uiState, block, sample, options);
-    const node = renderBlockNode(block, template, layout, sample, options, undefined, insideTab, language, uiState);
+    const node = renderBlockNode(block, template, layout, sample, options, undefined, insideTab, language, uiState, nestingDepth);
     nodeById.set(block.id, node);
     grid.append(node);
   }
   const updatePlacements = (): void => {
     const omittedIds = uiState?.omittedIds ?? new Set<string>();
+    // In a final statblock with at least one Adjustable height block, runtime
+    // layout metadata uses captured anchors and sparse collision resolution.
+    // This preserves the current Dense arrangement and only pushes collisions
+    // downward when a user changes a block's height.
     const placements = packVisibleGrid(blocks, layout, omittedIds, sample);
     const placementById = new Map(placements.map((placement) => [placement.id, placement]));
     for (const block of blocks) {
@@ -7557,13 +8173,14 @@ function renderSection(
   options: StatblockRenderOptions,
   inTab: boolean,
   uiState?: StatblockLayoutUiState,
+  nestingDepth = 0,
 ): HTMLElement {
   const heading = isBlockLabelHidden(block) && !inTab ? '' : sectionHeading(block, sample);
   const wrapper = element(
     'section',
     `atlas-sb-section statblock-forge__preview-section${inTab ? ' is-tab-panel' : ''}${heading && !inTab ? ' has-heading' : ''}`,
   );
-  const children = renderBlockList(list(block.blocks), template, layout, sample, options, 'section', inTab, options.language ?? 'en', uiState);
+  const children = renderBlockList(list(block.blocks), template, layout, sample, options, 'section', inTab, options.language ?? 'en', uiState, nestingDepth + 1);
   // The nested Grid needs to identify its owning Section when a user drops a
   // block into empty space rather than onto one of its existing children.
   children.dataset.parentId = block.id;
@@ -7593,13 +8210,15 @@ function renderRow(
   sample: JsonRecord,
   options: StatblockRenderOptions,
   uiState?: StatblockLayoutUiState,
+  nestingDepth = 0,
 ): HTMLElement {
   const align = block.align === 'center' || block.align === 'spread' ? block.align : 'start';
-  const wrapper = element('div', `atlas-sb-row statblock-forge__preview-row align-${align}${layout.dense ? ' is-dense' : ''}`);
+  const visualDense = options.visualDenseLayout ?? layout.dense;
+  const wrapper = element('div', `atlas-sb-row statblock-forge__preview-row align-${align}${visualDense ? ' is-dense' : ''}`);
   wrapper.dataset.align = align;
   const children = list(block.blocks);
   const lines = groupRowChildrenBySpan(children, layout);
-  const gapRem = layout.dense ? 0.18 : 0.5;
+  const gapRem = visualDense ? 0.18 : 0.5;
   const childNodes = new Map<string, HTMLElement>();
   const lineWrappers: Array<{ node: HTMLElement; children: ForgeBlock[] }> = [];
   for (const line of lines) {
@@ -7612,7 +8231,7 @@ function renderRow(
       const span = lineSpans[index] ?? 6;
       const gapShare = line.length > 1 ? ((line.length - 1) * gapRem * span / lineTotalSpan) : 0;
       const width = `calc(${(span / 12 * 100).toFixed(4)}% - ${gapShare.toFixed(4)}rem)`;
-      const node = renderBlockNode(child, template, layout, sample, options, undefined, false, options.language ?? 'en', uiState);
+      const node = renderBlockNode(child, template, layout, sample, options, undefined, false, options.language ?? 'en', uiState, nestingDepth + 1);
       node.setCssStyles({ flex: `0 1 ${width}` });
       node.setCssStyles({ width: width });
       node.setCssStyles({ minWidth: '0' });
@@ -7675,6 +8294,7 @@ function renderTabs(
   sample: JsonRecord,
   options: StatblockRenderOptions,
   uiState?: StatblockLayoutUiState,
+  nestingDepth = 0,
 ): HTMLElement {
   const hasHeading = !isBlockLabelHidden(block) && typeof block.heading === 'string' && block.heading.trim().length > 0;
   const wrapper = element(
@@ -7714,7 +8334,7 @@ function renderTabs(
       // Section's nested Grid.
       const panel = element(
         'div',
-        `statblock-forge__preview-tab-panel statblock-forge__preview-grid is-section${layout.dense ? ' is-dense' : ''}`,
+        `statblock-forge__preview-tab-panel statblock-forge__preview-grid is-section${(options.visualDenseLayout ?? layout.dense) ? ' is-dense' : ''}`,
       );
       const panelColumns = Math.max(4, Math.min(MAX_GRID_COLUMN_COUNT, Math.round(layout.columns || DEFAULT_GRID_COLUMN_COUNT)));
       panel.dataset.columnCount = String(panelColumns);
@@ -7730,7 +8350,10 @@ function renderTabs(
       applyBlockAppearance(sectionNode, section, layout);
       const tabSectionPlacement = packPhysicalGrid([section], { ...layout, dense: true }, true, sample)[0];
       applyGridPlacement(sectionNode, tabSectionPlacement);
-      sectionNode.append(renderSection(section, template, layout, sample, options, true, uiState));
+      sectionNode.append(renderSection(section, template, layout, sample, options, true, uiState, nestingDepth + 1));
+      if (layout.blocks[section.id]?.adjustableHeight === true && options.onBlockHeightChange && uiState) {
+        attachStatblockBlockHeightHandle(sectionNode, section, layout, options, uiState, nestingDepth + 1);
+      }
       panel.append(sectionNode);
       tab.addEventListener('click', (event) => {
         if (tab.dataset.forgeDragActivate === 'true') {
@@ -7852,16 +8475,57 @@ function syncNestedLayoutInlineBleedsAfterMount(card: HTMLElement): void {
  * this function. A final statblock never falls back to template.sample.
  */
 export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
-  const model = createStatblockRenderModel(options.template, options.layout, options.data);
-  const { template, layout, data } = model;
+  const sourceModel = createStatblockRenderModel(options.template, options.layout, options.data);
+  const sourceLayout = sourceModel.layout;
+  const visualDenseLayout = sourceLayout.dense;
+  const hasAdjustableBlocks = typeof options.onBlockHeightChange === 'function'
+    && Object.values(sourceLayout.blocks).some((metadata) => metadata.adjustableHeight === true);
+  const layout: ForgeLayoutDocument = hasAdjustableBlocks
+    ? {
+      ...sourceLayout,
+      blocks: Object.fromEntries(Object.entries(sourceLayout.blocks).map(([id, metadata]) => [id, {
+        ...metadata,
+        appearance: { ...metadata.appearance },
+      }])),
+    }
+    : sourceLayout;
+  if (hasAdjustableBlocks) {
+    // Capture the exact compact (possibly Dense) arrangement using the
+    // Template's base heights. Per-statblock overrides are applied afterwards,
+    // so a saved taller block pushes collisions down without compacting peers.
+    captureGridPlacementAnchors(
+      list(sourceModel.template.layout.blocks),
+      layout,
+      sourceModel.data,
+      visualDenseLayout,
+    );
+    for (const [blockId, rows] of Object.entries(options.blockHeightOverrides ?? {})) {
+      if (layout.blocks[blockId]?.adjustableHeight !== true || !Number.isFinite(rows)) continue;
+      layout.blocks[blockId]!.rows = Math.max(1, Math.min(MAX_BLOCK_ROWS, Math.round(rows)));
+    }
+    // Runtime placement is always anchor-based for statblocks with adjustable
+    // blocks. The visual Dense flag is passed separately and remains unchanged.
+    layout.dense = false;
+  }
+  const { template, data } = sourceModel;
   const tableReferences = tableCellReferenceIndex(template.layout.blocks);
   const numericRuntime = createNumericFieldRuntime(
     template.fields, data, options.onFieldValueChange, options.language ?? 'en', options.getLiveFieldData,
-    tableReferences, options.onFieldValuesChange, template,
+    tableReferences, options.onFieldValuesChange, template, layout,
+  );
+  const lookupData = createForgeLookupDataView(
+    data,
+    template.fields,
+    layout,
+    () => sampleWithTrackedNumberValues(
+      data, template.fields, (source) => numericRuntime.value(source, data) ?? numberValue(valueOf(data, source.key)),
+      template.layout.blocks, template.header,
+    ),
+    (formula, formulaSample, selfFieldKey) => numericRuntime.evaluateFormula(formula, formulaSample, undefined, selfFieldKey),
   );
   const markdownComponent = options.markdownComponent ?? new Component();
   if (!options.markdownComponent) markdownComponent.load();
-  const renderOptions: StatblockRenderOptions = { ...options, markdownComponent, numericFieldRuntime: numericRuntime };
+  const renderOptions: StatblockRenderOptions = { ...options, layout, visualDenseLayout, markdownComponent, numericFieldRuntime: numericRuntime };
   const card = element('div', 'atlas-statblock atlas-sb-sheet atlas-sb-sheet--full statblock-forge__statblock statblock-forge__preview-card');
   card.addEventListener(FORGE_STATBLOCK_SOURCE_DATA_CHANGED_EVENT, () => {
     numericRuntime.refreshCompendiumAvailability();
@@ -7870,8 +8534,8 @@ export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
   card.dataset.template = template.id;
   card.dataset.layout = template.id;
   card.dataset.renderSurface = 'statblock';
-  card.dataset.dense = String(layout.dense);
-  card.classList.toggle('is-dense', layout.dense);
+  card.dataset.dense = String(visualDenseLayout);
+  card.classList.toggle('is-dense', visualDenseLayout);
   const customTheme = layout.customTheme;
   const themeId = customTheme ? 'custom' : normalizeStatblockThemeId(layout.themeId);
   card.dataset.forgeTheme = themeId;
@@ -7941,7 +8605,10 @@ export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
     foldableSections: [],
     gridUpdates: [],
   };
-  const grid = renderBlockList(list(template.layout.blocks), template, layout, data, renderOptions, 'root', false, options.language ?? 'en', uiState);
+  const grid = renderBlockList(list(template.layout.blocks), template, layout, lookupData, renderOptions, 'root', false, options.language ?? 'en', uiState);
+  numericRuntime.registerLayoutRefresh(() => {
+    for (const update of uiState.gridUpdates) update();
+  });
   layoutHost.append(grid);
   const footerButtons = new Map<string, HTMLButtonElement>();
   let foldedSectionScrollRestoreSequence = 0;

@@ -21,6 +21,8 @@ export type ForgeTemplate = JsonRecord & {
   version: number;
   id: string;
   fields: ForgeField[];
+  /** Atlas-native lookup tables: table name -> source value -> display text. */
+  lookups?: Record<string, Record<string, string>>;
   header?: JsonRecord;
   layout: JsonRecord & { maxColumns: number; blocks: ForgeBlock[] };
 };
@@ -111,6 +113,8 @@ export interface ForgeBlockLayout {
   appearance: BlockAppearance;
   /** Whether the whole field inherits the selected statblock theme or uses its own style. */
   appearanceMode?: AppearanceMode;
+  /** Allow users to adjust this block's height in each rendered statblock. */
+  adjustableHeight?: boolean;
   /** Stable Grid column used while Dense Layout is disabled. */
   anchorColumn?: number;
   /** Stable Grid row used while Dense Layout is disabled; collisions may only push it downward. */
@@ -159,6 +163,8 @@ export interface ForgeLayoutDocument {
   abilityParts: Record<string, Record<string, BlockAppearance>>;
   /** Field typography is keyed by stable Field ID so it survives Field key renames. */
   fieldTypography?: Record<string, FieldTypographyAppearance>;
+  /** Forge-only computed Text Fields, keyed by stable Field ID. */
+  forgeLookups?: Record<string, import('./forgeLookupFieldModel.ts').ForgeLookupDefinition>;
   /** Forge-only field category used when a registered field is later dragged to the canvas. */
   fieldKinds?: Record<string, 'values' | 'choice' | 'text' | 'image' | 'collections' | 'value' | 'metric' | 'table' | 'resources' | 'abilities' | 'counters' | 'checkboxes' | 'tags' | 'pairs' | 'spells'>;
   /** Image Fields whose template sample is copied into every new statblock and locked from note-level removal/replacement. */
@@ -499,7 +505,7 @@ export function createForgeLayout(template: ForgeTemplate): ForgeLayoutDocument 
   return {
     format: 'statblock-forge-layout', version: 1, templateId: template.id,
     columns: DEFAULT_GRID_COLUMN_COUNT, dense: true, sheetWidth: DEFAULT_FORGE_SHEET_WIDTH, themeId: 'default', tokenAppearance: { enabled: false }, blocks, containers, abilityParts: {}, fieldTypography: {}, fieldKinds: {}, pinnedImageFields: [],
-    fieldIds: normalizeFieldIds({}, template.fields), compendiumByFieldId: {}, compendiumSourceByFieldId: {},
+    fieldIds: normalizeFieldIds({}, template.fields), forgeLookups: {}, compendiumByFieldId: {}, compendiumSourceByFieldId: {},
   };
 }
 
@@ -556,7 +562,7 @@ export function parseForgeLayout(text: string, template: ForgeTemplate): ForgeLa
       || parsed.templateId !== template.id || !isRecord(parsed.blocks)) return createForgeLayout(template);
     normalizeForgeJsonFieldTypes(parsed);
     const defaults = createForgeLayout(template);
-    const knownRootKeys = new Set(['format', 'version', 'templateId', 'columns', 'dense', 'sheetWidth', 'themeId', 'themeOverrides', 'customTheme', 'frame', 'tokenAppearance', 'blocks', 'containers', 'abilityParts', 'fieldTypography', 'fieldKinds', 'pinnedImageFields', 'fieldIds', 'compendiumByFieldId', 'compendiumSourceByFieldId']);
+    const knownRootKeys = new Set(['format', 'version', 'templateId', 'columns', 'dense', 'sheetWidth', 'themeId', 'themeOverrides', 'customTheme', 'frame', 'tokenAppearance', 'blocks', 'containers', 'abilityParts', 'fieldTypography', 'fieldKinds', 'pinnedImageFields', 'fieldIds', 'forgeLookups', 'compendiumByFieldId', 'compendiumSourceByFieldId']);
     const futureRootProperties = Object.fromEntries(Object.entries(parsed).filter(([key]) => !knownRootKeys.has(key)));
     const customTheme = normalizeForgeCustomTheme(parsed.customTheme);
     const frame = normalizeForgeCustomBorder(parsed.frame);
@@ -590,6 +596,32 @@ export function parseForgeLayout(text: string, template: ForgeTemplate): ForgeLa
     });
     base.fieldIds = normalizeFieldIds(parsed.fieldIds, template.fields);
     const validFieldIds = new Set(Object.values(base.fieldIds));
+    const rawForgeLookups = isRecord(parsed.forgeLookups) ? parsed.forgeLookups : {};
+    base.forgeLookups = Object.fromEntries(Object.entries(rawForgeLookups).flatMap(([fieldId, rawDefinition]) => {
+      if (!validFieldIds.has(fieldId) || !isRecord(rawDefinition)) return [];
+      const targetKey = Object.entries(base.fieldIds ?? {}).find(([, id]) => id === fieldId)?.[0];
+      const targetField = template.fields.find((field) => field.key === targetKey);
+      if (targetField?.type !== 'text') return [];
+      const sourceField = typeof rawDefinition.sourceField === 'string' ? rawDefinition.sourceField.trim() : '';
+      if (sourceField && (!template.fields.some((field) => field.key === sourceField) || sourceField === targetKey)) return [];
+      const rules = (Array.isArray(rawDefinition.rules) ? rawDefinition.rules : []).slice(0, 100).flatMap((rawRule, index) => {
+        if (!isRecord(rawRule)) return [];
+        const operator = rawRule.operator;
+        if (!['equals', 'not-equals', 'greater-than', 'greater-or-equal', 'less-than', 'less-or-equal', 'contains', 'is-empty', 'is-not-empty'].includes(String(operator))) return [];
+        return [{
+          id: typeof rawRule.id === 'string' && rawRule.id.trim() ? rawRule.id.trim().slice(0, 64) : `rule_${index + 1}`,
+          operator: operator as import('./forgeLookupFieldModel.ts').ForgeLookupOperator,
+          value: typeof rawRule.value === 'string' ? rawRule.value.slice(0, 5000) : '',
+          ...(rawRule.conditionMode === 'formula' ? { conditionMode: 'formula' as const } : {}),
+          ...(typeof rawRule.condition === 'string' ? { condition: rawRule.condition.slice(0, 5000) } : {}),
+          output: typeof rawRule.output === 'string' ? rawRule.output.slice(0, 5000) : '',
+        }];
+      });
+      return [[fieldId, {
+        sourceField, rules,
+        ...(typeof rawDefinition.fallback === 'string' ? { fallback: rawDefinition.fallback.slice(0, 5000) } : {}),
+      }]];
+    }));
     base.fieldTypography = normalizeFieldTypographyMap(parsed.fieldTypography, validFieldIds);
     base.compendiumByFieldId = normalizeFieldCompendium(
       parsed.compendiumByFieldId,

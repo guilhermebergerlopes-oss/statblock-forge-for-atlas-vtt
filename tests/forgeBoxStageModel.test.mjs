@@ -99,3 +99,19 @@ test('Atlas token preview saves Number count and Box stages in one frontmatter u
   assert.match(source, /for \(const \[fieldKey, value\] of Object\.entries\(values\)\)\s*\{[\s\S]*?frontmatter\[fieldKey\] = projected\[fieldKey\]/);
   assert.match(source, /onFieldValuesChange: \(values\) => persistFieldValues\(values\)/);
 });
+
+
+test('multi-stage Track redraw subscribes to stage metadata when active-box count does not change', async () => {
+  const previous = [1, 0];
+  const next = advanceForgeBoxStage(previous, 0, 2, true);
+  assert.deepEqual(next, [2, 0]);
+  assert.equal(activeForgeBoxCount(next), activeForgeBoxCount(previous));
+
+  const { readFile } = await import('node:fs/promises');
+  const renderer = await readFile(new URL('../src/render/statblockPreviewRenderer.ts', import.meta.url), 'utf8');
+  assert.match(
+    renderer,
+    /if \(usesAdvancedBoxStates\) trackDependencies\.add\(FORGE_BOX_STATES_KEY\);/,
+    'the Track must subscribe to stage metadata, not only the numeric active-box count',
+  );
+});

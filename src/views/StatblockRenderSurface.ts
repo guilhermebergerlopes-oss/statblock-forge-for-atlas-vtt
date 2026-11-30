@@ -39,6 +39,7 @@ import {
 } from '../atlas/atlasRestResources.ts';
 import { RestResultModal, type ForgeRestResultAction, type ForgeRestResultSpend } from './RestResultModal.ts';
 import { FORGE_STATBLOCK_IMAGE_FRAMES_KEY, readStatblockImageFrames, withStatblockImageFrame, type StatblockImageFrame, type StatblockImageFrames } from '../statblocks/statblockImageFraming.ts';
+import { FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY, readStatblockBlockHeights, withStatblockBlockHeight, type StatblockBlockHeights } from '../statblocks/statblockBlockHeights.ts';
 import { DEFAULT_FORGE_SHEET_WIDTH, FORGE_STATBLOCK_SHEET_WIDTH_KEY, MAX_FORGE_SHEET_WIDTH, MIN_FORGE_SHEET_WIDTH, STEP_FORGE_SHEET_WIDTH, resolveForgeSheetWidth, normalizeForgeSheetWidth } from '../templates/sheetWidth.ts';
 import { routeStatblockWheel } from './statblockWheelNavigation.ts';
 import { preserveUnchangedFieldCompendiumEntrySources } from '../statblocks/fieldCompendiumUsageModel.ts';
@@ -101,6 +102,7 @@ export class StatblockRenderSurface {
   private savingFieldEdits = false;
   private readonly sourceMetadataRefreshGate = new SourceMetadataRefreshGate();
   private imageFrames: StatblockImageFrames = {};
+  private blockHeights: StatblockBlockHeights = {};
   private readonly expandedSectionIds = new Set<string>();
   private readonly collapsedSectionIds = new Set<string>();
   private expansionTemplateId: string | null = null;
@@ -236,6 +238,7 @@ export class StatblockRenderSurface {
       this.layout = layout;
       this.loadedSource = source;
       this.imageFrames = readStatblockImageFrames(source.raw[FORGE_STATBLOCK_IMAGE_FRAMES_KEY]);
+      this.blockHeights = readStatblockBlockHeights(source.raw[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY]);
       const focusFirstEmpty = this.focusFirstEmptyOnNextRender;
       this.focusFirstEmptyOnNextRender = false;
       this.renderSurface(template, layout, source, focusFirstEmpty);
@@ -381,6 +384,8 @@ export class StatblockRenderSurface {
       onImageFieldAction: (fieldKey, socket) => this.openImageFieldActions(template, source, fieldKey, socket),
       imageFrames: this.imageFrames,
       onImageFrameChange: (blockId, frame) => this.queueImageFrameSave(source, blockId, frame),
+      blockHeightOverrides: this.blockHeights,
+      onBlockHeightChange: (blockId, rows) => this.saveStatblockBlockHeight(source, blockId, rows),
       // Match Atlas image resolution for plain Vault paths, wiki links,
       // Markdown embeds, root-relative references and percent-encoded paths.
       resolveImage: (path) => resolveVaultImageResource(this.app, path, source.path),
@@ -542,6 +547,57 @@ export class StatblockRenderSurface {
       this.showNotice(language === 'pt-BR'
         ? `Não foi possível salvar a largura da ficha: ${detail}`
         : `Could not save statblock width: ${detail}`, 10000);
+    });
+    return operation;
+  }
+
+  /** Persist a user's per-statblock height without modifying the shared Template. */
+  private saveStatblockBlockHeight(source: LoadedStatblockSource, blockId: string, rows: number): Promise<void> {
+    const nextHeights = withStatblockBlockHeight(this.blockHeights, blockId, rows);
+    this.blockHeights = nextHeights;
+    const heights = { ...nextHeights };
+    const operation = this.counterSaveQueue.then(async () => {
+      const sourceFile = this.app.vault.getAbstractFileByPath(source.path);
+      if (!(sourceFile instanceof TFile)) throw new Error('A nota deste statblock não está disponível no Vault.');
+      this.savingFieldEdits = true;
+      try {
+        if (source.format === 'markdown-frontmatter') {
+          // This write is already reflected by the live renderer. Mark it as
+          // expected so the Markdown note-panel manager does not respond to
+          // metadataCache.changed by rebuilding the entire surface. A rebuild
+          // here discarded the just-resized layout and reset the scrollport.
+          this.sourceMetadataRefreshGate.expect(source.path);
+          try {
+            await this.app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
+              if (!isRecord(frontmatter)) throw new Error('O frontmatter do statblock não contém um objeto válido.');
+              if (Object.keys(heights).length === 0) delete frontmatter[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY];
+              else frontmatter[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY] = heights;
+            });
+          } catch (error) {
+            this.sourceMetadataRefreshGate.cancel(source.path);
+            throw error;
+          }
+        } else {
+          await this.app.vault.process(sourceFile, (contents) => {
+            const parsed: unknown = JSON.parse(contents);
+            if (!isRecord(parsed)) throw new Error('O JSON do statblock não contém um objeto na raiz.');
+            const target = parsed.format === 'statblock-forge-data' && isRecord(parsed.data) ? parsed.data : parsed;
+            if (Object.keys(heights).length === 0) delete target[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY];
+            else target[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY] = heights;
+            return `${JSON.stringify(parsed, null, 2)}\n`;
+          });
+        }
+        if (Object.keys(heights).length === 0) delete source.raw[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY];
+        else source.raw[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY] = heights;
+        this.initialSourceData = { ...source.raw, ...source.binding.data };
+        this.initialSourceFormat = source.format;
+      } finally {
+        this.savingFieldEdits = false;
+      }
+    });
+    this.counterSaveQueue = operation.catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      this.showNotice(`Não foi possível salvar a altura do bloco: ${message}`, 9000);
     });
     return operation;
   }

@@ -1,4 +1,5 @@
 import type { ForgeBlock, ForgeLayoutDocument, GridPlacement } from './forgeTemplate.ts';
+import { inlineListItems } from '../statblocks/inlineListFieldEditorModel.ts';
 import {
   DEFAULT_GRID_COLUMN_COUNT,
   GRID_COLUMN_COUNT,
@@ -24,8 +25,17 @@ export function captureGridPlacementAnchors(
   blocks: readonly ForgeBlock[],
   layout: ForgeLayoutDocument,
   sample?: Readonly<Record<string, unknown>>,
+  useDensePlacement = true,
 ): void {
-  const denseLayout: ForgeLayoutDocument = { ...layout, dense: true, blocks: { ...layout.blocks } };
+  // Callers that switch Dense off keep the default compact capture. Final
+  // statblocks with Adjustable height pass their current visual mode: when
+  // Dense is already off, this records the existing sparse/source-flow layout
+  // instead of compacting it before the user has resized anything.
+  const placementLayout: ForgeLayoutDocument = {
+    ...layout,
+    dense: useDensePlacement,
+    blocks: { ...layout.blocks },
+  };
   const globalColumns = clamp(layout.columns, 4, MAX_GRID_COLUMN_COUNT, DEFAULT_GRID_COLUMN_COUNT);
 
   const captureNested = (block: ForgeBlock): void => {
@@ -55,7 +65,7 @@ export function captureGridPlacementAnchors(
   };
 
   const captureGrid = (siblings: readonly ForgeBlock[]): void => {
-    const placements = packPhysicalGrid(siblings, denseLayout, false, sample);
+    const placements = packPhysicalGrid(siblings, placementLayout, false, sample);
     for (const placement of placements) {
       const metadata = layout.blocks[placement.id] ?? {
         span: placement.span, rows: placement.rows, appearance: {},
@@ -92,6 +102,75 @@ function clamp(value: unknown, min: number, max: number, fallback: number): numb
 
 function cellMask(x: number, span: number): number {
   return ((1 << span) - 1) << x;
+}
+
+/**
+ * Estimates the number of visual lines used by a Tags block. Grid rows are
+ * square tracks, so text/chip widths can be expressed in track-width units.
+ * The estimate deliberately errs slightly on the side of reserving space:
+ * overflowing tags must never be painted underneath the next block.
+ */
+function estimateTagLines(items: readonly string[], look: string, width: number): number {
+  if (items.length === 0) return 0;
+  const charUnits = 0.135;
+  if (look === 'bullets' || look === 'numbered') {
+    const textWidth = Math.max(0.75, width - 0.42);
+    return items.reduce((lines, item) => lines + Math.max(1, Math.ceil(Array.from(item).length * charUnits / textWidth)), 0);
+  }
+  if (look === 'comma') {
+    const totalUnits = items.reduce((total, item) => total + Array.from(item).length * charUnits, 0)
+      + Math.max(0, items.length - 1) * 0.42;
+    return Math.max(1, Math.ceil(totalUnits / Math.max(0.75, width)));
+  }
+
+  // Chips use a wrapping flex row. Count rows greedily using each chip's
+  // estimated text width plus its padding and the flex gap. Long labels may
+  // wrap inside an individual chip and therefore occupy multiple visual lines.
+  let lines = 1;
+  let used = 0;
+  const gap = 0.08;
+  for (const item of items) {
+    const chipWidth = Array.from(item).length * charUnits + 0.34;
+    const itemLines = Math.max(1, Math.ceil(chipWidth / Math.max(0.75, width)));
+    if (itemLines > 1) {
+      if (used > 0) lines += 1;
+      lines += itemLines - 1;
+      used = chipWidth % Math.max(0.75, width);
+      continue;
+    }
+    if (used > 0 && used + gap + chipWidth > width) {
+      lines += 1;
+      used = chipWidth;
+    } else {
+      used += (used > 0 ? gap : 0) + chipWidth;
+    }
+  }
+  return lines;
+}
+
+/** Dynamic row allocation for Tags keeps wrapped values inside their block. */
+function requiredRowsForTags(
+  block: ForgeBlock,
+  layout: ForgeLayoutDocument,
+  metadataRows: number,
+  sample?: Readonly<Record<string, unknown>>,
+): number {
+  const fieldKey = typeof block.field === 'string' ? block.field : '';
+  if (!fieldKey || !sample) return metadataRows;
+  const items = inlineListItems(sample[fieldKey]);
+  if (items.length === 0) return metadataRows;
+
+  const columns = clamp(layout.columns, 4, MAX_GRID_COLUMN_COUNT, DEFAULT_GRID_COLUMN_COUNT);
+  const logicalSpan = clamp(layout.blocks[block.id]?.span, 1, GRID_COLUMN_COUNT, GRID_COLUMN_COUNT);
+  const width = Math.max(0.75, Math.round(logicalSpan * columns / GRID_COLUMN_COUNT));
+  const requestedLook = typeof block.look === 'string' ? block.look : 'chips';
+  const look = ['chips', 'bullets', 'numbered', 'comma'].includes(requestedLook) ? requestedLook : 'chips';
+  const lines = estimateTagLines(items, look, width);
+  const hasHeading = block.labelPlacement !== 'none' && block.label !== '';
+  const headingHeight = hasHeading ? 0.29 + 0.07 : 0;
+  const lineHeight = look === 'chips' ? 0.40 : 0.29;
+  const contentRows = Math.ceil(headingHeight + lines * lineHeight);
+  return Math.max(metadataRows, clamp(contentRows, 1, MAX_BLOCK_ROWS, metadataRows));
 }
 
 /**
@@ -351,6 +430,10 @@ export function requiredRowsForBlock(
     return Math.max(descendantsChanged ? 1 : metadataRows, requiredLineRows || (descendantsChanged ? 1 : 2));
   }
 
+  if (block.type === 'tags') {
+    return requiredRowsForTags(block, layout, metadataRows, sample);
+  }
+
   if (block.type === 'tabs') {
     const sections = children.filter((child) => child.type === 'section');
     const invalidChildren = children.some((child) => child.type !== 'section');
@@ -578,9 +661,12 @@ export function packPhysicalGrid(
     occupy(finalX, finalY, span, rows);
     placements.push({ id: block.id, x: finalX, y: finalY, span, rows });
 
-    if (!layout.dense) {
-      // Persist the resolved position. If a collision pushed the block down,
-      // the new row becomes its anchor so later shrinkage does not pull it up.
+    if (!layout.dense && !hasStableAnchor) {
+      // A block without an anchor needs its first resolved position recorded.
+      // Once an anchor exists, it is the block's original/source-flow position:
+      // never replace it with finalY when a temporary height collision pushes
+      // the block down. Keeping that anchor stable lets a later shrink restore
+      // the block to its original row instead of preserving the pushed row.
       const stableMetadata = layout.blocks[block.id] ?? {
         span, rows, appearance: {},
       };

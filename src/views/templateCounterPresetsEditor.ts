@@ -87,13 +87,16 @@ export function renderCounterPresets(
       }
     });
     const line = el('div', 'statblock-forge__part-row statblock-forge__counter-preset-row');
-    line.append(
-      labeledControl('Nome', name),
-      labeledControl('Máximo', max),
-      labeledControl('Starts with', startWith),
-      labeledControl('Recuperação', regain),
-      independentPips,
-    );
+    const nameControl = labeledControl('Nome', name);
+    nameControl.classList.add('statblock-forge__counter-preset-name');
+    const maximumControl = labeledControl('Máximo', max);
+    maximumControl.classList.add('statblock-forge__counter-preset-maximum');
+    const startsWithControl = labeledControl('Starts with', startWith);
+    startsWithControl.classList.add('statblock-forge__counter-preset-start');
+    const recoveryControl = labeledControl('Recuperação', regain);
+    recoveryControl.classList.add('statblock-forge__counter-preset-recovery');
+    independentPips.classList.add('statblock-forge__counter-preset-independent');
+    line.append(nameControl, maximumControl, startsWithControl, recoveryControl, independentPips);
     const actions = el('div', 'statblock-forge__part-actions');
     const up = button('↑', () => {
       field.counterRows = moveCounterPresetRows(rows, index, index - 1);

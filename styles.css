@@ -98,7 +98,7 @@
   color: var(--text-error);
 }
 
-.statblock-forge button:not(.statblock-forge__ability-counter-mark):not(.statblock-forge__resize-handle) {
+.statblock-forge button:not(.statblock-forge__ability-counter-mark):not(.statblock-forge__resize-handle):not(.statblock-forge__statblock-height-handle) {
   border-radius: var(--radius-s);
 }
 
@@ -214,7 +214,21 @@
 .statblock-forge__ability-part-row .statblock-forge__control > input, .statblock-forge__ability-part-row .statblock-forge__control > select { width: 100%; min-width: 0; }
 .statblock-forge__part-card { display: grid; gap: 0.45rem; padding: 0.55rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); background: var(--background-primary); }
 .statblock-forge__part-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.8fr) auto auto; align-items: end; gap: 0.4rem; }
-.statblock-forge__counter-preset-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.7fr) minmax(0, 0.9fr) minmax(0, 1fr); }
+.statblock-forge__counter-preset-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  column-gap: 0.5rem;
+  row-gap: 0.55rem;
+}
+.statblock-forge__counter-preset-row > .statblock-forge__control { min-width: 0; }
+.statblock-forge__counter-preset-row > .statblock-forge__control > input,
+.statblock-forge__counter-preset-row > .statblock-forge__control > select { width: 100%; min-width: 0; }
+.statblock-forge__counter-preset-name { grid-column: 1 / 3; }
+.statblock-forge__counter-preset-maximum { grid-column: 3; }
+.statblock-forge__counter-preset-start { grid-column: 1; }
+.statblock-forge__counter-preset-recovery { grid-column: 2 / 4; }
+.statblock-forge__counter-preset-independent { grid-column: 1 / -1; }
+.statblock-forge__counter-preset-row > .statblock-forge__part-actions { grid-column: 1 / -1; }
 .statblock-forge__part-order { display: flex; gap: 0.2rem; align-items: end; }
 .statblock-forge__part-order button { min-width: 2rem; }
 .statblock-forge__part-order button:disabled { opacity: 0.35; cursor: not-allowed; }
@@ -258,7 +272,7 @@
   align-content: stretch;
   min-height: 0;
 }
-.statblock-forge__statblock:not(.statblock-forge__help-example) .statblock-forge__preview-block:not(.is-image) > :not(.statblock-forge__custom-border-frame):not(.statblock-forge__resize-handle):not(.statblock-forge__section-select-handle):not(.statblock-forge__row-select-handle) {
+.statblock-forge__statblock:not(.statblock-forge__help-example) .statblock-forge__preview-block:not(.is-image) > :not(.statblock-forge__custom-border-frame):not(.statblock-forge__resize-handle):not(.statblock-forge__statblock-height-handle):not(.statblock-forge__section-select-handle):not(.statblock-forge__row-select-handle) {
   box-sizing: border-box;
   /* Keep ordinary content at its intrinsic height. A taller block adds empty
      space to the block, not to every inner row/line of its content. */
@@ -292,7 +306,7 @@
    behavior; Images keep their own frame/crop sizing. */
 .statblock-forge__statblock:not(.statblock-forge__help-example)
 .statblock-forge__preview-block[data-forge-vertical-align]:not(.is-image):not(.is-tabs)
-> :not(.statblock-forge__custom-border-frame):not(.statblock-forge__resize-handle):not(.statblock-forge__section-select-handle):not(.statblock-forge__row-select-handle) {
+> :not(.statblock-forge__custom-border-frame):not(.statblock-forge__resize-handle):not(.statblock-forge__statblock-height-handle):not(.statblock-forge__section-select-handle):not(.statblock-forge__row-select-handle) {
   height: auto;
   max-height: none;
   min-height: 0;
@@ -875,7 +889,7 @@
 .statblock-forge__color { width: 2.5rem; height: 1.8rem; padding: 0.1rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); background: var(--background-primary); }
 .statblock-forge__warning { padding: 0.65rem; border: 1px solid var(--text-warning); border-radius: var(--radius-s); color: var(--text-warning); font-size: var(--font-ui-small); }
 @media (max-width: 1100px) { .statblock-forge__editor-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .statblock-forge__editor-inspector { grid-column: 1 / -1; } }
-@media (max-width: 700px) { .statblock-forge__editor-columns { grid-template-columns: minmax(0, 1fr); } .statblock-forge__field-main { grid-template-columns: minmax(0, 1fr) minmax(5rem, 0.8fr); } .statblock-forge__add-field-form { grid-template-columns: minmax(0, 1fr); } .statblock-forge__part-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .statblock-forge__part-settings { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { .statblock-forge__editor-columns { grid-template-columns: minmax(0, 1fr); } .statblock-forge__field-main { grid-template-columns: minmax(0, 1fr) minmax(5rem, 0.8fr); } .statblock-forge__add-field-form { grid-template-columns: minmax(0, 1fr); } .statblock-forge__part-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .statblock-forge__counter-preset-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .statblock-forge__part-settings { grid-template-columns: minmax(0, 1fr); } }
 
 .statblock-forge__image-placeholder.is-token { width: 3.2rem; min-height: 3.2rem; border-radius: 50%; }
 .statblock-forge__preview-description { grid-column: 1; margin: 0; color: var(--text-muted); font-size: var(--font-ui-small); }
@@ -2338,6 +2352,49 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__preview-block.is-forge-resize-selected > .statblock-forge__resize-handle:focus-visible {
   opacity: 1; pointer-events: auto; outline: 2px solid var(--interactive-accent);
 }
+/* Per-statblock height adjustment is independent from the Template Canvas grip.
+   Keep the hit target comfortable, but make its visual affordance almost invisible
+   until hover, keyboard focus, or an active resize. */
+.statblock-forge__preview-block.has-statblock-height-handle { position: relative; }
+.statblock-forge__statblock-height-handle {
+  position: absolute; right: 0.12rem; bottom: 0.12rem; z-index: 20;
+  display: grid; width: 2rem; height: 2rem; min-width: 2rem; min-height: 2rem; padding: 0; place-items: center;
+  border: 1px solid transparent; border-radius: 50%;
+  background: transparent; color: var(--text-muted);
+  font-size: 0; line-height: 1; cursor: ns-resize; pointer-events: auto;
+  opacity: 0.1; touch-action: none; user-select: none; -webkit-user-drag: none;
+  transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+/* Nested block resize grips rotate around the four corners by nesting level.
+   This keeps a container's grip separate from the grips of blocks inside it. */
+.statblock-forge__statblock-height-handle.is-height-handle-top-right {
+  top: 0.12rem; right: 0.12rem; bottom: auto; left: auto;
+}
+.statblock-forge__statblock-height-handle.is-height-handle-top-left {
+  top: 0.12rem; right: auto; bottom: auto; left: 0.12rem;
+}
+.statblock-forge__statblock-height-handle.is-height-handle-bottom-left {
+  top: auto; right: auto; bottom: 0.12rem; left: 0.12rem;
+}
+.statblock-forge__statblock-height-handle::before {
+  content: '';
+  display: block; width: 0.68rem; height: 0.2rem;
+  border-top: 1px solid currentColor; border-bottom: 1px solid currentColor;
+  opacity: 0.9;
+}
+.statblock-forge__statblock-height-handle:hover,
+.statblock-forge__statblock-height-handle:focus-visible {
+  opacity: 0.88; background: var(--background-modifier-hover);
+  border-color: var(--background-modifier-border); outline: none;
+}
+.statblock-forge__statblock-height-handle:focus-visible {
+  box-shadow: 0 0 0 2px var(--background-modifier-border);
+}
+.statblock-forge__preview-block.is-statblock-height-resizing { outline: 2px solid var(--interactive-accent); user-select: none; }
+.statblock-forge__preview-block.is-statblock-height-resizing > .statblock-forge__statblock-height-handle {
+  opacity: 0.95; background: var(--background-modifier-hover);
+  border-color: var(--background-modifier-border);
+}
 .statblock-forge__resize-indicator {
   position: fixed; z-index: 10000; display: grid; place-items: center;
   min-width: 2.5rem; height: 1.35rem; padding: 0 0.25rem;
@@ -3111,7 +3168,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   align-items: center;
   gap: 0.2rem;
 }
-.statblock-forge__editor-header .statblock-forge button:not(.statblock-forge__ability-counter-mark):not(.statblock-forge__resize-handle) {
+.statblock-forge__editor-header .statblock-forge button:not(.statblock-forge__ability-counter-mark):not(.statblock-forge__resize-handle):not(.statblock-forge__statblock-height-handle) {
   border-radius: var(--radius-s);
 }
 
@@ -3152,7 +3209,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   background: var(--background-primary);
   box-shadow: var(--shadow-s);
 }
-.statblock-forge__more-tools-list .statblock-forge button:not(.statblock-forge__ability-counter-mark):not(.statblock-forge__resize-handle) {
+.statblock-forge__more-tools-list .statblock-forge button:not(.statblock-forge__ability-counter-mark):not(.statblock-forge__resize-handle):not(.statblock-forge__statblock-height-handle) {
   border-radius: var(--radius-s);
 }
 
@@ -7503,20 +7560,28 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   min-width: 0;
   max-width: 100%;
 }
+.statblock-forge .statblock-forge__preview-track.is-boxes > .statblock-forge__track-preview {
+  /* Let the Boxes row use the whole block width so its children can wrap on narrow layouts. */
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
 .statblock-forge .statblock-forge__preview-track.is-boxes .statblock-forge__track-content {
-  /* Do not let a narrow Mobile flex parent shrink the Track's intrinsic box run. */
-  flex: 0 0 auto;
+  /* Keep each Box at its normal size, but constrain the run to the available width. */
+  flex: 0 1 auto;
   width: max-content;
-  max-width: none;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .statblock-forge .atlas-sb-track-boxes.statblock-forge__track-boxes {
   display: inline-flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   width: max-content;
-  max-width: 188px; /* 12 × 12px boxes + 11 × 4px gaps, matching Atlas. */
+  max-width: min(188px, 100%); /* 12 × 12px boxes + 11 × 4px gaps, limited by the available block width. */
 }
 .statblock-forge .atlas-sb-track-box.statblock-forge__track-box {
   display: block;
@@ -9819,6 +9884,14 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 }
 .statblock-forge__dice-display-label { display: inline-block; line-height: 1.1; }
 .statblock-forge__dice-display-settings { display: grid; gap: 0.4rem; margin-top: 0.55rem; }
+.statblock-forge__post-roll-rules { display: grid; gap: 0.55rem; margin-top: 0.85rem; padding-top: 0.65rem; border-top: 1px solid var(--background-modifier-border); }
+.statblock-forge__post-roll-heading,
+.statblock-forge__post-roll-rule-toolbar { display: flex; align-items: end; justify-content: space-between; gap: 0.5rem; min-width: 0; }
+.statblock-forge__post-roll-heading h4 { margin: 0; font-size: var(--font-ui-medium); }
+.statblock-forge__post-roll-rule { display: grid; gap: 0.45rem; min-width: 0; padding: 0.65rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.statblock-forge__post-roll-rule-toolbar .statblock-forge__control { flex: 1 1 auto; min-width: 0; }
+.statblock-forge__post-roll-comparison { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.45rem; }
+.statblock-forge__post-roll-rules [hidden] { display: none !important; }
 .statblock-forge__dice-display-settings [hidden] { display: none !important; }
 .statblock-forge__dice-display-preview-row { display: flex; align-items: center; gap: 0.65rem; min-height: 2rem; color: var(--text-muted); }
 .statblock-forge__dice-display-preview { display: inline-flex; align-items: center; justify-content: center; min-width: 2rem; min-height: 1.75rem; padding: 0.1rem 0.35rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); color: var(--text-normal); font-size: var(--font-ui-small); }
@@ -10196,4 +10269,106 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   padding: 0 !important;
   line-height: 0 !important;
   transform: none !important;
+}
+
+
+/* Template-level Atlas-compatible Lookup editor. */
+.statblock-forge__lookups-panel { display: grid; gap: 0.75rem; }
+.statblock-forge__lookup-add-row,
+.statblock-forge__lookup-card-header { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.statblock-forge__lookup-add-row > .statblock-forge__input,
+.statblock-forge__lookup-card-header > .statblock-forge__input { flex: 1 1 auto; min-width: 0; }
+.statblock-forge__lookup-card { display: grid; gap: 0.45rem; padding: 0.7rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-primary); }
+.statblock-forge__lookup-row { display: grid; grid-template-columns: minmax(5rem, 0.8fr) minmax(8rem, 1.2fr) auto; align-items: center; gap: 0.4rem; min-width: 0; }
+.statblock-forge__lookup-row--heading { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.statblock-forge__lookup-row .statblock-forge__input { min-width: 0; width: 100%; }
+.statblock-forge__lookup-remove-row { min-width: 2rem; padding-inline: 0.4rem; }
+.statblock-forge__lookup-add-entry { justify-self: start; }
+.statblock-forge__lookup-example { display: grid; gap: 0.25rem; padding-top: 0.35rem; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.statblock-forge__lookup-example code { width: fit-content; padding: 0.2rem 0.4rem; border-radius: var(--radius-s); background: var(--background-secondary); color: var(--text-normal); }
+
+
+/* Forge-native computed Text Lookup editor. */
+.statblock-forge__forge-lookup-editor { display: grid; gap: 0.8rem; min-width: 0; }
+.statblock-forge__forge-lookup-rules { display: grid; gap: 0.8rem; min-width: 0; }
+.statblock-forge__forge-lookup-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+}
+.statblock-forge__forge-lookup-rule-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.statblock-forge__forge-lookup-rule-title {
+  min-width: 0;
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+  font-weight: 600;
+}
+.statblock-forge__forge-lookup-rule-actions,
+.statblock-forge__forge-lookup-rule-order {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 0 0 auto;
+}
+.statblock-forge__forge-lookup-rule-actions button,
+.statblock-forge__forge-lookup-rule-order button {
+  min-width: 2rem;
+  min-height: 2rem;
+  padding-inline: 0.45rem;
+}
+.statblock-forge__forge-lookup-rule-body { display: grid; gap: 0.75rem; min-width: 0; }
+.statblock-forge__forge-lookup-rule-condition { display: grid; gap: 0.65rem; min-width: 0; }
+.statblock-forge__forge-lookup-rule-mode { max-width: min(100%, 22rem); }
+.statblock-forge__forge-lookup-rule-condition-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+  min-width: 0;
+}
+.statblock-forge__forge-lookup-rule-condition-inputs > .statblock-forge__control,
+.statblock-forge__forge-lookup-rule-output { min-width: 0; }
+.statblock-forge__forge-lookup-rule-formula { min-width: 0; }
+.statblock-forge__forge-lookup-rule .statblock-forge__input,
+.statblock-forge__forge-lookup-rule select { box-sizing: border-box; width: 100%; min-width: 0; }
+.statblock-forge__forge-lookup-condition-formula {
+  display: block;
+  min-height: 5.5rem;
+  padding: 0.65rem 0.75rem;
+  font-family: var(--font-monospace);
+  font-size: var(--font-smaller);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: vertical;
+}
+.statblock-forge__forge-lookup-output-text {
+  display: block;
+  min-height: 3.5rem;
+  line-height: 1.4;
+  resize: vertical;
+}
+.statblock-forge__forge-lookup-formula-help {
+  display: block;
+  max-width: 72ch;
+  margin-top: -0.2rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.statblock-forge__forge-lookup-add-rule { justify-self: start; }
+@media (max-width: 620px) {
+  .statblock-forge__forge-lookup-rule { padding: 0.7rem; }
+  .statblock-forge__forge-lookup-rule-mode { max-width: none; }
 }

@@ -12,6 +12,18 @@ export interface TemplateGridGeometry {
   rowGap: number;
 }
 
+/** Convert a screen-space pointer delta into Grid row steps under CSS scaling. */
+export function gridRowsFromScaledPointerDelta(
+  clientDeltaY: number,
+  rowPitch: number,
+  verticalScale = 1,
+): number {
+  const safePitch = Number.isFinite(rowPitch) && rowPitch > 0 ? rowPitch : 1;
+  const safeScale = Number.isFinite(verticalScale) && verticalScale > 0 ? verticalScale : 1;
+  const delta = Number.isFinite(clientDeltaY) ? clientDeltaY : 0;
+  return Math.round(delta / (safePitch * safeScale));
+}
+
 function px(value: string | null | undefined, fallback = 0): number {
   const parsed = Number.parseFloat(value ?? '');
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;

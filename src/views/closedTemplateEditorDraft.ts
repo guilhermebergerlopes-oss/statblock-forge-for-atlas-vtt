@@ -14,7 +14,7 @@ export interface ClosedTemplateEditorDraft {
   jsonDraftText: string | null;
   jsonAppliedText: string | null;
   jsonStatus: string;
-  sidebarMode: 'fields' | 'field' | 'options' | 'json' | 'rests' | 'dice';
+  sidebarMode: 'fields' | 'field' | 'options' | 'json' | 'rests' | 'dice' | 'lookups';
   sidebarTab: 'structure' | 'properties' | 'appearance' | 'compendium';
   compendiumFieldKey: string | null;
   compendiumFieldId: string | null;

@@ -474,7 +474,7 @@ export function reorderTemplateField(
 }
 
 /** Lists every recognized layout, formula and Rest reference to a field. */
-export function findFieldReferences(template: ForgeTemplate, key: string): FieldReference[] {
+export function findFieldReferences(template: ForgeTemplate, key: string, layout?: ForgeLayoutDocument | null): FieldReference[] {
   const references: FieldReference[] = [];
   const visit = (blocks: readonly ForgeBlock[]): void => {
     for (const block of blocks) {
@@ -531,6 +531,21 @@ export function findFieldReferences(template: ForgeTemplate, key: string): Field
     }
   }
   visitRecoveryRecords(template.recovery, key, references);
+  if (layout?.forgeLookups) {
+    const targetKeyById = new Map(Object.entries(layout.fieldIds ?? {}).map(([fieldKey, id]) => [id, fieldKey]));
+    for (const [targetId, definition] of Object.entries(layout.forgeLookups)) {
+      const targetKey = targetKeyById.get(targetId) ?? targetId;
+      if (definition.sourceField === key) {
+        references.push({ blockId: targetKey, blockType: 'forge-lookup', property: 'sourceField' });
+      }
+      if (definition.rules.some((rule) => typeof rule.value === 'string' && formulaUsesField(rule.value, key))) {
+        references.push({ blockId: targetKey, blockType: 'forge-lookup', property: 'rules.value' });
+      }
+      if (definition.rules.some((rule) => typeof rule.condition === 'string' && formulaUsesField(rule.condition, key))) {
+        references.push({ blockId: targetKey, blockType: 'forge-lookup', property: 'rules.condition' });
+      }
+    }
+  }
   return references;
 }
 
@@ -625,12 +640,12 @@ function unbindFieldFromLayoutBlocks(blocks: ForgeBlock[], key: string): ForgeBl
  * Formula, other-Field, and Rest dependencies still block deletion to avoid
  * silently invalidating calculations or recovery rules.
  */
-export function removeTemplateField(template: ForgeTemplate, key: string): void {
+export function removeTemplateField(template: ForgeTemplate, key: string, layout?: ForgeLayoutDocument | null): void {
   const field = template.fields.find((item) => item.key === key);
   if (!field) throw new Error(`O campo "${key}" não existe.`);
   if (isHeaderField(field)) throw new Error('Campos do Header não podem ser removidos.');
 
-  const blockingReferences = findFieldReferences(template, key).filter((reference) =>
+  const blockingReferences = findFieldReferences(template, key, layout).filter((reference) =>
     !AUTOMATICALLY_UNBOUND_BLOCK_REFERENCES.has(reference.property),
   );
   if (blockingReferences.length > 0) {
@@ -663,6 +678,7 @@ export function changeTemplateFieldType(template: ForgeTemplate, key: string, ne
   field.type = nextType;
   if (previousType === 'dice' && nextType !== 'dice') {
     delete field.diceFormula;
+    delete field.postRollRules;
     clearDiceFieldDisplaySettings(field);
   }
   if (nextType === 'entries' && !isRecord(field.entry)) field.entry = { nameKey: 'name', textKey: 'desc', extras: [] };

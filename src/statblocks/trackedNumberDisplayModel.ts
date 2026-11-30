@@ -9,6 +9,27 @@ export interface TrackedNumberDisplay {
 }
 
 /**
+ * Returns a shallow sample copy where tracked Number Fields expose their
+ * current value under the same key used by Atlas Patterns. The stored Field
+ * value remains untouched and continues to represent its configured maximum.
+ */
+export function sampleWithTrackedNumberValues(
+  sample: JsonRecord,
+  fields: readonly ForgeField[],
+  readNumber: (source: ForgeField) => number | null,
+  sourceBlocks: readonly ForgeBlock[] = [],
+  sourceHeader?: JsonRecord,
+): JsonRecord {
+  const result: JsonRecord = { ...sample };
+  for (const field of fields) {
+    if (field.type !== 'number') continue;
+    const tracked = trackedNumberDisplayForField(field, fields, sample, readNumber, sourceBlocks, sourceHeader);
+    if (tracked) result[field.key] = tracked.current;
+  }
+  return result;
+}
+
+/**
  * Resolves the native Atlas presentation for a Number Value whose Field is
  * tracked either directly (`field.tracks`) or by an unbound Track block.
  * This is presentation only: it does not change how Atlas owns token Resources

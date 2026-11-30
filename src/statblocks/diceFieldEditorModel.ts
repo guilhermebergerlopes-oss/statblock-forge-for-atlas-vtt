@@ -2,6 +2,8 @@
 import { parseFormula } from './atlasDiceEngine/parseFormula.ts';
 import type { DiceTerm, ParsedFormula } from './atlasDiceEngine/formulaTypes.ts';
 import { writtenAdvantage } from './atlasDiceEngine/writtenAdvantage.ts';
+import { normalizeDiceCountExpressions } from './atlasDiceEngine/parseFormula.ts';
+import { resolveConditionalDiceFormula, splitDiceFormulaConditional, validateConditionalDiceFormula } from './atlasDiceEngine/conditionalDiceFormula.ts';
 
 export interface DiceAverageResult {
   average: number;
@@ -54,7 +56,14 @@ function parsedDiceField(text: string): ParsedFormula | null {
   const source = formulaWithReferencePlaceholders(side.formula.trim())
     .replace(/([0-9)])\s+(?=[dD](?:\d|%|[fF]))/g, '$1');
   if (!source) return null;
-  const parsed = parseFormula(source);
+  const valid = validateConditionalDiceFormula(source, (branch) => {
+    const parsedBranch = parseFormula(normalizeDiceCountExpressions(branch));
+    return parsedBranch.ok && parsedBranch.terms.some((term) => term.kind === 'dice');
+  });
+  if (!valid) return null;
+  const selected = resolveConditionalDiceFormula(source);
+  if (selected === null) return null;
+  const parsed = parseFormula(normalizeDiceCountExpressions(selected));
   return parsed.ok && parsed.terms.some((term) => term.kind === 'dice') ? parsed : null;
 }
 
@@ -73,7 +82,7 @@ export function parseDiceField(text: string): ParsedFormula | null {
  * and quotients are intentionally left without a hint rather than displaying a misleading value.
  */
 export function parseDiceAverage(text: string): DiceAverageResult | null {
-  if (writtenAdvantage(text.trim()).side) return null;
+  if (writtenAdvantage(text.trim()).side || splitDiceFormulaConditional(text).kind !== 'none') return null;
   const parsed = parsedDiceField(text);
   if (!parsed || !parsed.linear) return null;
 

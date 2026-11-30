@@ -1,4 +1,5 @@
 import { sha256Hex } from '../utils/sha256.ts';
+import { isPostRollRules, type PostRollRule } from '../statblocks/postRollRules.ts';
 import { TFile, TFolder, type App } from 'obsidian';
 import { headerFieldForPart, isRecord, type ForgeField, type ForgeTemplate, type JsonRecord } from '../templates/forgeTemplate.ts';
 import { parseTemplateFileText } from '../templates/forgeFileFormat.ts';
@@ -112,6 +113,7 @@ export interface DiceTogetherTemplateDiceFieldV3 {
   label: string;
   formula: string;
   references: string[];
+  postRollRules?: PostRollRule[];
 }
 
 /** Player-local candidate values for GM review; unresolved references are omitted, never coerced to zero. */
@@ -806,12 +808,18 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
     const fields = clone(template.fields) as JsonRecord[];
     // A `dice` Field without a configured Template diceFormula is an editable character value, not a GM-authorized execution formula.
     // Keep it in `fields`/`fieldKeys`, but omit it from the executable Dice Field contract.
-    const diceFields = template.fields.filter((field) => field.type === 'dice' && hasDiceFieldFormula(field)).map((field) => ({
-      fieldKey: field.key,
-      label: field.label || field.key,
-      formula: diceFieldFormula(field),
-      references: diceFieldFormulaReferences(diceFieldFormula(field), template.fields),
-    }));
+    const diceFields = template.fields.filter((field) => field.type === 'dice' && hasDiceFieldFormula(field)).map((field) => {
+      if (field.postRollRules !== undefined && !isPostRollRules(field.postRollRules)) {
+        throw new Error(`Dice Field ${field.label || field.key} contains invalid Post-Roll Rules.`);
+      }
+      return {
+        fieldKey: field.key,
+        label: field.label || field.key,
+        formula: diceFieldFormula(field),
+        references: diceFieldFormulaReferences(diceFieldFormula(field), template.fields),
+        ...(Array.isArray(field.postRollRules) && field.postRollRules.length ? { postRollRules: clone(field.postRollRules) as PostRollRule[] } : {}),
+      };
+    });
     const headerHitPoints = isPlainRecord(template.header?.hitPoints) ? clone(template.header.hitPoints) : null;
     const contract = {
       version: 3 as const,
