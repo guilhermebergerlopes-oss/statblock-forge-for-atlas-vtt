@@ -53,7 +53,7 @@ export function setValueDisplayMode(
   }
 
   const shared: Record<string, unknown> = { id: current.id, field: fieldKey };
-  for (const key of ['label', 'labelPlacement', 'className', 'size', 'showWhen', 'whenEmpty', 'fallback', 'fsExtras']) {
+  for (const key of ['label', 'labelPlacement', 'className', 'size', 'showWhen', 'whenEmpty', 'fallback', 'fsExtras', 'boxClickStages', 'boxStageColors', 'independentBoxes', 'gaugeSegments', 'gaugeMainColor', 'gaugeValuePosition']) {
     if (current[key] !== undefined) shared[key] = current[key];
   }
 

@@ -1437,36 +1437,36 @@ function collectTemplateKeyWarnings(fields, blocks) {
   const seenCurrentKeys = /* @__PURE__ */ new Set();
   for (const rawField of fields) {
     if (!isRecord3(rawField) || typeof rawField.key !== "string") continue;
-    const fieldLabel2 = typeof rawField.label === "string" ? rawField.label : rawField.key;
+    const fieldLabel3 = typeof rawField.label === "string" ? rawField.label : rawField.key;
     if (!currentFieldOwners.has(rawField.key.toLowerCase())) {
-      currentFieldOwners.set(rawField.key.toLowerCase(), fieldLabel2);
+      currentFieldOwners.set(rawField.key.toLowerCase(), fieldLabel3);
     }
   }
   for (const rawField of fields) {
     if (!isRecord3(rawField) || typeof rawField.key !== "string") continue;
-    const fieldLabel2 = typeof rawField.label === "string" ? rawField.label : rawField.key;
+    const fieldLabel3 = typeof rawField.label === "string" ? rawField.label : rawField.key;
     if (rawField.formerKeys !== void 0 && !Array.isArray(rawField.formerKeys)) {
-      warnings.push(`Field "${fieldLabel2}": formerKeys n\xE3o est\xE1 em uma lista v\xE1lida.`);
+      warnings.push(`Field "${fieldLabel3}": formerKeys n\xE3o est\xE1 em uma lista v\xE1lida.`);
     }
     const currentKey = rawField.key;
     if (!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(currentKey)) {
-      warnings.push(`Identificador de Field inv\xE1lido em "${fieldLabel2}": "${currentKey}".`);
+      warnings.push(`Identificador de Field inv\xE1lido em "${fieldLabel3}": "${currentKey}".`);
     }
     const currentIdentity = currentKey.toLowerCase();
     if (seenCurrentKeys.has(currentIdentity)) {
-      const previous = currentFieldOwners.get(currentIdentity) ?? fieldLabel2;
-      warnings.push(`Identificador de Field duplicado: "${currentKey}" aparece em "${previous}" e "${fieldLabel2}".`);
+      const previous = currentFieldOwners.get(currentIdentity) ?? fieldLabel3;
+      warnings.push(`Identificador de Field duplicado: "${currentKey}" aparece em "${previous}" e "${fieldLabel3}".`);
     }
     seenCurrentKeys.add(currentIdentity);
     for (const former of Array.isArray(rawField.formerKeys) ? rawField.formerKeys.filter((key) => typeof key === "string") : []) {
       if (!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(former)) {
-        warnings.push(`Identificador de Field inv\xE1lido em "${fieldLabel2}": "${former}".`);
+        warnings.push(`Identificador de Field inv\xE1lido em "${fieldLabel3}": "${former}".`);
       }
       const normalized = former.toLowerCase();
       if (currentFieldOwners.has(normalized)) continue;
       const previous = formerKeyOwners.get(normalized);
-      if (previous) warnings.push(`Identificador de Field duplicado: "${former}" aparece em "${previous}" e "${fieldLabel2}" (incluindo formerKeys).`);
-      else formerKeyOwners.set(normalized, fieldLabel2);
+      if (previous) warnings.push(`Identificador de Field duplicado: "${former}" aparece em "${previous}" e "${fieldLabel3}" (incluindo formerKeys).`);
+      else formerKeyOwners.set(normalized, fieldLabel3);
     }
     if (rawField.type === "entries") {
       const entry = isRecord3(rawField.entry) ? rawField.entry : {};
@@ -1474,15 +1474,15 @@ function collectTemplateKeyWarnings(fields, blocks) {
       const textKey = typeof entry.textKey === "string" && entry.textKey.trim() ? entry.textKey.trim() : "desc";
       const entryOwners = /* @__PURE__ */ new Map();
       if (entry.extras !== void 0 && !Array.isArray(entry.extras)) {
-        warnings.push(`Entries Field "${fieldLabel2}": Ability Parts n\xE3o est\xE1 em uma lista v\xE1lida.`);
+        warnings.push(`Entries Field "${fieldLabel3}": Ability Parts n\xE3o est\xE1 em uma lista v\xE1lida.`);
       }
       for (const [entryLabel, entryKey] of [["nome", nameKey], ["descri\xE7\xE3o", textKey]]) {
         const normalized = entryKey.toLowerCase();
         if (!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(entryKey)) {
-          warnings.push(`Entries Field "${fieldLabel2}": a chave do ${entryLabel} da habilidade \xE9 inv\xE1lida ("${entryKey}").`);
+          warnings.push(`Entries Field "${fieldLabel3}": a chave do ${entryLabel} da habilidade \xE9 inv\xE1lida ("${entryKey}").`);
         }
         const previous = entryOwners.get(normalized);
-        if (previous) warnings.push(`Entries Field "${fieldLabel2}": as chaves do ${previous} e da ${entryLabel} usam o mesmo identificador "${entryKey}".`);
+        if (previous) warnings.push(`Entries Field "${fieldLabel3}": as chaves do ${previous} e da ${entryLabel} usam o mesmo identificador "${entryKey}".`);
         else entryOwners.set(normalized, entryLabel);
       }
       for (const [partIndex, rawPart] of (Array.isArray(entry.extras) ? entry.extras : []).entries()) {
@@ -1490,62 +1490,62 @@ function collectTemplateKeyWarnings(fields, blocks) {
         const partKey = rawPart.key.trim();
         const normalized = partKey.toLowerCase();
         const previous = entryOwners.get(normalized);
-        if (previous) warnings.push(`Entries Field "${fieldLabel2}": a key da Ability Part ${partIndex + 1} ("${partKey}") conflita com a chave do ${previous}.`);
+        if (previous) warnings.push(`Entries Field "${fieldLabel3}": a key da Ability Part ${partIndex + 1} ("${partKey}") conflita com a chave do ${previous}.`);
         else entryOwners.set(normalized, `Ability Part ${partIndex + 1}`);
         if (!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(partKey)) {
-          warnings.push(`Entries Field "${fieldLabel2}": a key da Ability Part ${partIndex + 1} \xE9 inv\xE1lida ("${partKey}").`);
+          warnings.push(`Entries Field "${fieldLabel3}": a key da Ability Part ${partIndex + 1} \xE9 inv\xE1lida ("${partKey}").`);
         }
       }
     }
     if (rawField.type === "scores") {
       if (rawField.slotKeys !== void 0 && !Array.isArray(rawField.slotKeys)) {
-        warnings.push(`Tabela "${fieldLabel2}": slotKeys n\xE3o est\xE1 em uma lista v\xE1lida.`);
+        warnings.push(`Tabela "${fieldLabel3}": slotKeys n\xE3o est\xE1 em uma lista v\xE1lida.`);
       } else if (Array.isArray(rawField.slotKeys)) {
         const seenSlots = /* @__PURE__ */ new Set();
         rawField.slotKeys.forEach((rawSlot, index) => {
           if (typeof rawSlot !== "string" || !/^[a-z][a-z0-9_-]{0,39}$/i.test(rawSlot.trim())) {
-            warnings.push(`Tabela "${fieldLabel2}": slotKey inv\xE1lida na coluna ${index + 1}.`);
+            warnings.push(`Tabela "${fieldLabel3}": slotKey inv\xE1lida na coluna ${index + 1}.`);
             return;
           }
           const normalized = rawSlot.trim().toLowerCase();
-          if (seenSlots.has(normalized)) warnings.push(`Tabela "${fieldLabel2}": slotKey duplicada "${rawSlot}".`);
+          if (seenSlots.has(normalized)) warnings.push(`Tabela "${fieldLabel3}": slotKey duplicada "${rawSlot}".`);
           seenSlots.add(normalized);
         });
         if (Array.isArray(rawField.slots) && rawField.slotKeys.length < rawField.slots.length) {
-          warnings.push(`Tabela "${fieldLabel2}": faltam slotKeys em uma ou mais colunas. Os valores existentes foram preservados.`);
+          warnings.push(`Tabela "${fieldLabel3}": faltam slotKeys em uma ou mais colunas. Os valores existentes foram preservados.`);
         }
       }
     }
     if (rawField.type === "checkboxes" && rawField.options !== void 0 && !Array.isArray(rawField.options)) {
-      warnings.push(`Checkboxes Field "${fieldLabel2}": as op\xE7\xF5es n\xE3o est\xE3o em uma lista v\xE1lida.`);
+      warnings.push(`Checkboxes Field "${fieldLabel3}": as op\xE7\xF5es n\xE3o est\xE3o em uma lista v\xE1lida.`);
     }
     if (rawField.type === "checkboxes" && Array.isArray(rawField.options)) {
       const tokens = /* @__PURE__ */ new Map();
       rawField.options.forEach((rawOption, index) => {
         if (!isRecord3(rawOption)) {
-          warnings.push(`Checkboxes Field "${fieldLabel2}": op\xE7\xE3o ${index + 1} possui estrutura inv\xE1lida.`);
+          warnings.push(`Checkboxes Field "${fieldLabel3}": op\xE7\xE3o ${index + 1} possui estrutura inv\xE1lida.`);
           return;
         }
         const key = typeof rawOption.key === "string" ? rawOption.key.trim().toLowerCase() : "";
         if (!/^[a-z][a-z0-9_]{0,39}$/.test(key)) {
-          warnings.push(`Checkboxes Field "${fieldLabel2}": a key da op\xE7\xE3o ${index + 1} \xE9 inv\xE1lida ("${key}").`);
+          warnings.push(`Checkboxes Field "${fieldLabel3}": a key da op\xE7\xE3o ${index + 1} \xE9 inv\xE1lida ("${key}").`);
         }
         if (rawOption.aliases !== void 0 && !Array.isArray(rawOption.aliases)) {
-          warnings.push(`Checkboxes Field "${fieldLabel2}": aliases da op\xE7\xE3o ${index + 1} n\xE3o est\xE3o em uma lista v\xE1lida.`);
+          warnings.push(`Checkboxes Field "${fieldLabel3}": aliases da op\xE7\xE3o ${index + 1} n\xE3o est\xE3o em uma lista v\xE1lida.`);
         }
         if (key) {
           const owner = tokens.get(key);
-          if (owner) warnings.push(`Checkboxes Field "${fieldLabel2}": identificador "${key}" est\xE1 duplicado entre op\xE7\xF5es/aliases.`);
+          if (owner) warnings.push(`Checkboxes Field "${fieldLabel3}": identificador "${key}" est\xE1 duplicado entre op\xE7\xF5es/aliases.`);
           else tokens.set(key, { index, kind: "key" });
         }
         for (const rawAlias of Array.isArray(rawOption.aliases) ? rawOption.aliases : []) {
           const alias = typeof rawAlias === "string" ? rawAlias.trim().toLowerCase() : "";
           if (!/^[a-z][a-z0-9_]{0,39}$/.test(alias)) {
-            warnings.push(`Checkboxes Field "${fieldLabel2}": alias inv\xE1lido na op\xE7\xE3o ${index + 1} ("${alias}").`);
+            warnings.push(`Checkboxes Field "${fieldLabel3}": alias inv\xE1lido na op\xE7\xE3o ${index + 1} ("${alias}").`);
             continue;
           }
           const owner = tokens.get(alias);
-          if (owner) warnings.push(`Checkboxes Field "${fieldLabel2}": alias "${alias}" conflita com uma key ou outro alias.`);
+          if (owner) warnings.push(`Checkboxes Field "${fieldLabel3}": alias "${alias}" conflita com uma key ou outro alias.`);
           else tokens.set(alias, { index, kind: "alias" });
         }
       });
@@ -2535,6 +2535,13 @@ var strings = {
   "Fallback text to show when empty": { en: "Text to show when empty", "pt-BR": "Texto exibido quando vazio" },
   "Shown only while every Field used by this block is empty.": { en: "Shown only while every Field used by this block is empty.", "pt-BR": "Exibido somente enquanto todos os Fields usados por este bloco estiverem vazios." },
   "Fallback is the only When Empty mode here. Forge Hide and Fold controls remain separate.": { en: "Fallback is the only When Empty mode here. Forge Hide and Fold controls remain separate.", "pt-BR": "Fallback \xE9 o \xFAnico modo de Quando vazio. Os controles Hide e Fold do Forge continuam independentes." },
+  "Box interaction": { en: "Box interaction", "pt-BR": "Intera\xE7\xE3o dos Boxes" },
+  "Click stages per box": { en: "Click stages per box", "pt-BR": "Etapas de clique por Box" },
+  "Each click advances one stage. After the last stage, the next click clears that box.": { en: "Each click advances one stage. After the last stage, the next click clears that box.", "pt-BR": "Cada clique avan\xE7a uma etapa. Depois da \xFAltima etapa, o pr\xF3ximo clique limpa o Box." },
+  "Independent boxes": { en: "Independent boxes", "pt-BR": "Boxes independentes" },
+  "When enabled, clicking a box does not automatically select the boxes before it.": { en: "When enabled, clicking a box does not automatically select the boxes before it.", "pt-BR": "Quando ativado, clicar em um Box n\xE3o seleciona automaticamente os Boxes anteriores." },
+  "Stage": { en: "Stage", "pt-BR": "Etapa" },
+  "Color": { en: "Color", "pt-BR": "Cor" },
   "Dice display": { en: "Dice display", "pt-BR": "Exibi\xE7\xE3o dos dados" },
   "Die icon": { en: "Die icon", "pt-BR": "\xCDcone de dado" },
   "Custom word": { en: "Custom word", "pt-BR": "Palavra personalizada" },
@@ -3161,6 +3168,9 @@ var strings = {
   "Checkboxes": { en: "Checkboxes", "pt-BR": "Caixas de sele\xE7\xE3o" },
   "Choice": { en: "Choice", "pt-BR": "Escolha" },
   "Counter": { en: "Counter", "pt-BR": "Contador" },
+  "Starts with": { en: "Starts with", "pt-BR": "Come\xE7a com" },
+  "Full": { en: "Full", "pt-BR": "Cheio" },
+  "Empty": { en: "Empty", "pt-BR": "Vazio" },
   "Markdown": { en: "Markdown", "pt-BR": "Markdown" },
   "Example content": { en: "Example content", "pt-BR": "Conte\xFAdo de exemplo" },
   "Write Markdown content\u2026": { en: "Write Markdown content\u2026", "pt-BR": "Escreva o conte\xFAdo Markdown\u2026" },
@@ -3303,6 +3313,16 @@ var strings = {
   "Sempre aberto": { en: "Always open", "pt-BR": "Sempre aberto" },
   "Boxes": { en: "Boxes", "pt-BR": "Caixas" },
   "Gauge": { en: "Gauge", "pt-BR": "Medidor" },
+  "Gauge segments": { en: "Gauge segments", "pt-BR": "Segmentos do Gauge" },
+  "Current value position": { en: "Current value position", "pt-BR": "Posi\xE7\xE3o do valor atual" },
+  "Above the bar": { en: "Above the bar", "pt-BR": "Acima da barra" },
+  "Inside the bar": { en: "Inside the bar", "pt-BR": "Dentro da barra" },
+  "Below the bar": { en: "Below the bar", "pt-BR": "Abaixo da barra" },
+  "Hidden": { en: "Hidden", "pt-BR": "Oculto" },
+  "Combine multiple Number Fields in this bar. Each segment uses its own value, maximum, and color.": { en: "Combine multiple Number Fields in this bar. Each segment uses its own value, maximum, and color.", "pt-BR": "Combine v\xE1rios Fields Number nesta barra. Cada segmento usa seu pr\xF3prio valor, m\xE1ximo e cor." },
+  "Add segment": { en: "Add segment", "pt-BR": "Adicionar segmento" },
+  "Add another Number Field to create a multi-segment Gauge.": { en: "Add another Number Field to create a multi-segment Gauge.", "pt-BR": "Adicione outro Field Number para criar um Gauge com v\xE1rios segmentos." },
+  "Segment": { en: "Segment", "pt-BR": "Segmento" },
   "Abilities": { en: "Abilities", "pt-BR": "Habilidades" },
   "Table": { en: "Table", "pt-BR": "Tabela" },
   "Tabular Data": { en: "Tabular Data", "pt-BR": "Dados tabulares" },
@@ -5517,9 +5537,15 @@ function presetCounterRegain(value) {
 function normalizeLegacyCounterPresetName(name, _index, presetName) {
   return presetName === void 0 ? name : presetName;
 }
+function counterPresetInitialUsed(maximum, startFull) {
+  return startFull === false ? maximum : 0;
+}
 function counterRowIsValid(value) {
   if (!isRecord3(value) || value.name !== void 0 && typeof value.name !== "string") return false;
   if (!Number.isInteger(value.max) || Number(value.max) < 0) return false;
+  if (value.startFull !== void 0 && typeof value.startFull !== "boolean") return false;
+  if (value.independentPips !== void 0 && typeof value.independentPips !== "boolean") return false;
+  if (value.pipStates !== void 0 && (!Array.isArray(value.pipStates) || value.pipStates.some((pip) => typeof pip !== "boolean"))) return false;
   const used = value.used === void 0 ? 0 : value.used;
   if (!Number.isInteger(used) || Number(used) < 0 || Number(used) > Number(value.max)) return false;
   if (value.reset !== void 0 && value.reset !== null && typeof value.reset !== "string") return false;
@@ -5532,9 +5558,17 @@ function resolveInlineCounterRows(rawValue, field) {
   const ownRows = isEmpty ? [] : rawValue.map((item) => isRecord3(item) ? { ...item } : item);
   if (ownRows.some((row) => !counterRowIsValid(row))) return null;
   const rawPresets = Array.isArray(field?.counterRows) ? field.counterRows.filter(isRecord3) : [];
-  if (rawPresets.some((row) => !counterRowIsValid({ ...row, used: 0, reset: null }))) return null;
+  if (rawPresets.some((row) => !counterRowIsValid({
+    ...row,
+    used: counterPresetInitialUsed(Number(row.max), row.startFull),
+    reset: null
+  }))) return null;
   const presets = rawPresets.map((row) => {
-    const preset = { ...row, used: 0 };
+    const preset = {
+      ...row,
+      used: counterPresetInitialUsed(Number(row.max), row.startFull)
+    };
+    delete preset.startFull;
     delete preset.reset;
     const regain = presetCounterRegain(preset.regain);
     if (regain === null) delete preset.regain;
@@ -5548,9 +5582,17 @@ function resolveInlineCounterRows(rawValue, field) {
     const preset = presets[index];
     if (!isRecord3(own) && !preset) continue;
     const row = isRecord3(own) ? { ...own } : { ...preset };
-    if (preset) row.name = String(preset.name ?? "");
-    else row.name = String(row.name ?? "");
-    if (!isRecord3(own) && preset) row.used = 0;
+    if (preset) {
+      row.name = String(preset.name ?? "");
+      if (preset.independentPips === true) row.independentPips = true;
+      else delete row.independentPips;
+    } else row.name = String(row.name ?? "");
+    if (!isRecord3(own) && preset) row.used = preset.used;
+    if (row.independentPips === true) {
+      const states = Array.isArray(row.pipStates) && row.pipStates.length === Number(row.max) ? row.pipStates : Array.from({ length: Number(row.max) }, (_unused, pipIndex) => pipIndex < Number(row.max) - Number(row.used ?? 0));
+      row.pipStates = states;
+      row.used = Number(row.max) - states.filter(Boolean).length;
+    }
     rows.push(row);
   }
   return rows;
@@ -5566,6 +5608,21 @@ function updateInlineCounterUsedValue(rawValue, field, displayedIndex, nextUsed)
   const used = Math.max(0, Math.min(maximum, Math.floor(Number.isFinite(nextUsed) ? nextUsed : 0)));
   if (target.used === used && Array.isArray(rawValue)) return rawValue;
   target.used = used;
+  delete target.pipStates;
+  return rows;
+}
+function updateInlineCounterPipValue(rawValue, field, displayedIndex, pipIndex, available) {
+  if (field.type !== "counters" || displayedIndex < 0 || !Number.isInteger(displayedIndex) || pipIndex < 0 || !Number.isInteger(pipIndex)) return rawValue;
+  const rows = resolveInlineCounterRows(rawValue, field);
+  if (!rows) return rawValue;
+  const visibleRows = rows.filter((row) => Number(row.max) > 0);
+  const target = visibleRows[displayedIndex];
+  if (!target || target.independentPips !== true || pipIndex >= target.max) return rawValue;
+  const states = Array.isArray(target.pipStates) ? [...target.pipStates] : Array.from({ length: target.max }, (_unused, index) => index < target.max - target.used);
+  if (states[pipIndex] === available) return Array.isArray(rawValue) ? rawValue : rows;
+  states[pipIndex] = available;
+  target.pipStates = states;
+  target.used = target.max - states.filter(Boolean).length;
   return rows;
 }
 
@@ -5631,6 +5688,14 @@ function resolveCounterFormulaReference(field, rawValue, path) {
   const row = rows[index];
   if (!row) return { matched: true };
   const property = normalizeProperty(path[1]);
+  const pipMatch = /^pip(\d+)$/.exec(property);
+  if (pipMatch) {
+    const pipIndex = Number(pipMatch[1]) - 1;
+    if (!Number.isSafeInteger(pipIndex) || pipIndex < 0 || pipIndex >= row.max) return { matched: true };
+    const states = row.independentPips === true && Array.isArray(row.pipStates) ? row.pipStates : null;
+    const available = states && states.length === row.max ? states[pipIndex] === true : pipIndex < row.max - row.used;
+    return { matched: true, value: Number(available) };
+  }
   if (property === "max") return { matched: true, value: safeInteger(row.max) };
   if (USED_ALIASES.has(property)) return { matched: true, value: safeInteger(row.used ?? 0) };
   if (REMAINING_ALIASES.has(property)) {
@@ -5656,6 +5721,268 @@ function resolveCounterFormulaReference(field, rawValue, path) {
     return { matched: true, value: property === "isfull" ? Number(used === 0) : Number(remaining === 0) };
   }
   return { matched: false };
+}
+
+// src/statblocks/forgeBoxStageModel.ts
+var FORGE_BOX_STATES_KEY = "__forgeBoxStates";
+var MIN_BOX_CLICK_STAGES = 1;
+var MAX_BOX_CLICK_STAGES = 10;
+var DEFAULT_STAGE_COLORS = [
+  "#eab308",
+  // yellow
+  "#ef4444",
+  // red
+  "#f97316",
+  // orange
+  "#a855f7",
+  // purple
+  "#3b82f6",
+  // blue
+  "#14b8a6",
+  // teal
+  "#84cc16",
+  // lime
+  "#ec4899",
+  // pink
+  "#06b6d4",
+  // cyan
+  "#64748b"
+  // slate
+];
+function boxClickStageCount(block) {
+  const value = Number(block.boxClickStages);
+  if (!Number.isFinite(value)) return 1;
+  return Math.max(MIN_BOX_CLICK_STAGES, Math.min(MAX_BOX_CLICK_STAGES, Math.floor(value)));
+}
+function independentBoxesEnabled(block) {
+  return block.independentBoxes === true;
+}
+function defaultBoxStageColor(stageIndex) {
+  return DEFAULT_STAGE_COLORS[Math.max(0, Math.min(DEFAULT_STAGE_COLORS.length - 1, Math.floor(stageIndex)))];
+}
+function boxStageColors(block) {
+  const count = boxClickStageCount(block);
+  const configured = Array.isArray(block.boxStageColors) ? block.boxStageColors : [];
+  return Array.from({ length: count }, (_, index) => {
+    const color2 = configured[index];
+    return typeof color2 === "string" && /^#[0-9a-f]{6}$/i.test(color2) ? color2 : defaultBoxStageColor(index);
+  });
+}
+function forgeBoxStageStates(data, blockId, boxCount, stagesPerBox, fallbackActiveBoxes) {
+  const count = Math.max(0, Math.min(1e3, Math.floor(Number(boxCount) || 0)));
+  const stages = Math.max(1, Math.min(MAX_BOX_CLICK_STAGES, Math.floor(Number(stagesPerBox) || 1)));
+  const fallback = Math.max(0, Math.min(count, Math.floor(Number(fallbackActiveBoxes) || 0)));
+  const stored = isRecord3(data[FORGE_BOX_STATES_KEY]) ? data[FORGE_BOX_STATES_KEY] : {};
+  const rawStates = Array.isArray(stored[blockId]) ? stored[blockId] : null;
+  const states = Array.from({ length: count }, (_, index) => {
+    const raw = rawStates?.[index];
+    return typeof raw === "number" && Number.isSafeInteger(raw) ? Math.max(0, Math.min(stages, raw)) : 0;
+  });
+  let active = states.filter((state) => state > 0).length;
+  if (!rawStates) {
+    for (let index = 0; index < fallback; index += 1) states[index] = stages;
+    return states;
+  }
+  if (active > fallback) {
+    for (let index = states.length - 1; index >= 0 && active > fallback; index -= 1) {
+      if (states[index] > 0) {
+        states[index] = 0;
+        active -= 1;
+      }
+    }
+  } else if (active < fallback) {
+    for (let index = 0; index < states.length && active < fallback; index += 1) {
+      if (states[index] === 0) {
+        states[index] = stages;
+        active += 1;
+      }
+    }
+  }
+  return states;
+}
+function advanceForgeBoxStage(currentStates, boxIndex, stagesPerBox, independent) {
+  const stages = Math.max(1, Math.min(MAX_BOX_CLICK_STAGES, Math.floor(Number(stagesPerBox) || 1)));
+  const index = Math.floor(Number(boxIndex));
+  if (!Number.isSafeInteger(index) || index < 0 || index >= currentStates.length) return [...currentStates];
+  const next = currentStates.map((state) => Math.max(0, Math.min(stages, Math.floor(Number(state) || 0))));
+  const advanced = next[index] >= stages ? 0 : next[index] + 1;
+  if (independent) {
+    next[index] = advanced;
+    return next;
+  }
+  for (let before = 0; before < index; before += 1) next[before] = stages;
+  next[index] = advanced;
+  for (let after = index + 1; after < next.length; after += 1) next[after] = 0;
+  return next;
+}
+function activeForgeBoxCount(states) {
+  return states.reduce((count, state) => count + (Number(state) > 0 ? 1 : 0), 0);
+}
+function setForgeBoxStageStates(data, blockId, states) {
+  if (!blockId.trim() || states.some((state) => !Number.isSafeInteger(state) || state < 0 || state > MAX_BOX_CLICK_STAGES)) return false;
+  const previous = isRecord3(data[FORGE_BOX_STATES_KEY]) ? data[FORGE_BOX_STATES_KEY] : {};
+  data[FORGE_BOX_STATES_KEY] = { ...previous, [blockId]: [...states] };
+  return true;
+}
+
+// src/statblocks/forgeTrackValueModel.ts
+function finiteNumber(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+function forgeTrackValues(maximumValue, currentValue, counts2, fallbackMaximum = 5) {
+  const maximumSource = maximumValue ?? currentValue ?? fallbackMaximum;
+  const parsedMaximum = finiteNumber(maximumSource);
+  const maximum = Math.max(0, Math.min(1e3, Math.floor(parsedMaximum ?? fallbackMaximum)));
+  const currentSource = currentValue ?? (counts2 === "down" ? maximum : 0);
+  const parsedCurrent = finiteNumber(currentSource);
+  const current = Math.max(0, Math.min(maximum, Math.floor(parsedCurrent ?? (counts2 === "down" ? maximum : 0))));
+  return { maximum, current };
+}
+
+// src/statblocks/forgeResourceValues.ts
+var FORGE_RESOURCE_VALUES_KEY = "__forgeResourceValues";
+function flattenBlocks(blocks) {
+  return blocks.flatMap((block) => [
+    block,
+    ...Array.isArray(block.blocks) ? flattenBlocks(block.blocks.filter(isRecord3)) : []
+  ]);
+}
+function forgeTrackedResourceDefinitionsFor(fields, sourceBlocks, header) {
+  const numberFields = fields.filter((field) => field.type === "number");
+  const numberKeys = new Set(numberFields.map((field) => field.key));
+  const unboundTracks = /* @__PURE__ */ new Map();
+  const blocks = flattenBlocks(sourceBlocks);
+  for (const block of blocks) {
+    if (block.type !== "track" || block.resource || typeof block.field !== "string" || unboundTracks.has(block.field)) continue;
+    if (block.counts === "down" || block.counts === "up") unboundTracks.set(block.field, block.counts);
+  }
+  const headerTrack = isRecord3(header) && isRecord3(header.hitPoints) ? header.hitPoints : null;
+  const headerHp = numberFields.find((field) => field.meaning === "hit-points") ?? numberFields.find((field) => field.key === "hp");
+  if (headerTrack && !headerTrack.resource && headerHp && !unboundTracks.has(headerHp.key) && (headerTrack.counts === "down" || headerTrack.counts === "up")) {
+    unboundTracks.set(headerHp.key, headerTrack.counts);
+  }
+  return numberFields.flatMap((field) => {
+    const tracks = isRecord3(field.tracks) ? field.tracks : null;
+    const counts2 = tracks?.counts === "down" || tracks?.counts === "up" ? tracks.counts : unboundTracks.get(field.key);
+    if (!counts2) return [];
+    const maxKey = typeof tracks?.max === "string" && numberKeys.has(tracks.max) ? tracks.max : field.key;
+    const maxField = numberFields.find((candidate) => candidate.key === maxKey) ?? field;
+    return [{ field, maxField, counts: counts2 }];
+  });
+}
+function forgeTrackedResourceDefinitions(template) {
+  return forgeTrackedResourceDefinitionsFor(template.fields, template.layout.blocks, isRecord3(template.header) ? template.header : void 0);
+}
+function forgeTrackedResourceForField(template, fieldKey) {
+  return forgeTrackedResourceDefinitions(template).find((resource) => resource.field.key === fieldKey);
+}
+function resourceValues(data) {
+  const raw = data[FORGE_RESOURCE_VALUES_KEY];
+  if (raw === void 0) return {};
+  if (!isRecord3(raw)) return null;
+  const values = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!key || typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) return null;
+    values[key] = value;
+  }
+  return values;
+}
+function forgeTrackedResourceCurrent(data, fieldKey, max, counts2) {
+  const values = resourceValues(data);
+  if (!values) return null;
+  const fallback = counts2 === "down" ? max : 0;
+  const current = values[fieldKey] ?? fallback;
+  return Math.max(0, Math.min(max, current));
+}
+function setForgeTrackedResourceCurrent(data, fieldKey, current) {
+  if (!fieldKey.trim() || !Number.isSafeInteger(current) || current < 0) return false;
+  const values = resourceValues(data);
+  if (!values) return false;
+  values[fieldKey] = current;
+  data[FORGE_RESOURCE_VALUES_KEY] = values;
+  return true;
+}
+function forgeResourceValuesAreValid(data) {
+  return resourceValues(data) !== null;
+}
+function forgeRestDataWithResources(boundData, sourceData) {
+  const data = { ...boundData };
+  for (const key of [FORGE_RESOURCE_VALUES_KEY, FORGE_BOX_STATES_KEY]) {
+    if (!Object.prototype.hasOwnProperty.call(data, key) && Object.prototype.hasOwnProperty.call(sourceData, key)) {
+      data[key] = sourceData[key];
+    }
+  }
+  return data;
+}
+
+// src/statblocks/forgeBoxFormulaReferenceModel.ts
+var FORGE_BOX_FORMULA_REFERENCES_KEY = "__forgeBoxFormulaReferences";
+function attachRuntimeReferences(data, references) {
+  Object.defineProperty(data, FORGE_BOX_FORMULA_REFERENCES_KEY, {
+    value: references,
+    writable: true,
+    configurable: true,
+    enumerable: false
+  });
+}
+function flattenBlocks2(blocks) {
+  return blocks.flatMap((block) => [
+    block,
+    ...Array.isArray(block.blocks) ? flattenBlocks2(block.blocks.filter(isRecord3)) : []
+  ]);
+}
+function defaultNumericValue(field, data) {
+  return calculateNumericFieldValue(field, data, () => null);
+}
+function buildForgeBoxFormulaReferences(template, data, resolveNumeric = defaultNumericValue) {
+  const tracks = flattenBlocks2(template.layout.blocks).filter((block) => block.type === "track" && block.look !== "gauge" && block.resource === void 0 && typeof block.field === "string" && Boolean(block.field));
+  const fieldsByKey = new Map(template.fields.map((field) => [field.key, field]));
+  let result = {};
+  for (let pass = 0; pass < Math.min(8, tracks.length + 1); pass += 1) {
+    const nextResult = { ...result };
+    attachRuntimeReferences(data, nextResult);
+    const processedFields = /* @__PURE__ */ new Set();
+    for (const block of tracks) {
+      const fieldKey = String(block.field);
+      if (processedFields.has(fieldKey)) continue;
+      processedFields.add(fieldKey);
+      const field = fieldsByKey.get(fieldKey);
+      if (!field || field.type !== "number" && field.type !== "rating") continue;
+      for (const key of Object.keys(nextResult)) {
+        if (key.startsWith(`${field.key}.box`)) delete nextResult[key];
+      }
+      const fieldTracks = isRecord3(field.tracks) ? field.tracks : {};
+      const hasFieldTracking = fieldTracks.counts === "down" || fieldTracks.counts === "up";
+      const counts2 = hasFieldTracking ? fieldTracks.counts : block.counts === "up" ? "up" : "down";
+      const requestedMaximumKey = typeof fieldTracks.max === "string" ? fieldTracks.max : field.key;
+      const requestedMaximumField = template.fields.find((candidate) => candidate.key === requestedMaximumKey && candidate.type === "number");
+      const selfTracked = field.type === "number" && (hasFieldTracking || block.type === "track" && block.resource === void 0) && (!requestedMaximumField || requestedMaximumField.key === field.key);
+      const maximumField = selfTracked ? field : requestedMaximumField ?? field;
+      const maximumValue = resolveNumeric(maximumField, data);
+      const currentValue = selfTracked ? forgeTrackedResourceCurrent(data, field.key, Math.max(0, Math.floor(maximumValue ?? 0)), counts2) : resolveNumeric(field, data);
+      const normalized = forgeTrackValues(maximumValue, currentValue, counts2);
+      const stages = boxClickStageCount(block);
+      const states = forgeBoxStageStates(data, block.id, normalized.maximum, stages, normalized.current);
+      for (let index = 0; index < states.length; index += 1) {
+        nextResult[`${field.key}.box${index + 1}`] = states[index] > 0 ? 1 : 0;
+      }
+    }
+    const stable = Object.keys(nextResult).length === Object.keys(result).length && Object.entries(nextResult).every(([key, value]) => result[key] === value);
+    result = nextResult;
+    if (stable) break;
+  }
+  attachRuntimeReferences(data, result);
+  return result;
+}
+function refreshForgeBoxFormulaReferences(template, data, resolveNumeric) {
+  const references = buildForgeBoxFormulaReferences(template, data, resolveNumeric);
+  attachRuntimeReferences(data, references);
+  return references;
 }
 
 // src/render/previewValueModel.ts
@@ -5941,6 +6268,10 @@ function evaluatePreviewFormulaInternal(source, sample, slotValue, fields, table
   const readRef = (ref) => {
     const [rootKey, ...parts] = ref.split(".");
     if (!rootKey) return void 0;
+    const boxReferences = isRecord3(tableSourceValues[FORGE_BOX_FORMULA_REFERENCES_KEY]) ? tableSourceValues[FORGE_BOX_FORMULA_REFERENCES_KEY] : isRecord3(sample[FORGE_BOX_FORMULA_REFERENCES_KEY]) ? sample[FORGE_BOX_FORMULA_REFERENCES_KEY] : null;
+    if (boxReferences && Object.prototype.hasOwnProperty.call(boxReferences, ref)) {
+      return boxReferences[ref];
+    }
     const tableDefinition = tableReferences[rootKey];
     if (tableDefinition) {
       const rowMatch = parts[0]?.match(/^row([1-9][0-9]*)$/i);
@@ -12402,80 +12733,6 @@ function reconcileLayoutAfterJsonEdit(template, previous) {
   return next;
 }
 
-// src/statblocks/forgeResourceValues.ts
-var FORGE_RESOURCE_VALUES_KEY = "__forgeResourceValues";
-function flattenBlocks(blocks) {
-  return blocks.flatMap((block) => [
-    block,
-    ...Array.isArray(block.blocks) ? flattenBlocks(block.blocks.filter(isRecord3)) : []
-  ]);
-}
-function forgeTrackedResourceDefinitionsFor(fields, sourceBlocks, header) {
-  const numberFields = fields.filter((field) => field.type === "number");
-  const numberKeys = new Set(numberFields.map((field) => field.key));
-  const unboundTracks = /* @__PURE__ */ new Map();
-  const blocks = flattenBlocks(sourceBlocks);
-  for (const block of blocks) {
-    if (block.type !== "track" || block.resource || typeof block.field !== "string" || unboundTracks.has(block.field)) continue;
-    if (block.counts === "down" || block.counts === "up") unboundTracks.set(block.field, block.counts);
-  }
-  const headerTrack = isRecord3(header) && isRecord3(header.hitPoints) ? header.hitPoints : null;
-  const headerHp = numberFields.find((field) => field.meaning === "hit-points") ?? numberFields.find((field) => field.key === "hp");
-  if (headerTrack && !headerTrack.resource && headerHp && !unboundTracks.has(headerHp.key) && (headerTrack.counts === "down" || headerTrack.counts === "up")) {
-    unboundTracks.set(headerHp.key, headerTrack.counts);
-  }
-  return numberFields.flatMap((field) => {
-    const tracks = isRecord3(field.tracks) ? field.tracks : null;
-    const counts2 = tracks?.counts === "down" || tracks?.counts === "up" ? tracks.counts : unboundTracks.get(field.key);
-    if (!counts2) return [];
-    const maxKey = typeof tracks?.max === "string" && numberKeys.has(tracks.max) ? tracks.max : field.key;
-    const maxField = numberFields.find((candidate) => candidate.key === maxKey) ?? field;
-    return [{ field, maxField, counts: counts2 }];
-  });
-}
-function forgeTrackedResourceDefinitions(template) {
-  return forgeTrackedResourceDefinitionsFor(template.fields, template.layout.blocks, isRecord3(template.header) ? template.header : void 0);
-}
-function forgeTrackedResourceForField(template, fieldKey) {
-  return forgeTrackedResourceDefinitions(template).find((resource) => resource.field.key === fieldKey);
-}
-function resourceValues(data) {
-  const raw = data[FORGE_RESOURCE_VALUES_KEY];
-  if (raw === void 0) return {};
-  if (!isRecord3(raw)) return null;
-  const values = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (!key || typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) return null;
-    values[key] = value;
-  }
-  return values;
-}
-function forgeTrackedResourceCurrent(data, fieldKey, max, counts2) {
-  const values = resourceValues(data);
-  if (!values) return null;
-  const fallback = counts2 === "down" ? max : 0;
-  const current = values[fieldKey] ?? fallback;
-  return Math.max(0, Math.min(max, current));
-}
-function setForgeTrackedResourceCurrent(data, fieldKey, current) {
-  if (!fieldKey.trim() || !Number.isSafeInteger(current) || current < 0) return false;
-  const values = resourceValues(data);
-  if (!values) return false;
-  values[fieldKey] = current;
-  data[FORGE_RESOURCE_VALUES_KEY] = values;
-  return true;
-}
-function forgeResourceValuesAreValid(data) {
-  return resourceValues(data) !== null;
-}
-function forgeRestDataWithResources(boundData, sourceData) {
-  const data = { ...boundData };
-  if (!Object.prototype.hasOwnProperty.call(data, FORGE_RESOURCE_VALUES_KEY) && Object.prototype.hasOwnProperty.call(sourceData, FORGE_RESOURCE_VALUES_KEY)) {
-    data[FORGE_RESOURCE_VALUES_KEY] = sourceData[FORGE_RESOURCE_VALUES_KEY];
-  }
-  return data;
-}
-
 // src/templates/recoveryEditorModel.ts
 var MAX_RECOVERY_BUTTONS = 6;
 var MAX_RECOVERY_RULES = 16;
@@ -14790,12 +15047,12 @@ function renderTemplateHeaderFields(context) {
     const description = el("div");
     description.append(el("strong", "", part.label));
     if (field) {
-      const fieldLabel2 = inputText(field.label, part.label);
-      fieldLabel2.addEventListener("change", () => {
-        field.label = fieldLabel2.value.trim();
+      const fieldLabel3 = inputText(field.label, part.label);
+      fieldLabel3.addEventListener("change", () => {
+        field.label = fieldLabel3.value.trim();
         context.render();
       });
-      description.append(fieldLabel2);
+      description.append(fieldLabel3);
     } else {
       description.append(el("small", "statblock-forge__hint", "Campo ausente no template"));
       const addHeaderField = button("Adicionar campo", () => {
@@ -15873,7 +16130,21 @@ function renderCounterPresets(context, field) {
   rows.forEach((row, index) => {
     const name = inputText(String(row.name ?? ""), "Counter name (optional)");
     const max = numberInput(typeof row.max === "number" ? row.max : 1, 0, 99);
+    const startWith = selectInput(row.startFull === false ? "empty" : "full", [
+      { value: "full", label: "Full" },
+      { value: "empty", label: "Empty" }
+    ]);
+    startWith.addEventListener("change", () => {
+      if (startWith.value === "empty") row.startFull = false;
+      else delete row.startFull;
+      context.render();
+    });
     const regain = inputText(typeof row.regain === "string" ? row.regain : "", "Formula");
+    const independentPips = toggleControl("Independent pips", row.independentPips === true, (enabled) => {
+      if (enabled) row.independentPips = true;
+      else delete row.independentPips;
+      context.render();
+    });
     let nameCommitted = false;
     const commitName = () => {
       if (nameCommitted) return;
@@ -15905,8 +16176,14 @@ function renderCounterPresets(context, field) {
         context.showNotice("Use uma f\xF3rmula de dados v\xE1lida para a recupera\xE7\xE3o do Counter.");
       }
     });
-    const line = el("div", "statblock-forge__part-row");
-    line.append(labeledControl("Nome", name), labeledControl("M\xE1ximo", max), labeledControl("Recupera\xE7\xE3o", regain));
+    const line = el("div", "statblock-forge__part-row statblock-forge__counter-preset-row");
+    line.append(
+      labeledControl("Nome", name),
+      labeledControl("M\xE1ximo", max),
+      labeledControl("Starts with", startWith),
+      labeledControl("Recupera\xE7\xE3o", regain),
+      independentPips
+    );
     const actions = el("div", "statblock-forge__part-actions");
     const up = button("\u2191", () => {
       field.counterRows = moveCounterPresetRows(rows, index, index - 1);
@@ -16694,7 +16971,7 @@ function setValueDisplayMode(template, blockId, mode) {
     field.tracks = { ...previousTracks, counts: counts2 };
   }
   const shared = { id: current.id, field: fieldKey };
-  for (const key of ["label", "labelPlacement", "className", "size", "showWhen", "whenEmpty", "fallback", "fsExtras"]) {
+  for (const key of ["label", "labelPlacement", "className", "size", "showWhen", "whenEmpty", "fallback", "fsExtras", "boxClickStages", "boxStageColors", "independentBoxes", "gaugeSegments", "gaugeMainColor", "gaugeValuePosition"]) {
     if (current[key] !== void 0) shared[key] = current[key];
   }
   const next = mode === "number" ? { ...shared, id: current.id, type: "stat", field: fieldKey, look: "run-in" } : {
@@ -16734,6 +17011,196 @@ function setPairsDisplay(block, display) {
   if (next) block.display = next;
   else delete block.display;
   return true;
+}
+
+// src/templates/gaugeSegmentsModel.ts
+function normalizeGaugeValuePosition(value) {
+  return value === "above" || value === "below" || value === "hidden" || value === "inside" ? value : "inside";
+}
+var HEX_COLOR3 = /^#[0-9a-f]{6}$/i;
+function isGaugeSegmentColor(value) {
+  return typeof value === "string" && HEX_COLOR3.test(value);
+}
+function normalizeGaugeSegmentDefinitions(value, fields, primaryFieldKey) {
+  if (!Array.isArray(value)) return [];
+  const numberKeys = new Set(fields.filter((field) => field.type === "number").map((field) => field.key));
+  const usedFields = /* @__PURE__ */ new Set([primaryFieldKey]);
+  const result = [];
+  for (const candidate of value) {
+    if (!isRecord3(candidate)) continue;
+    const field = typeof candidate.field === "string" ? candidate.field.trim() : "";
+    const maxField = typeof candidate.maxField === "string" ? candidate.maxField.trim() : "";
+    if (!field || !numberKeys.has(field) || usedFields.has(field) || !isGaugeSegmentColor(candidate.color)) continue;
+    const source = fields.find((item) => item.key === field);
+    const sourceTracks = source && isRecord3(source.tracks) ? source.tracks : {};
+    const isSelfTracked = sourceTracks.counts === "up" || sourceTracks.counts === "down";
+    if (maxField) {
+      if (field === maxField || !numberKeys.has(maxField)) continue;
+    } else if (!isSelfTracked) {
+      continue;
+    }
+    usedFields.add(field);
+    result.push({ field, maxField, color: candidate.color.toLowerCase() });
+  }
+  return result;
+}
+function gaugeSegmentGeometry(values) {
+  const valid = values.filter((segment) => Number.isFinite(segment.maximum) && Number.isFinite(segment.current) && segment.maximum > 0);
+  const totalMaximum = valid.reduce((sum, segment) => sum + segment.maximum, 0);
+  if (totalMaximum <= 0) return [];
+  return valid.map((segment) => ({
+    ...segment,
+    current: Math.max(0, Math.min(segment.maximum, segment.current)),
+    trackShare: segment.maximum / totalMaximum,
+    fillShare: Math.max(0, Math.min(segment.maximum, segment.current)) / segment.maximum
+  }));
+}
+
+// src/views/templateGaugeSegmentsControls.ts
+var DEFAULT_MAIN_COLOR = "#d9534f";
+var DEFAULT_EXTRA_COLOR = "#2eae68";
+function fieldLabel(field) {
+  return field.label.trim() || field.key;
+}
+function segmentColorInput(value, label) {
+  const input = el("input", "statblock-forge__color");
+  input.type = "color";
+  input.value = value;
+  input.setAttribute("aria-label", label);
+  return input;
+}
+function renderGaugeSegmentsControls(context, panel) {
+  const { template, block, language } = context;
+  const translate = (value) => translateForgeText(value, language);
+  const primaryKey = typeof block.field === "string" ? block.field : "";
+  const numberFields = template.fields.filter((field) => field.type === "number");
+  const extras = normalizeGaugeSegmentDefinitions(block.gaugeSegments, template.fields, primaryKey);
+  const settings = el("div", "statblock-forge__gauge-segment-settings");
+  settings.append(el("strong", "statblock-forge__subheading", translate("Gauge segments")));
+  settings.append(el("small", "statblock-forge__hint", translate("Combine multiple Number Fields in this bar. Each segment uses its own value, maximum, and color.")));
+  const valuePosition = selectInput(normalizeGaugeValuePosition(block.gaugeValuePosition), [
+    { value: "above", label: translate("Above the bar") },
+    { value: "inside", label: translate("Inside the bar") },
+    { value: "below", label: translate("Below the bar") },
+    { value: "hidden", label: translate("Hidden") }
+  ]);
+  valuePosition.addEventListener("change", () => {
+    const next = valuePosition.value;
+    if (next === "inside") delete block.gaugeValuePosition;
+    else block.gaugeValuePosition = next;
+    context.renderPreviewOnly();
+  });
+  settings.append(labeledControl(translate("Current value position"), valuePosition));
+  const primaryField = numberFields.find((field) => field.key === primaryKey);
+  if (primaryField) {
+    const mainRow = el("div", "statblock-forge__gauge-segment-row");
+    mainRow.append(el("span", "statblock-forge__gauge-segment-name", fieldLabel(primaryField)));
+    const hasCustomMainColor = typeof block.gaugeMainColor === "string" && /^#[0-9a-f]{6}$/i.test(block.gaugeMainColor);
+    const mainColor = segmentColorInput(
+      hasCustomMainColor ? block.gaugeMainColor : DEFAULT_MAIN_COLOR,
+      `${fieldLabel(primaryField)} ${translate("Color").toLowerCase()}`
+    );
+    mainColor.disabled = !hasCustomMainColor;
+    const customColorToggle = el("label", "statblock-forge__gauge-segment-custom-color");
+    const customColorCheckbox = el("input", "statblock-forge__checkbox");
+    customColorCheckbox.type = "checkbox";
+    customColorCheckbox.checked = hasCustomMainColor;
+    customColorCheckbox.addEventListener("change", () => {
+      mainColor.disabled = !customColorCheckbox.checked;
+      if (customColorCheckbox.checked) block.gaugeMainColor = mainColor.value.toLowerCase();
+      else delete block.gaugeMainColor;
+      context.renderPreviewOnly();
+    });
+    customColorToggle.append(customColorCheckbox, document.createTextNode(translate("Custom")));
+    mainColor.addEventListener("change", () => {
+      if (!customColorCheckbox.checked) return;
+      block.gaugeMainColor = mainColor.value.toLowerCase();
+      context.renderPreviewOnly();
+    });
+    mainRow.append(customColorToggle, labeledControl(translate("Color"), mainColor));
+    settings.append(mainRow);
+  }
+  const writeExtras = (next) => {
+    if (next.length) block.gaugeSegments = next.map((segment) => ({ ...segment }));
+    else delete block.gaugeSegments;
+  };
+  extras.forEach((segment, index) => {
+    const row = el("div", "statblock-forge__gauge-segment-row is-extra");
+    const availableValues = numberFields.filter((candidate) => candidate.key !== primaryKey && (candidate.key === segment.field || !extras.some((other, otherIndex) => otherIndex !== index && other.field === candidate.key)));
+    const value = selectInput(segment.field, availableValues.map((field) => ({ value: field.key, label: fieldLabel(field) })));
+    value.setAttribute("aria-label", `${translate("Value field")} ${index + 2}`);
+    value.addEventListener("change", () => {
+      const next = extras.map((item) => ({ ...item }));
+      next[index].field = value.value;
+      const selectedField = numberFields.find((candidate) => candidate.key === value.value);
+      const selectedTracks = selectedField && isRecord3(selectedField.tracks) ? selectedField.tracks : {};
+      if (selectedTracks.counts === "up" || selectedTracks.counts === "down") {
+        const configuredMaximum = typeof selectedTracks.max === "string" ? selectedTracks.max : "";
+        next[index].maxField = configuredMaximum && configuredMaximum !== value.value ? configuredMaximum : "";
+      } else if (!next[index].maxField || next[index].field === next[index].maxField) {
+        const alternative = numberFields.find((candidate) => candidate.key !== next[index].field);
+        if (alternative) next[index].maxField = alternative.key;
+      }
+      writeExtras(next);
+      context.render();
+    });
+    const segmentSource = numberFields.find((field) => field.key === segment.field);
+    const segmentTracks = segmentSource && isRecord3(segmentSource.tracks) ? segmentSource.tracks : {};
+    const segmentIsTracked = segmentTracks.counts === "up" || segmentTracks.counts === "down";
+    const maximumOptions = [
+      ...segmentIsTracked ? [{ value: "", label: translate("This value") }] : [],
+      ...numberFields.filter((field) => field.key !== segment.field).map((field) => ({ value: field.key, label: fieldLabel(field) }))
+    ];
+    const maximum = selectInput(segment.maxField, maximumOptions);
+    maximum.setAttribute("aria-label", `${translate("Maximum field")} ${index + 2}`);
+    maximum.addEventListener("change", () => {
+      const next = extras.map((item) => ({ ...item }));
+      next[index].maxField = maximum.value;
+      writeExtras(next);
+      context.renderPreviewOnly();
+    });
+    const color2 = segmentColorInput(segment.color, `${translate("Segment")} ${index + 2} ${translate("Color").toLowerCase()}`);
+    color2.addEventListener("change", () => {
+      const next = extras.map((item) => ({ ...item }));
+      next[index].color = color2.value.toLowerCase();
+      writeExtras(next);
+      context.renderPreviewOnly();
+    });
+    const remove = button("\xD7", () => {
+      const next = extras.filter((_, itemIndex) => itemIndex !== index);
+      writeExtras(next);
+      context.render();
+    }, true);
+    remove.classList.add("statblock-forge__gauge-segment-remove");
+    remove.setAttribute("aria-label", `${translate("Remove")} ${translate("Segment").toLowerCase()} ${index + 2}`);
+    row.append(labeledControl(translate("Value field"), value), labeledControl(translate("Maximum field"), maximum), labeledControl(translate("Color"), color2), remove);
+    settings.append(row);
+  });
+  const usedFields = /* @__PURE__ */ new Set([primaryKey, ...extras.map((segment) => segment.field)]);
+  const addableFields = numberFields.filter((field) => !usedFields.has(field.key));
+  const add = button(translate("Add segment"), () => {
+    const valueField = addableFields[0];
+    if (!valueField) return;
+    const sourceTracks = isRecord3(valueField.tracks) ? valueField.tracks : {};
+    const isSelfTracked = sourceTracks.counts === "up" || sourceTracks.counts === "down";
+    const primaryField2 = numberFields.find((field) => field.key === primaryKey);
+    const primaryTracks = primaryField2 && isRecord3(primaryField2.tracks) ? primaryField2.tracks : {};
+    const preferredMaximumKey = typeof sourceTracks.max === "string" ? sourceTracks.max : typeof primaryTracks.max === "string" ? primaryTracks.max : primaryKey;
+    const maximumField = numberFields.find((field) => field.key === preferredMaximumKey && field.key !== valueField.key) ?? numberFields.find((field) => field.key !== valueField.key);
+    if (!isSelfTracked && !maximumField) return;
+    if (typeof block.gaugeMainColor !== "string" || !/^#[0-9a-f]{6}$/i.test(block.gaugeMainColor)) {
+      block.gaugeMainColor = DEFAULT_MAIN_COLOR;
+    }
+    const configuredMaximum = typeof sourceTracks.max === "string" && sourceTracks.max !== valueField.key ? sourceTracks.max : isSelfTracked ? "" : maximumField.key;
+    writeExtras([...extras, { field: valueField.key, maxField: configuredMaximum, color: DEFAULT_EXTRA_COLOR }]);
+    context.render();
+  }, true);
+  add.disabled = addableFields.length === 0 || numberFields.length < 2;
+  settings.append(add);
+  if (numberFields.length < 2) {
+    settings.append(el("small", "statblock-forge__hint", translate("Add another Number Field to create a multi-segment Gauge.")));
+  }
+  panel.append(settings);
 }
 
 // src/templates/imageFramingFocus.ts
@@ -16916,6 +17383,61 @@ function shouldShowWhenEmptyFallback(block, sample, fields = []) {
 }
 
 // src/views/templateValueBlockInspector.ts
+function renderBoxInteractionControls(context, panel) {
+  const { block, language } = context;
+  const stages = boxClickStageCount(block);
+  const settings = el("div", "statblock-forge__box-interaction-settings");
+  settings.append(el("strong", "statblock-forge__subheading", translateForgeText("Box interaction", language)));
+  const stageCount = numberInput(stages, 1, MAX_BOX_CLICK_STAGES);
+  stageCount.step = "1";
+  stageCount.setAttribute("aria-label", translateForgeText("Click stages per box", language));
+  stageCount.addEventListener("change", () => {
+    const next = Math.max(1, Math.min(MAX_BOX_CLICK_STAGES, Math.floor(Number(stageCount.value) || 1)));
+    if (next === 1) delete block.boxClickStages;
+    else block.boxClickStages = next;
+    context.render();
+  });
+  settings.append(labeledControl(
+    translateForgeText("Click stages per box", language),
+    stageCount,
+    translateForgeText("Each click advances one stage. After the last stage, the next click clears that box.", language)
+  ));
+  const independent = toggleControl(
+    translateForgeText("Independent boxes", language),
+    independentBoxesEnabled(block),
+    (enabled) => {
+      if (enabled) block.independentBoxes = true;
+      else delete block.independentBoxes;
+      context.renderPreviewOnly();
+    }
+  );
+  settings.append(independent, el("small", "statblock-forge__hint", translateForgeText(
+    "When enabled, clicking a box does not automatically select the boxes before it.",
+    language
+  )));
+  if (stages > 1) {
+    const colors = boxStageColors(block);
+    const colorList = el("div", "statblock-forge__box-stage-colors");
+    for (let index = 0; index < stages; index += 1) {
+      const row = el("label", "statblock-forge__box-stage-color");
+      const label = el("span", "", `${translateForgeText("Stage", language)} ${index + 1}`);
+      const color2 = el("input");
+      color2.type = "color";
+      color2.value = colors[index] ?? defaultBoxStageColor(index);
+      color2.setAttribute("aria-label", `${translateForgeText("Stage", language)} ${index + 1} ${translateForgeText("Color", language).toLowerCase()}`);
+      color2.addEventListener("change", () => {
+        const nextColors = boxStageColors(block);
+        nextColors[index] = color2.value;
+        block.boxStageColors = nextColors;
+        context.renderPreviewOnly();
+      });
+      row.append(label, color2);
+      colorList.append(row);
+    }
+    settings.append(colorList);
+  }
+  panel.append(settings);
+}
 function renderValueBlockInspector(context, panel) {
   const { template, block } = context;
   const valueFieldForMode = template.fields.find((item) => item.key === block.field);
@@ -17020,6 +17542,8 @@ function renderValueBlockInspector(context, panel) {
     });
     panel.append(labeledControl("Show as", mode));
     if (!block.resource) renderNumericTrackingControls(context, valueFieldForMode, panel, { trackBlock: block });
+    if (block.look === "gauge") renderGaugeSegmentsControls(context, panel);
+    else renderBoxInteractionControls(context, panel);
   }
   if (block.type === "pairs" && valueFieldForMode?.type === "pairs") {
     const display = selectInput(block.display === "signed" ? "signed" : "plain", [
@@ -18186,23 +18710,17 @@ function moveInlineEntryBetweenFields(sourceValue, destinationValue, from, to) {
   return { sourceBefore, destinationBefore, sourceAfter, destinationAfter, destinationIndex };
 }
 
-// src/statblocks/forgeTrackValueModel.ts
-function finiteNumber(value) {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim()) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
+// src/statblocks/gaugeStepModel.ts
+function steppedGaugeValue(current, maximum, direction, amount) {
+  if (!Number.isFinite(current) || !Number.isFinite(maximum) || !Number.isFinite(amount) || amount <= 0) return null;
+  const safeMaximum = Math.max(0, Math.floor(maximum));
+  return Math.max(0, Math.min(safeMaximum, current + direction * amount));
 }
-function forgeTrackValues(maximumValue, currentValue, counts2, fallbackMaximum = 5) {
-  const maximumSource = maximumValue ?? currentValue ?? fallbackMaximum;
-  const parsedMaximum = finiteNumber(maximumSource);
-  const maximum = Math.max(0, Math.min(1e3, Math.floor(parsedMaximum ?? fallbackMaximum)));
-  const currentSource = currentValue ?? (counts2 === "down" ? maximum : 0);
-  const parsedCurrent = finiteNumber(currentSource);
-  const current = Math.max(0, Math.min(maximum, Math.floor(parsedCurrent ?? (counts2 === "down" ? maximum : 0))));
-  return { maximum, current };
+function gaugePointerReleaseStep(longPressTriggered) {
+  return longPressTriggered ? null : 1;
+}
+function gaugeClickStepAfterPointerRelease(pointerReleasePending) {
+  return pointerReleasePending ? null : 1;
 }
 
 // src/statblocks/trackedNumberDisplayModel.ts
@@ -19994,13 +20512,13 @@ async function dispatchDiceRollTogetherForgeRoll(pluginRegistry2, request) {
 // src/render/statblockDiceLinks.ts
 var LINK_CLASS = FORGE_STATBLOCK_DICE_LINK_CLASS;
 var SKIPPED_TAGS = /* @__PURE__ */ new Set(["SCRIPT", "STYLE", "INPUT", "TEXTAREA", "BUTTON", "SELECT", "OPTION", "A"]);
-async function requestDiceRollTogetherFieldRoll(app, characterPath, fieldKey, formula, fieldLabel2, forceLinkFormula = false, prependTemplateDefaultDice = false, requestedAdvantage) {
+async function requestDiceRollTogetherFieldRoll(app, characterPath, fieldKey, formula, fieldLabel3, forceLinkFormula = false, prependTemplateDefaultDice = false, requestedAdvantage) {
   const plugins = app.plugins.plugins;
   return dispatchDiceRollTogetherForgeRoll(plugins, {
     characterPath,
     fieldKey,
     formula,
-    ...fieldLabel2 ? { fieldLabel: fieldLabel2 } : {},
+    ...fieldLabel3 ? { fieldLabel: fieldLabel3 } : {},
     ...forceLinkFormula ? { forceLinkFormula: true } : {},
     ...prependTemplateDefaultDice ? { prependTemplateDefaultDice: true } : {},
     ...requestedAdvantage ? { requestedAdvantage } : {}
@@ -20202,9 +20720,9 @@ function attachForgeStatblockDiceRolling(root, options) {
     const isLiveCharacterSheet = !options.templatePreview && !options.statblockPath.startsWith("template-preview:");
     if (queued.length === 0 && isLiveCharacterSheet) {
       const rollFieldKey = forgeFieldKey || GENERIC_FORGE_ROLL_LINK_FIELD_KEY;
-      const fieldLabel2 = abilityNameFor(link) || (forgeFieldKey ? options.template.fields.find((field) => field.key === forgeFieldKey)?.label : void 0) || (options.language === "pt-BR" ? "Rolagem da ficha" : "Statblock roll");
+      const fieldLabel3 = abilityNameFor(link) || (forgeFieldKey ? options.template.fields.find((field) => field.key === forgeFieldKey)?.label : void 0) || (options.language === "pt-BR" ? "Rolagem da ficha" : "Statblock roll");
       try {
-        if (await requestDiceRollTogetherFieldRoll(options.app, options.statblockPath, rollFieldKey, formula, fieldLabel2, false, false, side ?? void 0)) return;
+        if (await requestDiceRollTogetherFieldRoll(options.app, options.statblockPath, rollFieldKey, formula, fieldLabel3, false, false, side ?? void 0)) return;
       } catch (error) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
         new import_obsidian11.Notice(options.language === "pt-BR" ? `N\xE3o foi poss\xEDvel enviar a rolagem ao Dice Roll Together: ${error instanceof Error ? error.message : String(error)}` : `Could not send the roll to Dice Roll Together: ${error instanceof Error ? error.message : String(error)}`);
@@ -20214,7 +20732,7 @@ function attachForgeStatblockDiceRolling(root, options) {
     if (queued.length > 0 && isLiveCharacterSheet) {
       const composition = formulaWithNextRollModifiersForTemplateHost(formula, queued);
       const forgeRollFieldKey = GENERIC_FORGE_ROLL_LINK_FIELD_KEY;
-      const fieldLabel2 = abilityNameFor(link) || (forgeFieldKey ? options.template.fields.find((field) => field.key === forgeFieldKey)?.label : void 0) || (options.language === "pt-BR" ? "Rolagem da ficha" : "Statblock roll");
+      const fieldLabel3 = abilityNameFor(link) || (forgeFieldKey ? options.template.fields.find((field) => field.key === forgeFieldKey)?.label : void 0) || (options.language === "pt-BR" ? "Rolagem da ficha" : "Statblock roll");
       const parsedWritten = writtenAdvantage(composition.formula);
       const combinedSide = side ? combineWrittenAdvantage(parsedWritten.side, side) : parsedWritten.side;
       const sharedFormula = withWrittenAdvantage(parsedWritten.formula, combinedSide);
@@ -20229,7 +20747,7 @@ function attachForgeStatblockDiceRolling(root, options) {
           options.statblockPath,
           forgeRollFieldKey,
           sharedFormula,
-          fieldLabel2,
+          fieldLabel3,
           true,
           composition.prependTemplateDefaultDice
         )) return;
@@ -20365,6 +20883,7 @@ function attachForgeStatblockDiceRolling(root, options) {
 // src/render/statblockPreviewRenderer.ts
 var FORGE_STATBLOCK_SOURCE_DATA_CHANGED_EVENT = "forge:statblock-source-data-changed";
 var forgeTableColumnResizeObservers = /* @__PURE__ */ new WeakMap();
+var gaugePointerGestures = /* @__PURE__ */ new Map();
 function element6(tag, className, text4) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
@@ -20674,7 +21193,7 @@ function numberValue(value) {
   }
   return null;
 }
-function createNumericFieldRuntime(fields, data, onValueChange, language = "en", getLiveFieldData, tableReferences = {}) {
+function createNumericFieldRuntime(fields, data, onValueChange, language = "en", getLiveFieldData, tableReferences = {}, onValuesChange, template) {
   const listeners = /* @__PURE__ */ new Map();
   const allListeners = /* @__PURE__ */ new Set();
   const compendiumAvailabilityListeners = /* @__PURE__ */ new Set();
@@ -20694,9 +21213,17 @@ function createNumericFieldRuntime(fields, data, onValueChange, language = "en",
   };
   let savingValue = false;
   let navigationHandler = null;
-  const evaluateFormula2 = (formula, sample, slotValue, selfFieldKey) => evaluatePreviewFormula(formula, sample, slotValue, fields, tableReferences, data, selfFieldKey);
+  const refreshBoxReferences = () => {
+    if (!template) return;
+    refreshForgeBoxFormulaReferences(template, data, (field, values) => calculateNumericFieldValue(field, values, (formula, formulaSample, slotValue, currentFieldKey) => evaluatePreviewFormula(formula, formulaSample, slotValue, fields, tableReferences, data, currentFieldKey)));
+  };
+  const evaluateFormula2 = (formula, sample, slotValue, selfFieldKey) => {
+    refreshBoxReferences();
+    return evaluatePreviewFormula(formula, sample, slotValue, fields, tableReferences, data, selfFieldKey);
+  };
+  refreshBoxReferences();
   const runtime = {
-    canEdit: typeof onValueChange === "function",
+    canEdit: typeof onValueChange === "function" || typeof onValuesChange === "function",
     get isSaving() {
       return savingValue;
     },
@@ -20710,19 +21237,31 @@ function createNumericFieldRuntime(fields, data, onValueChange, language = "en",
       return resolveDiceFieldFormula(field, fields, sample, void 0, (reference) => evaluateFormula2(`{${reference}}`, sample, void 0));
     },
     async setBaseValue(fieldKey, value) {
-      if (!onValueChange) throw new Error("A edi\xE7\xE3o contextual n\xE3o est\xE1 habilitada nesta visualiza\xE7\xE3o.");
-      const hadPrevious = Object.prototype.hasOwnProperty.call(data, fieldKey);
-      const previous = data[fieldKey];
-      if (hadPrevious && Object.is(previous, value)) return;
-      data[fieldKey] = value;
+      await runtime.setBaseValues({ [fieldKey]: value });
+    },
+    async setBaseValues(values) {
+      if (!onValuesChange && !onValueChange) throw new Error("A edi\xE7\xE3o contextual n\xE3o est\xE1 habilitada nesta visualiza\xE7\xE3o.");
+      const changed = Object.fromEntries(Object.entries(values).filter(([fieldKey, value]) => !Object.prototype.hasOwnProperty.call(data, fieldKey) || !Object.is(data[fieldKey], value)));
+      const entries = Object.entries(changed);
+      if (entries.length === 0) return;
+      const previous = new Map(entries.map(([fieldKey]) => [
+        fieldKey,
+        { hadValue: Object.prototype.hasOwnProperty.call(data, fieldKey), value: data[fieldKey] }
+      ]));
+      for (const [fieldKey, value] of entries) data[fieldKey] = value;
       savingValue = true;
       notifyAll();
       try {
-        await onValueChange(fieldKey, value);
+        if (onValuesChange) await onValuesChange(changed);
+        else {
+          for (const [fieldKey, value] of entries) await onValueChange(fieldKey, value);
+        }
         notifyAll();
       } catch (error) {
-        if (hadPrevious) data[fieldKey] = previous;
-        else delete data[fieldKey];
+        for (const [fieldKey, previousValue] of previous) {
+          if (previousValue.hadValue) data[fieldKey] = previousValue.value;
+          else delete data[fieldKey];
+        }
         notifyAll();
         throw error;
       } finally {
@@ -21946,7 +22485,7 @@ function renderNumericFieldValue(field, sample, runtime, signed2 = false, extraC
 function fieldOf2(fields, key) {
   return typeof key === "string" ? fields.find((field) => field.key === key) : void 0;
 }
-function fieldLabel(field, key) {
+function fieldLabel2(field, key) {
   return field ? typeof field.label === "string" ? field.label.trim() : "" : typeof key === "string" ? key : "";
 }
 function fieldBlockLabel(explicitLabel, field, key, fallbackToFieldLabel = true, fallbackToKeyWhenFieldIsMissing = true) {
@@ -22222,7 +22761,7 @@ function sampleHeader(app, markdownComponent, sourcePath, template, layout, samp
     const subtitle = element6("div", "atlas-sb-header__subtitle");
     if (hasLevel && level) {
       const labelled = element6("div", "atlas-sb-labelled atlas-sb-labelled--run-in atlas-sb-stat");
-      const label = fieldLabel(level, level.key);
+      const label = fieldLabel2(level, level.key);
       if (label) labelled.append(markInlineFieldNameForEdit(
         element6("span", "atlas-sb-label", label),
         level,
@@ -22253,7 +22792,7 @@ function sampleHeader(app, markdownComponent, sourcePath, template, layout, samp
   const hasHp = Boolean(hp && !hidden.has("hp") && (hpRaw !== void 0 && hpRaw !== null && hpRaw !== "" || hpCalculated !== null || numericRuntime?.canEdit && (isFormulaCapableNumericField(hp) || isInlineTextField(hp))));
   if (hasHp && hp) {
     const labelled = element6("div", "atlas-sb-labelled atlas-sb-labelled--run-in atlas-sb-stat");
-    const label = fieldLabel(hp, hp.key);
+    const label = fieldLabel2(hp, hp.key);
     if (label) labelled.append(markInlineFieldNameForEdit(
       element6("span", "atlas-sb-label", label),
       hp,
@@ -22487,7 +23026,7 @@ function renderMetric(app, markdownComponent, sourcePath, block, fields, sample,
         const formulaLabel = metricSlotFormulaLabel(block, slotIndex);
         const diceField = !formula && field?.type === "dice" ? field : void 0;
         const formulaBackedDice = Boolean(diceField && hasDiceFieldFormula(diceField));
-        const label = formula ? formulaLabel || formula : fieldLabel(field, key);
+        const label = formula ? formulaLabel || formula : fieldLabel2(field, key);
         const getBaseValue = () => formula ? numericRuntime?.evaluateFormula(formula, sample, void 0) ?? evaluatePreviewFormula(formula, sample, void 0, fields) : isFormulaCapableNumericField(field) && numericRuntime ? numericRuntime.value(field, sample) : numberValue(valueOf(sample, key));
         const getMetricDisplay = () => {
           const baseValue = getBaseValue();
@@ -25050,6 +25589,11 @@ function renderTrack(block, field, sample, layout, fields, numericRuntime) {
   const initialValues = forgeTrackValues(readMaximum(), currentValue(), counts2);
   const max = initialValues.maximum;
   const filled = initialValues.current;
+  const clickStages = boxClickStageCount(block);
+  const independent = independentBoxesEnabled(block);
+  const usesAdvancedBoxStates = block.look !== "gauge" && (clickStages > 1 || independent);
+  const stageColors = boxStageColors(block);
+  let currentStageStates = forgeBoxStageStates(sample, block.id, max, clickStages, filled);
   const label = visibleFieldBlockLabel(block, block.label, field, fieldKey);
   if (!label) wrapper.classList.add("is-value-only");
   if (label) wrapper.append(element6("strong", "statblock-forge__preview-block-heading", label));
@@ -25084,42 +25628,164 @@ function renderTrack(block, field, sample, layout, fields, numericRuntime) {
   track.append(trackContent);
   if (trailingMaximum) track.append(trailingMaximum);
   const useGauge = block.look === "gauge";
+  if (!useGauge) {
+    trackContent.setCssStyles({ flex: "0 0 auto", width: "max-content", maxWidth: "none" });
+  }
   let gaugeTrack = null;
   let gaugeFill = null;
+  let gaugeSegmentsRoot = null;
+  let gaugeValueNode = null;
+  const extraGaugeSegments = useGauge ? normalizeGaugeSegmentDefinitions(block.gaugeSegments, fields, fieldKey) : [];
   let gaugeMinus = null;
   let gaugePlus = null;
   if (useGauge) {
     const gauge = element6("span", "atlas-sb-gauge statblock-forge__track-gauge");
+    const gaugeValuePosition = normalizeGaugeValuePosition(block.gaugeValuePosition);
+    gaugeValueNode = gaugeValuePosition === "hidden" ? null : element6("span", `statblock-forge__track-gauge-value is-${gaugeValuePosition}`);
+    gaugeValueNode?.setAttribute("aria-hidden", "true");
+    const gaugeControls = element6("span", "statblock-forge__track-gauge-controls");
     const canAdjust = Boolean(numericRuntime?.canEdit && field && isFormulaCapableNumericField(field));
-    const changeCurrent = (delta) => {
-      if (!numericRuntime || !field || numericRuntime.isSaving) return;
+    const changeCurrent = async (delta) => {
+      if (!numericRuntime || !field || numericRuntime.isSaving) return false;
       const current = currentValue();
-      if (current === null) return;
+      if (current === null) return false;
       const currentMax = Math.max(0, Math.floor(readMaximum() ?? 0));
-      const next = Math.max(0, Math.min(currentMax, current + delta));
-      if (next === current) return;
-      if (selfTracked) {
-        if (!forgeResourceValuesAreValid(sample)) return;
-        const nextData = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
-        if (!setForgeTrackedResourceCurrent(nextData, fieldKey, next)) return;
-        void numericRuntime.setBaseValue(FORGE_RESOURCE_VALUES_KEY, nextData[FORGE_RESOURCE_VALUES_KEY]).catch(() => void 0);
-      } else {
-        void numericRuntime.setBaseValue(fieldKey, next).catch(() => void 0);
+      const next = steppedGaugeValue(current, currentMax, delta < 0 ? -1 : 1, Math.abs(delta));
+      if (next === null || next === current) return false;
+      try {
+        if (selfTracked) {
+          if (!forgeResourceValuesAreValid(sample)) return false;
+          const nextData = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
+          if (!setForgeTrackedResourceCurrent(nextData, fieldKey, next)) return false;
+          await numericRuntime.setBaseValue(FORGE_RESOURCE_VALUES_KEY, nextData[FORGE_RESOURCE_VALUES_KEY]);
+        } else {
+          await numericRuntime.setBaseValue(fieldKey, next);
+        }
+        return true;
+      } catch {
+        return false;
       }
+    };
+    const bindGaugeStepButton = (button2, direction) => {
+      const holdDelayMs = 420;
+      const repeatDelayMs = 160;
+      const gestureKey = `${block.id}::${fieldKey}::${direction}`;
+      const clearGestureTimers = (gesture) => {
+        if (gesture.holdTimer !== null) window.clearTimeout(gesture.holdTimer);
+        if (gesture.repeatTimer !== null) window.clearTimeout(gesture.repeatTimer);
+        gesture.holdTimer = null;
+        gesture.repeatTimer = null;
+      };
+      const removeGesture = (gesture) => {
+        clearGestureTimers(gesture);
+        gesture.detachListeners();
+        if (gesture.suppressionTimer !== null) window.clearTimeout(gesture.suppressionTimer);
+        gesture.suppressionTimer = null;
+        if (gaugePointerGestures.get(gesture.key) === gesture) gaugePointerGestures.delete(gesture.key);
+      };
+      const finishGesture = (gesture, cancelled) => {
+        if (!gesture.pointerDown) return;
+        gesture.pointerDown = false;
+        clearGestureTimers(gesture);
+        gesture.detachListeners();
+        if (!cancelled) {
+          const releaseStep = gaugePointerReleaseStep(gesture.longPressTriggered);
+          if (releaseStep !== null) void gesture.changeCurrent(gesture.direction * releaseStep);
+        }
+        gesture.suppressClick = true;
+        if (gesture.suppressionTimer !== null) window.clearTimeout(gesture.suppressionTimer);
+        gesture.suppressionTimer = window.setTimeout(() => removeGesture(gesture), 1500);
+      };
+      const performHeldStep = async (gesture) => {
+        if (!gesture.pointerDown) return;
+        if (numericRuntime?.isSaving) {
+          gesture.repeatTimer = window.setTimeout(() => {
+            gesture.repeatTimer = null;
+            void performHeldStep(gesture);
+          }, repeatDelayMs);
+          return;
+        }
+        const changed = await gesture.changeCurrent(gesture.direction * 10);
+        if (!gesture.pointerDown) return;
+        if (!changed) return;
+        gesture.repeatTimer = window.setTimeout(() => {
+          gesture.repeatTimer = null;
+          void performHeldStep(gesture);
+        }, repeatDelayMs);
+      };
+      function onPointerUp(event) {
+        const gesture = gaugePointerGestures.get(gestureKey);
+        if (!gesture || event.pointerId !== gesture.pointerId) return;
+        finishGesture(gesture, false);
+      }
+      function onPointerCancel(event) {
+        const gesture = gaugePointerGestures.get(gestureKey);
+        if (!gesture || event.pointerId !== gesture.pointerId) return;
+        finishGesture(gesture, true);
+      }
+      function onWindowBlur() {
+        const gesture = gaugePointerGestures.get(gestureKey);
+        if (gesture) finishGesture(gesture, true);
+      }
+      button2.title = numericRuntime?.language === "pt-BR" ? "Toque para alterar 1 ponto; segure para alterar 10 por vez" : "Tap to change by 1; hold to change by 10";
+      button2.addEventListener("pointerdown", (event) => {
+        if (button2.disabled || event.pointerType === "mouse" && event.button !== 0) return;
+        const previous = gaugePointerGestures.get(gestureKey);
+        if (previous) removeGesture(previous);
+        const gesture = {
+          key: gestureKey,
+          pointerId: event.pointerId,
+          direction,
+          pointerDown: true,
+          longPressTriggered: false,
+          suppressClick: true,
+          holdTimer: null,
+          repeatTimer: null,
+          suppressionTimer: null,
+          detachListeners: () => {
+            window.removeEventListener("pointerup", onPointerUp, true);
+            window.removeEventListener("pointercancel", onPointerCancel, true);
+            window.removeEventListener("blur", onWindowBlur, true);
+          },
+          changeCurrent
+        };
+        gaugePointerGestures.set(gestureKey, gesture);
+        window.addEventListener("pointerup", onPointerUp, true);
+        window.addEventListener("pointercancel", onPointerCancel, true);
+        window.addEventListener("blur", onWindowBlur, true);
+        gesture.holdTimer = window.setTimeout(() => {
+          gesture.holdTimer = null;
+          if (!gesture.pointerDown) return;
+          gesture.longPressTriggered = true;
+          void performHeldStep(gesture);
+        }, holdDelayMs);
+      });
+      button2.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const gesture = gaugePointerGestures.get(gestureKey);
+        const clickStep = gaugeClickStepAfterPointerRelease(Boolean(gesture?.suppressClick));
+        if (clickStep === null) {
+          if (gesture) removeGesture(gesture);
+          return;
+        }
+        void changeCurrent(direction * clickStep);
+      });
     };
     if (canAdjust) {
       gaugeMinus = element6("button", "atlas-sb-counter__step statblock-forge__track-gauge-step", "\u2212");
       gaugeMinus.type = "button";
       gaugeMinus.setAttribute("aria-label", numericRuntime?.language === "pt-BR" ? `Diminuir ${accessibleLabel}` : `Decrease ${accessibleLabel}`);
-      gaugeMinus.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        changeCurrent(-1);
-      });
-      gauge.append(gaugeMinus);
+      bindGaugeStepButton(gaugeMinus, -1);
+      gaugeControls.append(gaugeMinus);
     }
-    gaugeTrack = element6("span", "atlas-sb-gauge-track statblock-forge__track-gauge-track");
-    gaugeFill = element6("span", "atlas-sb-gauge-fill statblock-forge__track-gauge-fill");
+    gaugeTrack = element6("span", `atlas-sb-gauge-track statblock-forge__track-gauge-track${gaugeValuePosition === "inside" ? " is-value-inside" : ""}`);
+    const segmentedGauge = extraGaugeSegments.length > 0;
+    gaugeSegmentsRoot = segmentedGauge ? element6("span", "statblock-forge__track-gauge-segments") : null;
+    if (!segmentedGauge) {
+      gaugeFill = element6("span", "atlas-sb-gauge-fill statblock-forge__track-gauge-fill");
+      gaugeTrack.append(gaugeFill);
+    }
     gaugeTrack.setCssStyles({ backgroundColor: appearance.trackEmptyColor ?? "var(--background-modifier-border)" });
     gaugeTrack.setAttribute("role", "meter");
     gaugeTrack.setAttribute("aria-label", `${accessibleLabel}: ${filled} de ${max}`);
@@ -25127,7 +25793,8 @@ function renderTrack(block, field, sample, layout, fields, numericRuntime) {
     gaugeTrack.setAttribute("aria-valuemax", String(max));
     gaugeTrack.setAttribute("aria-valuenow", String(filled));
     if (appearance.trackBorderColor) gaugeTrack.setCssStyles({ border: `1px solid ${appearance.trackBorderColor}` });
-    gaugeTrack.append(gaugeFill);
+    if (gaugeSegmentsRoot) gaugeTrack.append(gaugeSegmentsRoot);
+    if (gaugeValueNode && gaugeValuePosition === "inside") gaugeTrack.append(gaugeValueNode);
     if (selfTracked && numericRuntime?.canEdit && field && isFormulaCapableNumericField(field)) {
       const maximumEditor = createInlineNumericFieldValue(field, sample, numericRuntime, () => "", "", {
         displayElement: gaugeTrack,
@@ -25136,33 +25803,77 @@ function renderTrack(block, field, sample, layout, fields, numericRuntime) {
       });
       maximumEditor.setAttribute("aria-label", numericRuntime.language === "pt-BR" ? `Clique para editar o m\xE1ximo de ${accessibleLabel}` : `Click to edit ${accessibleLabel} maximum`);
       maximumEditor.title = numericRuntime.language === "pt-BR" ? "Clique no gauge para editar o m\xE1ximo" : "Click the gauge to edit its maximum";
-      gauge.append(maximumEditor);
+      gaugeControls.append(maximumEditor);
     } else {
-      gauge.append(gaugeTrack);
+      gaugeControls.append(gaugeTrack);
     }
     if (canAdjust) {
       gaugePlus = element6("button", "atlas-sb-counter__step statblock-forge__track-gauge-step", "+");
       gaugePlus.type = "button";
       gaugePlus.setAttribute("aria-label", numericRuntime?.language === "pt-BR" ? `Aumentar ${accessibleLabel}` : `Increase ${accessibleLabel}`);
-      gaugePlus.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        changeCurrent(1);
-      });
-      gauge.append(gaugePlus);
+      bindGaugeStepButton(gaugePlus, 1);
+      gaugeControls.append(gaugePlus);
     }
+    if (gaugeValueNode && gaugeValuePosition === "above") gauge.append(gaugeValueNode);
+    gauge.append(gaugeControls);
+    if (gaugeValueNode && gaugeValuePosition === "below") gauge.append(gaugeValueNode);
     trackContent.append(gauge);
   }
   const drawTrack = (safeFilled, safeMax) => {
     track.dataset.currentValue = String(safeFilled);
     track.dataset.maximumValue = String(safeMax);
     if (useGauge) {
-      if (!gaugeTrack || !gaugeFill) return;
-      gaugeFill.setCssProps({ ["--atlas-sb-gauge-share"]: String(safeMax > 0 ? safeFilled / safeMax : 0) });
-      gaugeFill.setCssStyles({ backgroundColor: appearance.trackFillColor ?? "var(--text-accent)" });
-      gaugeTrack.setAttribute("aria-label", `${accessibleLabel}: ${safeFilled} de ${safeMax}`);
-      gaugeTrack.setAttribute("aria-valuemax", String(safeMax));
-      gaugeTrack.setAttribute("aria-valuenow", String(safeFilled));
+      if (!gaugeTrack || !gaugeFill && !gaugeSegmentsRoot) return;
+      let meterMaximum = safeMax;
+      let meterCurrent = safeFilled;
+      if (gaugeSegmentsRoot) {
+        const extraValues = extraGaugeSegments.flatMap((segment) => {
+          const sourceField = fields.find((candidate) => candidate.key === segment.field);
+          if (!sourceField) return [];
+          const sourceTracks = object(sourceField.tracks);
+          const trackedCounts = sourceTracks.counts === "up" || sourceTracks.counts === "down" ? sourceTracks.counts : null;
+          const maximumFieldSource = segment.maxField ? fields.find((candidate) => candidate.key === segment.maxField) : trackedCounts ? sourceField : void 0;
+          if (!maximumFieldSource) return [];
+          const maximumValue = numericRuntime?.value(maximumFieldSource, sample) ?? numberValue(valueOf(sample, maximumFieldSource.key));
+          if (maximumValue === null || maximumValue <= 0) return [];
+          const sourceValue = trackedCounts ? forgeTrackedResourceCurrent(sample, sourceField.key, Math.max(0, Math.floor(maximumValue)), trackedCounts) : numericRuntime?.value(sourceField, sample) ?? numberValue(valueOf(sample, sourceField.key));
+          return [{
+            field: segment.field,
+            maxField: maximumFieldSource.key,
+            color: segment.color,
+            current: sourceValue ?? 0,
+            maximum: maximumValue
+          }];
+        });
+        const mainColor = typeof block.gaugeMainColor === "string" && /^#[0-9a-f]{6}$/i.test(block.gaugeMainColor) ? block.gaugeMainColor : appearance.trackFillColor ?? "var(--text-accent)";
+        const geometry = gaugeSegmentGeometry([
+          { field: fieldKey, maxField: maximumField?.key ?? fieldKey, color: mainColor, current: safeFilled, maximum: safeMax },
+          ...extraValues
+        ]);
+        gaugeSegmentsRoot.replaceChildren();
+        meterMaximum = geometry.reduce((sum, segment) => sum + segment.maximum, 0);
+        meterCurrent = geometry.reduce((sum, segment) => sum + segment.current, 0);
+        for (const segment of geometry) {
+          const segmentTrack = element6("span", "statblock-forge__track-gauge-segment");
+          segmentTrack.setCssStyles({ flexBasis: `${segment.trackShare * 100}%` });
+          const segmentFill = element6("span", "statblock-forge__track-gauge-segment-fill");
+          segmentFill.setCssStyles({ width: `${segment.fillShare * 100}%`, backgroundColor: segment.color });
+          segmentTrack.append(segmentFill);
+          gaugeSegmentsRoot.append(segmentTrack);
+        }
+        const breakdown = geometry.map((segment) => {
+          const segmentField = fields.find((candidate) => candidate.key === segment.field);
+          return `${segmentField?.label?.trim() || segment.field}: ${segment.current}/${segment.maximum}`;
+        }).join(" \xB7 ");
+        gaugeTrack.setAttribute("aria-label", breakdown || `${accessibleLabel}: ${safeFilled} de ${safeMax}`);
+        gaugeTrack.title = breakdown;
+      } else if (gaugeFill) {
+        gaugeFill.setCssProps({ ["--atlas-sb-gauge-share"]: String(safeMax > 0 ? safeFilled / safeMax : 0) });
+        gaugeFill.setCssStyles({ backgroundColor: typeof block.gaugeMainColor === "string" && /^#[0-9a-f]{6}$/i.test(block.gaugeMainColor) ? block.gaugeMainColor : appearance.trackFillColor ?? "var(--text-accent)" });
+      }
+      gaugeTrack.setAttribute("aria-valuemax", String(meterMaximum));
+      gaugeTrack.setAttribute("aria-valuenow", String(meterCurrent));
+      if (gaugeValueNode) gaugeValueNode.textContent = String(safeFilled);
       if (gaugeMinus) gaugeMinus.disabled = safeFilled <= 0 || Boolean(numericRuntime?.isSaving);
       if (gaugePlus) gaugePlus.disabled = safeFilled >= safeMax || Boolean(numericRuntime?.isSaving);
       return;
@@ -25179,19 +25890,44 @@ function renderTrack(block, field, sample, layout, fields, numericRuntime) {
       zero.setAttribute("aria-hidden", "true");
       boxes.append(zero);
     }
+    currentStageStates = usesAdvancedBoxStates ? forgeBoxStageStates(sample, block.id, safeMax, clickStages, safeFilled) : Array.from({ length: safeMax }, (_, index) => index < safeFilled ? 1 : 0);
+    boxes.dataset.clickStages = String(clickStages);
+    boxes.dataset.independent = String(independent);
     for (let index = 0; index < safeMax; index += 1) {
-      const marked = index < safeFilled;
+      const stage = currentStageStates[index] ?? 0;
+      const marked = usesAdvancedBoxStates ? stage > 0 : index < safeFilled;
       const canSet = Boolean(numericRuntime?.canEdit && field && isFormulaCapableNumericField(field));
-      const box = element6(canSet ? "button" : "span", `atlas-sb-track-box statblock-forge__track-box${marked ? " is-marked" : ""}`);
+      const stageClass = usesAdvancedBoxStates ? ` is-stage-${stage}` : "";
+      const box = element6(canSet ? "button" : "span", `atlas-sb-track-box statblock-forge__track-box${marked ? " is-marked" : ""}${stageClass}`);
+      if (usesAdvancedBoxStates) box.dataset.stage = String(stage);
       if (canSet) {
         const button2 = box;
         button2.type = "button";
         button2.setAttribute("aria-pressed", String(marked));
-        button2.setAttribute("aria-label", `${accessibleLabel}: ${index + 1} de ${safeMax}`);
+        const isPortuguese = numericRuntime?.language === "pt-BR";
+        const stageDescription = usesAdvancedBoxStates ? stage > 0 ? isPortuguese ? `, etapa ${stage} de ${clickStages}` : `, stage ${stage} of ${clickStages}` : isPortuguese ? ", vazio" : ", empty" : "";
+        button2.setAttribute("aria-label", `${accessibleLabel}: ${index + 1} de ${safeMax}${stageDescription}`);
         button2.addEventListener("click", (event) => {
           event.preventDefault();
           event.stopPropagation();
           if (!numericRuntime || !field || numericRuntime.isSaving) return;
+          if (usesAdvancedBoxStates) {
+            const nextStates = advanceForgeBoxStage(currentStageStates, index, clickStages, independent);
+            const nextCurrent = activeForgeBoxCount(nextStates);
+            const boxData = { [FORGE_BOX_STATES_KEY]: sample[FORGE_BOX_STATES_KEY] };
+            if (!setForgeBoxStageStates(boxData, block.id, nextStates)) return;
+            const changes = { [FORGE_BOX_STATES_KEY]: boxData[FORGE_BOX_STATES_KEY] };
+            if (selfTracked) {
+              const resourceData = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
+              if (!setForgeTrackedResourceCurrent(resourceData, fieldKey, nextCurrent)) return;
+              changes[FORGE_RESOURCE_VALUES_KEY] = resourceData[FORGE_RESOURCE_VALUES_KEY];
+            } else {
+              changes[fieldKey] = nextCurrent;
+            }
+            currentStageStates = nextStates;
+            void numericRuntime.setBaseValues(changes).catch(() => void 0);
+            return;
+          }
           const next = safeFilled === index + 1 ? index : index + 1;
           if (selfTracked) {
             const nextData = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
@@ -25208,7 +25944,10 @@ function renderTrack(block, field, sample, layout, fields, numericRuntime) {
           }
         });
       }
-      if (marked && appearance.trackFillColor) box.setCssStyles({ backgroundColor: appearance.trackFillColor });
+      if (marked && usesAdvancedBoxStates && clickStages > 1) {
+        const color2 = stageColors[stage - 1];
+        if (color2) box.setCssStyles({ backgroundColor: color2, borderColor: color2 });
+      } else if (marked && appearance.trackFillColor) box.setCssStyles({ backgroundColor: appearance.trackFillColor });
       else if (!marked && appearance.trackEmptyColor) box.setCssStyles({ backgroundColor: appearance.trackEmptyColor });
       if (appearance.trackBorderColor) box.setCssStyles({ borderColor: appearance.trackBorderColor });
       boxes.append(box);
@@ -25221,6 +25960,7 @@ function renderTrack(block, field, sample, layout, fields, numericRuntime) {
   if (numericRuntime && field) {
     const redrawTrack = () => {
       const next = forgeTrackValues(readMaximum(), currentValue(), counts2);
+      currentStageStates = forgeBoxStageStates(sample, block.id, next.maximum, clickStages, next.current);
       drawTrack(next.current, next.maximum);
     };
     numericRuntime.subscribe(field.key, redrawTrack);
@@ -25239,7 +25979,8 @@ function counterRows(raw, field) {
     used: row.used,
     remaining: Math.max(0, row.max - row.used),
     reset: typeof row.reset === "string" ? row.reset : null,
-    ...typeof row.regain === "string" && row.regain ? { regain: row.regain } : {}
+    ...typeof row.regain === "string" && row.regain ? { regain: row.regain } : {},
+    ...row.independentPips === true ? { independentPips: true, pipStates: Array.isArray(row.pipStates) ? row.pipStates : [] } : {}
   }));
 }
 function renderCounters(block, field, sample, layout, language, numericRuntime, onCounterValueChange, onlyRowIndex) {
@@ -25354,7 +26095,7 @@ function renderCounters(block, field, sample, layout, language, numericRuntime, 
         pips.setAttribute("role", isEditable ? "group" : "img");
         pips.setAttribute("aria-label", `${accessibleName}: ${rowData.remaining}/${rowData.max}`);
         for (let index = 0; index < rowData.max; index += 1) {
-          const left = index < rowData.remaining;
+          const left = rowData.independentPips === true && Array.isArray(rowData.pipStates) ? rowData.pipStates[index] === true : index < rowData.remaining;
           const pip = element6("span", `atlas-sb-counter__pip${left ? " is-left" : ""}`);
           pip.setCssStyles({ borderColor: appearance.trackBorderColor ?? "var(--forge-track-border, var(--forge-theme-track-border, var(--atlas-sb-track-box-color, var(--background-modifier-border))))" });
           pip.setCssStyles({ backgroundColor: left ? appearance.trackFillColor ?? "var(--forge-track-fill, var(--forge-theme-track-fill, var(--atlas-sb-track-box-color, var(--interactive-accent))))" : appearance.trackEmptyColor ?? "var(--forge-track-empty, var(--forge-theme-track-empty, var(--background-primary)))" });
@@ -25365,8 +26106,14 @@ function renderCounters(block, field, sample, layout, language, numericRuntime, 
             button2.setAttribute("aria-label", numericRuntime?.language === "pt-BR" ? `${accessibleName}, marcador ${index + 1} de ${rowData.max}` : `${accessibleName}, pip ${index + 1} of ${rowData.max}`);
             button2.addEventListener("click", (event) => {
               event.stopPropagation();
-              const remaining = index < rowData.remaining ? index : index + 1;
-              setUsed(rowData.max - remaining);
+              if (rowData.independentPips === true && field) {
+                const next = updateInlineCounterPipValue(sample[field.key], field, rowIndex, index, !left);
+                if (onCounterValueChange) onCounterValueChange(next);
+                else if (numericRuntime?.canEdit) void numericRuntime.setBaseValue(field.key, next).catch(() => void 0);
+              } else {
+                const remaining = index < rowData.remaining ? index : index + 1;
+                setUsed(rowData.max - remaining);
+              }
             });
             button2.append(pip);
             pips.append(button2);
@@ -25949,7 +26696,7 @@ function renderLeafBlock(app, markdownComponent, sourcePath, block, fields, samp
         const field2 = fieldOf2(fields, fieldKey);
         const raw = sample[fieldKey];
         const useFormula = field2?.type === "number" || field2?.type === "rating";
-        const label = isBlockLabelHidden(block) ? "" : fieldLabel(field2, fieldKey);
+        const label = isBlockLabelHidden(block) ? "" : fieldLabel2(field2, fieldKey);
         const fieldGroup = element6("span", "statblock-forge__preview-line-field");
         if (label) fieldGroup.append(markInlineFieldNameForEdit(
           element6("strong", "statblock-forge__preview-line-label", `${label} `),
@@ -26595,7 +27342,9 @@ function renderStatblock(options) {
     options.onFieldValueChange,
     options.language ?? "en",
     options.getLiveFieldData,
-    tableReferences
+    tableReferences,
+    options.onFieldValuesChange,
+    template
   );
   const markdownComponent = options.markdownComponent ?? new import_obsidian12.Component();
   if (!options.markdownComponent) markdownComponent.load();
@@ -28568,12 +29317,12 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
       return panel;
     }
     const fieldSelect = selectInput(this.compendiumFieldId ?? ensureFieldId(layout, fields[0]), fields.map((field2) => {
-      const fieldLabel2 = field2.label.trim();
+      const fieldLabel3 = field2.label.trim();
       return {
         value: ensureFieldId(layout, field2),
         // Show the internal key beside the user-facing label to disambiguate
         // Collections with similar or identical labels.
-        label: fieldLabel2 && fieldLabel2 !== field2.key ? `${fieldLabel2} (${field2.key})` : field2.key
+        label: fieldLabel3 && fieldLabel3 !== field2.key ? `${fieldLabel3} (${field2.key})` : field2.key
       };
     }));
     fieldSelect.addEventListener("change", () => {
@@ -28934,8 +29683,8 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
       const field = template.fields.find((item) => isForgeField(item) && item.key === fieldKey);
       if (!field) continue;
       const content = this.renderSelectedTemplateFieldProperties(field);
-      const fieldLabel2 = `${translateForgeText("Field", language)} \xB7 ${field.label.trim() || field.key}`;
-      panel.append(this.propertyDisclosure(`field:${field.key}`, fieldLabel2, content));
+      const fieldLabel3 = `${translateForgeText("Field", language)} \xB7 ${field.label.trim() || field.key}`;
+      panel.append(this.propertyDisclosure(`field:${field.key}`, fieldLabel3, content));
     }
     if (selectedBlock && selectedBlock.type !== "text") appendSelectedBlockProperties();
     if (fieldKeys.length === 0 && !selectedBlock) {
@@ -32632,7 +33381,7 @@ function bindStatblockData(template, source) {
     }
   }
   const ignoredKeys = Object.keys(source).filter(
-    (key) => !declared.has(key) && key !== FORGE_STATBLOCK_LINK_KEY
+    (key) => !declared.has(key) && key !== FORGE_STATBLOCK_LINK_KEY && key !== FORGE_RESOURCE_VALUES_KEY && key !== FORGE_BOX_STATES_KEY && key !== FORGE_BOX_FORMULA_REFERENCES_KEY
   );
   return { data, missingKeys, ignoredKeys };
 }
@@ -32943,6 +33692,8 @@ function nestedValue(data, path) {
   return value;
 }
 function lookupValue(template, data, path) {
+  const boxReferences = isRecord3(data[FORGE_BOX_FORMULA_REFERENCES_KEY]) ? data[FORGE_BOX_FORMULA_REFERENCES_KEY] : null;
+  if (boxReferences && Object.prototype.hasOwnProperty.call(boxReferences, path)) return boxReferences[path];
   const [rootKey, ...segments] = path.split(".");
   const rootField = template.fields.find((candidate) => candidate.key === rootKey);
   if (rootField?.type === "counters" && segments.length > 0) {
@@ -33025,7 +33776,10 @@ function checkedFormula(text4) {
   return { ok: true, formula: text4, parsed, dice: parsed.terms.some((term) => term.kind === "dice") };
 }
 function fillRestFormula(formula, template, data) {
-  const substituted = substitute(formula.trim(), (path) => lookupValue(template, data, path));
+  const formulaData = { ...data };
+  const tableReferences = tableCellReferenceIndex(template.layout.blocks);
+  refreshForgeBoxFormulaReferences(template, formulaData, (field, values) => calculateNumericFieldValue(field, values, (source, sample, slotValue, selfFieldKey) => evaluatePreviewFormula(source, sample, slotValue, template.fields, tableReferences, formulaData, selfFieldKey)));
+  const substituted = substitute(formula.trim(), (path) => lookupValue(template, formulaData, path));
   return substituted.ok ? checkedFormula(substituted.text) : substituted;
 }
 function termTexts(formula) {
@@ -33095,8 +33849,9 @@ function evaluateRestFormula(formula, template, data, label, roll) {
 // src/statblocks/restRecoveryModel.ts
 function parseCounterRow(value, preset = false) {
   if (!isRecord3(value) || typeof value.name !== "string" || !Number.isInteger(value.max) || Number(value.max) < 0) return null;
+  if (value.startFull !== void 0 && typeof value.startFull !== "boolean") return null;
   const max = Number(value.max);
-  const used = preset || value.used === void 0 ? 0 : value.used;
+  const used = preset ? counterPresetInitialUsed(max, value.startFull) : value.used === void 0 ? 0 : value.used;
   if (!Number.isInteger(used) || Number(used) < 0 || Number(used) > max) return null;
   if (value.reset !== void 0 && value.reset !== null && typeof value.reset !== "string") return null;
   if (value.regain !== void 0 && value.regain !== null && typeof value.regain !== "string") return null;
@@ -33104,6 +33859,7 @@ function parseCounterRow(value, preset = false) {
   if (regain === void 0) return null;
   const source = { ...value, used };
   if (preset) {
+    delete source.startFull;
     source.reset = null;
     if (regain === null) delete source.regain;
     else source.regain = regain;
@@ -33518,6 +34274,8 @@ function applyResourceRule(data, formulaData, template, button2, rule, ref, spen
 function calculateRestCounters(input) {
   const data = { ...input.data };
   const formulaData = { ...input.data };
+  const tableReferences = tableCellReferenceIndex(input.template.layout.blocks);
+  refreshForgeBoxFormulaReferences(input.template, formulaData, (field, values) => calculateNumericFieldValue(field, values, (formula, sample, slotValue, selfFieldKey) => evaluatePreviewFormula(formula, sample, slotValue, input.template.fields, tableReferences, formulaData, selfFieldKey)));
   const changes = /* @__PURE__ */ new Map();
   const resourceChanges = /* @__PURE__ */ new Map();
   const skipped = [];
@@ -34799,7 +35557,7 @@ var StatblockRenderSurface = class {
       collapsedSectionIds: this.collapsedSectionIds,
       hideTotalHiddenBlocks: true,
       onAbilityCounterMaxChange: (fieldKey) => this.queueAbilityCounterMaximumSave(template, source, fieldKey),
-      onFieldValueChange: (fieldKey, value) => this.saveInlineFieldValue(source, fieldKey, value),
+      onFieldValuesChange: (values) => this.saveInlineFieldValues(source, values),
       onImageFieldAction: (fieldKey, socket) => this.openImageFieldActions(template, source, fieldKey, socket),
       imageFrames: this.imageFrames,
       onImageFrameChange: (blockId, frame) => this.queueImageFrameSave(source, blockId, frame),
@@ -35576,12 +36334,16 @@ var StatblockRenderSurface = class {
       }, 0);
     }
   }
-  /** Save one Number/Rating Field edited directly in the rendered statblock. */
-  async saveInlineFieldValue(source, fieldKey, value) {
+  /** Save related inline Field changes together so a Box track never persists a partial click. */
+  async saveInlineFieldValues(source, values) {
+    const entries = Object.entries(values);
+    if (entries.length === 0) return;
     const template = this.template;
-    const pinnedValue = template ? pinnedTemplateImageValue(template, this.layout, fieldKey) : null;
-    if (pinnedValue !== null && value !== pinnedValue) {
-      throw new Error(normalizeForgeLanguage(this.plugin.settings.language) === "pt-BR" ? "Esta imagem est\xE1 fixada pelo template e n\xE3o pode ser substitu\xEDda ou removida." : "This image is pinned by the template and cannot be replaced or removed.");
+    for (const [fieldKey, value] of entries) {
+      const pinnedValue = template ? pinnedTemplateImageValue(template, this.layout, fieldKey) : null;
+      if (pinnedValue !== null && value !== pinnedValue) {
+        throw new Error(normalizeForgeLanguage(this.plugin.settings.language) === "pt-BR" ? "Esta imagem est\xE1 fixada pelo template e n\xE3o pode ser substitu\xEDda ou removida." : "This image is pinned by the template and cannot be replaced or removed.");
+      }
     }
     const sourceFile = this.app.vault.getAbstractFileByPath(source.path);
     if (!(sourceFile instanceof import_obsidian16.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
@@ -35592,41 +36354,52 @@ var StatblockRenderSurface = class {
           this.sourceMetadataRefreshGate.expect(source.path);
           try {
             await this.app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
-              if (value === void 0) delete frontmatter[fieldKey];
-              else frontmatter[fieldKey] = value;
+              for (const [fieldKey, value] of entries) {
+                if (value === void 0) delete frontmatter[fieldKey];
+                else frontmatter[fieldKey] = value;
+              }
             });
           } catch (error) {
             this.sourceMetadataRefreshGate.cancel(source.path);
             throw error;
           }
-          return;
-        }
-        await this.app.vault.process(sourceFile, (contents) => {
-          const parsed = JSON.parse(contents);
-          if (!isRecord3(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
-          const root = parsed;
-          const target = root.format === "statblock-forge-data" && isRecord3(root.data) ? root.data : root;
-          if (value === void 0) delete target[fieldKey];
-          else target[fieldKey] = value;
-          return `${JSON.stringify(root, null, 2)}
+        } else {
+          await this.app.vault.process(sourceFile, (contents) => {
+            const parsed = JSON.parse(contents);
+            if (!isRecord3(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
+            const root = parsed;
+            const target = root.format === "statblock-forge-data" && isRecord3(root.data) ? root.data : root;
+            for (const [fieldKey, value] of entries) {
+              if (value === void 0) delete target[fieldKey];
+              else target[fieldKey] = value;
+            }
+            return `${JSON.stringify(root, null, 2)}
 `;
-        });
+          });
+        }
       } finally {
         this.savingFieldEdits = false;
       }
     });
     this.counterSaveQueue = save.catch((error) => {
       const message = error instanceof Error ? error.message : String(error);
-      this.showNotice(`Falha ao salvar o campo ${fieldKey}: ${message}`);
+      this.showNotice(`Falha ao salvar os valores do statblock: ${message}`);
     });
     await save;
-    source.binding.data[fieldKey] = value;
+    for (const [fieldKey, value] of entries) source.binding.data[fieldKey] = value;
     this.initialSourceData = { ...source.raw, ...source.binding.data };
     this.initialSourceFormat = source.format;
     this.contentEl.querySelector(
       '.statblock-forge__statblock[data-render-surface="statblock"]'
     )?.dispatchEvent(new Event(FORGE_STATBLOCK_SOURCE_DATA_CHANGED_EVENT));
-    this.showNotice(normalizeForgeLanguage(this.plugin.settings.language) === "pt-BR" ? `Campo "${fieldKey}" salvo.` : `Field "${fieldKey}" saved.`);
+    if (entries.length === 1) {
+      const [fieldKey] = entries[0];
+      this.showNotice(normalizeForgeLanguage(this.plugin.settings.language) === "pt-BR" ? `Campo "${fieldKey}" salvo.` : `Field "${fieldKey}" saved.`);
+    }
+  }
+  /** Backwards-compatible single-value entry point for internal callers. */
+  async saveInlineFieldValue(source, fieldKey, value) {
+    await this.saveInlineFieldValues(source, { [fieldKey]: value });
   }
   async saveFieldEditDraft(template, source, draft) {
     const sourceFile = this.app.vault.getAbstractFileByPath(source.path);
@@ -37142,21 +37915,28 @@ function createForgePreviewRenderer(app, plugin) {
           const detail = error instanceof Error ? error.message : String(error);
           new import_obsidian22.Notice(plugin.settings.language === "pt-BR" ? `Falha ao salvar a ficha: ${detail}` : `Could not save the statblock: ${detail}`, 7e3);
         };
-        const persistFieldValue = (fieldKey, value) => enqueueSave(async () => {
+        const persistFieldValues = (values) => enqueueSave(async () => {
           const sourceFile = app.vault.getAbstractFileByPath(resolved.note.path);
           if (!(sourceFile instanceof import_obsidian22.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
           const projected = projectForgeStatblockDataForLegacyNote(
             resolved.template,
-            { ...data, [fieldKey]: value }
-          ).data[fieldKey];
+            { ...data, ...values }
+          ).data;
           await app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
-            if (value === void 0) delete frontmatter[fieldKey];
-            else frontmatter[fieldKey] = projected;
+            for (const [fieldKey, value] of Object.entries(values)) {
+              if (value === void 0) delete frontmatter[fieldKey];
+              else frontmatter[fieldKey] = projected[fieldKey];
+            }
           });
+          for (const [fieldKey, value] of Object.entries(values)) {
+            if (value === void 0) delete data[fieldKey];
+            else data[fieldKey] = value;
+          }
         }).catch((error) => {
           showSaveError(error);
           throw error;
         });
+        const persistFieldValue = (fieldKey, value) => persistFieldValues({ [fieldKey]: value });
         let imageFrames = { ...resolved.imageFrames };
         const persistImageFrames = (nextFrames) => enqueueSave(async () => {
           const sourceFile = app.vault.getAbstractFileByPath(resolved.note.path);
@@ -37225,6 +38005,7 @@ function createForgePreviewRenderer(app, plugin) {
           foldSectionsIntoFooter: true,
           interactiveCounters: true,
           onFieldValueChange: (fieldKey, value) => persistFieldValue(fieldKey, value),
+          onFieldValuesChange: (values) => persistFieldValues(values),
           getLiveFieldData: () => data,
           onAbilityCounterMaxChange: (fieldKey) => {
             void persistFieldValue(fieldKey, data[fieldKey]).catch(() => void 0);
@@ -38603,7 +39384,7 @@ var FORGE_DOCUMENTATION_FILES_EN = [
   },
   {
     "name": "25 - Formulas in Number and Rating.md",
-    "content": "---\ntitle: Statblock Forge \u2014 Formulas in Number and Rating\naliases:\n  - Numeric formulas\n  - Number Formula\n  - Rating Formula\ntags:\n  - statblock-forge\n  - documentation/advanced-features\n  - documentation/formulas\npart: 4\n---\n\n# Formulas in Number and Rating\n\n**Number** and **Rating** Fields can display a calculated result instead of showing only the stored Value. The formula belongs to the Field definition in the **Template**; input data remains on each statblock. This lets one reusable rule produce different results for different characters or creatures.\n\nThis formula family is deterministic: it calculates a number from available data. It does not roll dice and is not the same language as **Dice Formula** or **Rest** rules.\n\n## Where to configure\n\n1. Open the Template in the Forge editor.\n2. Select a **Number** or **Rating** Field in the Field list.\n3. Find **Formula** in the Field inspector.\n4. Enter the expression and review the Sample/preview.\n5. Save the Template.\n\nThe property is optional. When empty, Forge displays the Field's base Value. Formula text is limited to **5,000 characters**. Reserved Fields such as `hp` and `level` may also appear in **Statblock Header** settings; the formula still belongs to the corresponding Field.\n\n## What `value` means\n\nInside a Field's own formula, `value` means the base Value stored in that same Field. It lets you transform the entered number without replacing the original input.\n\nExample: the `armor` Field stores `12` and uses:\n\n```text\nvalue + proficiency\n```\n\nWith `proficiency = 2`, the sheet displays `14`. The base `12` remains the stored data; `14` is calculated for display and for contexts that request the Field's numeric value.\n\n`value` does not mean \u201Cthe last calculated result on the sheet\u201D or another Field's Value. Use that Field's key for another property. You can also explicitly use the current Field's own key: inside `armor`'s Formula, `{armor}` or `@armor` reads `armor`'s original input, just like `value`. A different Field's formula, such as `attack`, that references `{armor}` receives the displayed result of `armor`.\n\n## Referencing other Fields\n\nFormulas continue to accept a Field `key` directly. They now also accept `@key` and `{key}`; all three forms can be mixed in one expression:\n\n```text\nstrength + proficiency\n@strength + {proficiency}\nattributes.dexterity + 2\n{might-score} - @proficiency\n```\n\nThe evaluator looks up the key in the statblock's Values record. When a reference points to a **Number** or **Rating** Field with its own Formula, Forge first calculates the result that Field displays and uses that number in the dependent formula \u2014 never the raw input. This works across chains: if `attack` references `strength`, and `strength` references `proficiency`, the dependencies are resolved before `attack` is calculated. The original input remains untouched for editing. Circular references produce no result (`\u2014`). Dot-separated paths can also access nested object properties; numeric path segments can select array positions when the data contains an array.\n\n### Reference a specific Table cell\n\nA Number/Rating formula can also read a cell from any Table in the Template using `{tableKey.rowN.columnKey}`. The explicit `@` form is also accepted, such as `@table_1.row2.value`. For example:\n\n```text\n{table_1.row2.value}\n```\n\n- `table_1` is the `key` of the Table's internal storage Field (`forgeInternal: table-storage`), not the Table's visible Label.\n- `row2` selects the second row. Row numbering starts at **1**. `row1` reads the normal Value of the Field linked to that column; `row2` and later rows read Values stored in the Table's additional rows.\n- `value` is the `key` of the Field used as the column. That Field must be linked to the referenced Table.\n- The reference uses the value displayed by the column's Field. If that Field is **Number** or **Rating** and has its own Formula, Forge calculates that Formula for the requested row before returning the number; the original cell input is not changed. This lets formulas in other Fields consume the calculated result as well. If the referenced column has a Table-specific **Row Formula**, the reference returns that calculated cell result first. When the Table has no Row Formula for that column, a Number/Rating Field's own Formula supplies the displayed result; if neither formula applies, the stored cell value is returned. This matches the value visible in the Table and never changes the original input. If the row or cell does not exist, or its displayed result cannot be calculated, the reference is unavailable (`\u2014`) instead of being converted to zero.\n\nThe same syntax is available in Metric formulas and Table formulas. Because `rowN` is positional, deleting an earlier row shifts the indexes of the rows after it. To find a Table's storage key, inspect the Scores block's `field` property and the matching Field `key` in the Template JSON.\n\n### Identifier rules\n\nThe tokenizer recognizes bare identifiers beginning with a letter or `_`, followed by letters, digits, `_`, or dots. Explicit `@key` and `{key}` forms also accept dotted paths. For keys containing hyphens, use `{key}`: braces delimit the complete name and avoid ambiguity with subtraction. Example: `{might-score} - @proficiency`.\n\nA reference must exist and resolve to a usable number or boolean. A missing Field, empty Value, or non-numeric text makes the result unavailable; Forge does not silently convert invalid text to zero.\n\n### Counter Field references\n\nA Counter Field has a dedicated numeric reference path. The row index is zero-based and follows the merged Template preset/statblock order:\n\n| Reference | Meaning |\n|---|---|\n| `{spell_slots.0.max}` | Row maximum. |\n| `{spell_slots.0.used}` / `{spell_slots.0.spent}` | Spent uses. |\n| `{spell_slots.0.remaining}` / `{spell_slots.0.current}` / `{spell_slots.0.available}` | Remaining uses (`max - used`). |\n| `{spell_slots.total.max}` | Sum of visible row maximums. |\n| `{spell_slots.total.used}` / `{spell_slots.total.spent}` | Sum of visible spent uses. |\n| `{spell_slots.total.remaining}` / `{spell_slots.total.current}` / `{spell_slots.total.available}` | Sum of visible remaining uses. |\n| `{spell_slots.count}` / `{spell_slots.total.count}` | Number of visible rows. |\n| `{spell_slots.0.remainingPercent}` / `{spell_slots.0.currentPercent}` / `{spell_slots.0.percent}` | Remaining uses as a percentage of that row's maximum (`0`\u2013`100`). |\n| `{spell_slots.0.usedPercent}` / `{spell_slots.0.spentPercent}` | Spent uses as a percentage of that row's maximum. |\n| `{spell_slots.0.isFull}` / `{spell_slots.0.isEmpty}` | Row state as a boolean number (`1` or `0`). |\n| `{spell_slots.total.remainingPercent}` / `{spell_slots.total.usedPercent}` | Percentage of the aggregate pool remaining/spent, weighted by row maximums. |\n| `{spell_slots.total.isFull}` / `{spell_slots.total.isEmpty}` | Full/empty state of the visible aggregate pool as `1` or `0`. |\n| `{spell_slots.remaining}` / `{spell_slots.used}` / `{spell_slots.max}` | Short forms of the matching `.total` aggregate properties. |\n\nA row with `max = 0` keeps its index but is hidden and excluded from totals. Configured Template rows are resolved even before their state is materialized in the statblock Value; an unspent preset row starts with `used = 0`. The `name`, `reset`, and `regain` text properties are not numeric formula references. These paths are also available to Dice Formula and Rest formulas; see [[27 - Dice Fields and Set Dice]] and [[28 - Counters]].\n\nPercentage properties return an unrounded decimal from `0` to `100`; `percent`, `availablePercent`, and `currentPercent` alias `remainingPercent`. `isFull` is `1` when a visible row/pool has a positive maximum and no uses spent; `isEmpty` is `1` when it has a positive maximum and no uses remaining. Hidden zero-maximum rows have no percentage or full/empty state. Property names are case-insensitive, and underscore/hyphen variants such as `remaining_percent` are accepted. Aggregate percentages use summed values (weighted by each row's maximum), not the average of individual row percentages.\n\n### Fractional Ratings\n\nA Rating may store a representation such as `1/4`. In numeric formula context, Forge converts it to a decimal (`0.25`) without replacing the original representation stored on the sheet.\n\nExample:\n\n```text\nchallenge_rating * 4\n```\n\nIf `challenge_rating` is a Rating with Value `1/4`, the expression returns `1`.\n\nThis fraction handling is specific to Rating. A Number containing the text `1/4` is not a valid numeric input; store a number or use an appropriate expression instead.\n\n## Operators and precedence\n\nThe evaluator follows conventional mathematical precedence. Parentheses can make the intended order explicit.\n\n| Group | Syntax | Use |\n|---|---|---|\n| Grouping | `( ... )` | Sets calculation order. |\n| Unary | `+x`, `-x`, `!x` | Keeps/inverts sign; `!` negates a logical condition. |\n| Multiplicative | `*`, `/`, `%` | Multiplication, division, and remainder. |\n| Additive | `+`, `-` | Addition and subtraction. |\n| Comparison | `>`, `>=`, `<`, `<=`, `==`, `!=` | Compares two values. |\n| Logical | `&&`, `||` | Logical AND and OR, with short-circuit evaluation. |\n| Conditional | `condition ? A : B` | Chooses a result based on a condition. |\n\nThe literals `true` and `false` are also recognized. In a numeric expression, booleans can be used as `1` and `0`; inside `&&`, `||`, `!`, and a ternary test, they retain logical behavior.\n\n## Mathematical functions\n\n| Function | Parameters | Result |\n|---|---|---|\n| `floor(x)` | One | Rounds down. |\n| `ceil(x)` | One | Rounds up. |\n| `round(x)` | One | Rounds to the nearest integer. |\n| `abs(x)` | One | Absolute value. |\n| `min(a, b, ...)` | One or more | Smallest argument. |\n| `max(a, b, ...)` | One or more | Largest argument. |\n\nExamples:\n\n```text\nfloor(value / 2)\nmax(strength, dexterity) + 2\nabs(modifier)\n```\n\nOnly these functions are available. The evaluator does not allow arbitrary calls, APIs, assignments, or JavaScript execution.\n\n## Complete examples\n\nAssume a statblock has:\n\n| Field | Stored Value |\n|---|---:|\n| `strength` | 3 |\n| `dexterity` | 5 |\n| `proficiency` | 2 |\n| `armor` | 12 |\n| `hp_base` | 18 |\n\n**Attack bonus based on Strength:**\n\n```text\nstrength + proficiency\n```\n\nResult: `5`.\n\n**Defense based on the higher ability:**\n\n```text\nmax(strength, dexterity) + 2\n```\n\nResult: `7`.\n\n**Hit Points with half the level:**\n\n```text\nhp_base + floor(level / 2)\n```\n\nWith `level = 5`, result: `20`.\n\n**Conditional bonus:**\n\n```text\nstrength >= 4 ? proficiency + 1 : proficiency\n```\n\nWith Strength `3`, result: `2`; when Strength reaches `4`, result `3`.\n\n## Relationship to blocks and other formulas\n\nThe formula belongs to the Field, not to the block. The same Field can be presented by a compatible block without duplicating its expression.\n\n| Context | How the formula is used |\n|---|---|\n| **Header** | Reserved numeric Fields such as HP and Level can display their calculated result. |\n| **Stat** | Displays the calculated numeric Field as an individual value. |\n| **Line** | Displays the same result alongside other Fields. |\n| **Metric** | A slot referencing Number/Rating can display the Field's calculated numeric value. The slot can also have its own independent formula. |\n| **Track** | A numeric Field used as a tracked value or maximum can provide its calculated result to the tracking control. |\n| **Scores** | Derived columns can use their own formulas and the cell's `value`; this is column configuration, not the Number/Rating Field formula. |\n\n### Field formula versus Metric slot formula\n\nA Number/Rating Field formula follows the Field wherever it is displayed. A formula configured directly on a **Metric** slot belongs to that block and calculates that slot. If the Metric slot has its own formula, it supplies the displayed slot value instead of simply reading the associated Field Value.\n\nExample of a Metric slot formula:\n\n```text\nstrength + proficiency\n```\n\nIt can create a derived Metric number without changing the `strength` Field Value or its own formula.\n\n## Dependencies and practical limits\n\n- Renaming a key through the editor updates formula references recognized by Forge.\n- Deleting a Field still referenced by formulas, settings, or rules is blocked until the dependency is removed or redirected.\n- References to other Number/Rating Fields with their own Formula use the displayed result and resolve dependencies in a chain. When a formula explicitly references the key of the Field currently being calculated (for example, `{strength}` inside `strength`'s Formula), Forge uses that Field's original input, just as it does for `value`; this avoids recursive self-evaluation.\n- If the result is non-finite, a reference cannot be read, or an expression is invalid, Forge displays an unavailable result (`\u2014`) in compatible visual contexts.\n- Division and remainder by zero do not produce a valid number.\n\n## Troubleshooting\n\n| Symptom | Check |\n|---|---|\n| Formula displays `\u2014` | Confirm that all keys exist and their Values are numeric. |\n| `value` is not the expected number | Check the base Value stored in this Field. |\n| A dotted reference fails | Check the actual object structure in Sample/JSON. |\n| A fraction fails | Confirm the source Field is Rating, not Number. |\n| It works in Dice but not Number | Check that the reference uses a valid key: Number/Rating accepts bare keys, `@key`, and `{key}`; Dice Formula accepts both explicit forms. |\n\n## See also\n\n- [[26 - Checkboxes and Boolean References]] \u2014 use Checkboxes and Selection options as boolean inputs.\n- [[27 - Dice Fields and Set Dice]] \u2014 random expressions and dynamic dice formulas.\n- [[31 - Rest Rules and Formulas]] \u2014 `@field` references and recovery expressions.\n- [[05 - Fields]] \u2014 Field types and properties.\n- [[34 - Table Formulas]] \u2014 per-row formulas, aggregates, and Table summaries.\n"
+    "content": "---\ntitle: Statblock Forge \u2014 Formulas in Number and Rating\naliases:\n  - Numeric formulas\n  - Number Formula\n  - Rating Formula\ntags:\n  - statblock-forge\n  - documentation/advanced-features\n  - documentation/formulas\npart: 4\n---\n\n# Formulas in Number and Rating\n\n**Number** and **Rating** Fields can display a calculated result instead of showing only the stored Value. The formula belongs to the Field definition in the **Template**; input data remains on each statblock. This lets one reusable rule produce different results for different characters or creatures.\n\nThis formula family is deterministic: it calculates a number from available data. It does not roll dice and is not the same language as **Dice Formula** or **Rest** rules.\n\n## Where to configure\n\n1. Open the Template in the Forge editor.\n2. Select a **Number** or **Rating** Field in the Field list.\n3. Find **Formula** in the Field inspector.\n4. Enter the expression and review the Sample/preview.\n5. Save the Template.\n\nThe property is optional. When empty, Forge displays the Field's base Value. Formula text is limited to **5,000 characters**. Reserved Fields such as `hp` and `level` may also appear in **Statblock Header** settings; the formula still belongs to the corresponding Field.\n\n## What `value` means\n\nInside a Field's own formula, `value` means the base Value stored in that same Field. It lets you transform the entered number without replacing the original input.\n\nExample: the `armor` Field stores `12` and uses:\n\n```text\nvalue + proficiency\n```\n\nWith `proficiency = 2`, the sheet displays `14`. The base `12` remains the stored data; `14` is calculated for display and for contexts that request the Field's numeric value.\n\n`value` does not mean \u201Cthe last calculated result on the sheet\u201D or another Field's Value. Use that Field's key for another property. You can also explicitly use the current Field's own key: inside `armor`'s Formula, `{armor}` or `@armor` reads `armor`'s original input, just like `value`. A different Field's formula, such as `attack`, that references `{armor}` receives the displayed result of `armor`.\n\n## Referencing other Fields\n\nFormulas continue to accept a Field `key` directly. They now also accept `@key` and `{key}`; all three forms can be mixed in one expression:\n\n```text\nstrength + proficiency\n@strength + {proficiency}\nattributes.dexterity + 2\n{might-score} - @proficiency\n```\n\nThe evaluator looks up the key in the statblock's Values record. When a reference points to a **Number** or **Rating** Field with its own Formula, Forge first calculates the result that Field displays and uses that number in the dependent formula \u2014 never the raw input. This works across chains: if `attack` references `strength`, and `strength` references `proficiency`, the dependencies are resolved before `attack` is calculated. The original input remains untouched for editing. Circular references produce no result (`\u2014`). Dot-separated paths can also access nested object properties; numeric path segments can select array positions when the data contains an array.\n\n### Reference a specific Table cell\n\nA Number/Rating formula can also read a cell from any Table in the Template using `{tableKey.rowN.columnKey}`. The explicit `@` form is also accepted, such as `@table_1.row2.value`. For example:\n\n```text\n{table_1.row2.value}\n```\n\n- `table_1` is the `key` of the Table's internal storage Field (`forgeInternal: table-storage`), not the Table's visible Label.\n- `row2` selects the second row. Row numbering starts at **1**. `row1` reads the normal Value of the Field linked to that column; `row2` and later rows read Values stored in the Table's additional rows.\n- `value` is the `key` of the Field used as the column. That Field must be linked to the referenced Table.\n- The reference uses the value displayed by the column's Field. If that Field is **Number** or **Rating** and has its own Formula, Forge calculates that Formula for the requested row before returning the number; the original cell input is not changed. This lets formulas in other Fields consume the calculated result as well. If the referenced column has a Table-specific **Row Formula**, the reference returns that calculated cell result first. When the Table has no Row Formula for that column, a Number/Rating Field's own Formula supplies the displayed result; if neither formula applies, the stored cell value is returned. This matches the value visible in the Table and never changes the original input. If the row or cell does not exist, or its displayed result cannot be calculated, the reference is unavailable (`\u2014`) instead of being converted to zero.\n\nThe same syntax is available in Metric formulas and Table formulas. Because `rowN` is positional, deleting an earlier row shifts the indexes of the rows after it. To find a Table's storage key, inspect the Scores block's `field` property and the matching Field `key` in the Template JSON.\n\n### Reference individual Boxes\n\nA Number Field displayed as Boxes exposes a positional reference for each box. This is useful when **Independent boxes** is enabled, because each box can be changed without filling the boxes before it. Use the Field `key` followed by `.boxN`, where `N` starts at **1**:\n\n```text\n{armor.box1}\n@armor.box2\narmor.box3\n```\n\nEach reference returns `1` when that box is active at **any** click stage (for example, yellow or red), or `0` when it is empty. The reference reports whether the box is active; it does not return the selected color or stage. The existing `{armor}` reference is unchanged and still returns the total number of active boxes. A position beyond the Track's current maximum is unavailable (`\u2014`), not zero.\n\nThe positional references are available to Number/Rating and Metric formulas, Table formulas, Dice Formulas, and Rest formulas. They follow the box positions shown by the Track, including in progressive mode.\n\n### Identifier rules\n\nThe tokenizer recognizes bare identifiers beginning with a letter or `_`, followed by letters, digits, `_`, or dots. Explicit `@key` and `{key}` forms also accept dotted paths. For keys containing hyphens, use `{key}`: braces delimit the complete name and avoid ambiguity with subtraction. Example: `{might-score} - @proficiency`.\n\nA reference must exist and resolve to a usable number or boolean. A missing Field, empty Value, or non-numeric text makes the result unavailable; Forge does not silently convert invalid text to zero.\n\n### Counter Field references\n\nA Counter Field has a dedicated numeric reference path. The row index is zero-based and follows the merged Template preset/statblock order:\n\n| Reference | Meaning |\n|---|---|\n| `{spell_slots.0.max}` | Row maximum. |\n| `{spell_slots.0.used}` / `{spell_slots.0.spent}` | Spent uses. |\n| `{spell_slots.0.remaining}` / `{spell_slots.0.current}` / `{spell_slots.0.available}` | Remaining uses (`max - used`). |\n| `{spell_slots.total.max}` | Sum of visible row maximums. |\n| `{spell_slots.total.used}` / `{spell_slots.total.spent}` | Sum of visible spent uses. |\n| `{spell_slots.total.remaining}` / `{spell_slots.total.current}` / `{spell_slots.total.available}` | Sum of visible remaining uses. |\n| `{spell_slots.count}` / `{spell_slots.total.count}` | Number of visible rows. |\n| `{spell_slots.0.remainingPercent}` / `{spell_slots.0.currentPercent}` / `{spell_slots.0.percent}` | Remaining uses as a percentage of that row's maximum (`0`\u2013`100`). |\n| `{spell_slots.0.usedPercent}` / `{spell_slots.0.spentPercent}` | Spent uses as a percentage of that row's maximum. |\n| `{spell_slots.0.isFull}` / `{spell_slots.0.isEmpty}` | Row state as a boolean number (`1` or `0`). |\n| `{spell_slots.total.remainingPercent}` / `{spell_slots.total.usedPercent}` | Percentage of the aggregate pool remaining/spent, weighted by row maximums. |\n| `{spell_slots.total.isFull}` / `{spell_slots.total.isEmpty}` | Full/empty state of the visible aggregate pool as `1` or `0`. |\n| `{spell_slots.remaining}` / `{spell_slots.used}` / `{spell_slots.max}` | Short forms of the matching `.total` aggregate properties. |\n\nA row with `max = 0` keeps its index but is hidden and excluded from totals. Configured Template rows are resolved even before their state is materialized in the statblock Value; an unspent preset row starts with `used = 0`. The `name`, `reset`, and `regain` text properties are not numeric formula references. These paths are also available to Dice Formula and Rest formulas; see [[27 - Dice Fields and Set Dice]] and [[28 - Counters]].\n\nPercentage properties return an unrounded decimal from `0` to `100`; `percent`, `availablePercent`, and `currentPercent` alias `remainingPercent`. `isFull` is `1` when a visible row/pool has a positive maximum and no uses spent; `isEmpty` is `1` when it has a positive maximum and no uses remaining. Hidden zero-maximum rows have no percentage or full/empty state. Property names are case-insensitive, and underscore/hyphen variants such as `remaining_percent` are accepted. Aggregate percentages use summed values (weighted by each row's maximum), not the average of individual row percentages.\n\n### Fractional Ratings\n\nA Rating may store a representation such as `1/4`. In numeric formula context, Forge converts it to a decimal (`0.25`) without replacing the original representation stored on the sheet.\n\nExample:\n\n```text\nchallenge_rating * 4\n```\n\nIf `challenge_rating` is a Rating with Value `1/4`, the expression returns `1`.\n\nThis fraction handling is specific to Rating. A Number containing the text `1/4` is not a valid numeric input; store a number or use an appropriate expression instead.\n\n## Operators and precedence\n\nThe evaluator follows conventional mathematical precedence. Parentheses can make the intended order explicit.\n\n| Group | Syntax | Use |\n|---|---|---|\n| Grouping | `( ... )` | Sets calculation order. |\n| Unary | `+x`, `-x`, `!x` | Keeps/inverts sign; `!` negates a logical condition. |\n| Multiplicative | `*`, `/`, `%` | Multiplication, division, and remainder. |\n| Additive | `+`, `-` | Addition and subtraction. |\n| Comparison | `>`, `>=`, `<`, `<=`, `==`, `!=` | Compares two values. |\n| Logical | `&&`, `||` | Logical AND and OR, with short-circuit evaluation. |\n| Conditional | `condition ? A : B` | Chooses a result based on a condition. |\n\nThe literals `true` and `false` are also recognized. In a numeric expression, booleans can be used as `1` and `0`; inside `&&`, `||`, `!`, and a ternary test, they retain logical behavior.\n\n## Mathematical functions\n\n| Function | Parameters | Result |\n|---|---|---|\n| `floor(x)` | One | Rounds down. |\n| `ceil(x)` | One | Rounds up. |\n| `round(x)` | One | Rounds to the nearest integer. |\n| `abs(x)` | One | Absolute value. |\n| `min(a, b, ...)` | One or more | Smallest argument. |\n| `max(a, b, ...)` | One or more | Largest argument. |\n\nExamples:\n\n```text\nfloor(value / 2)\nmax(strength, dexterity) + 2\nabs(modifier)\n```\n\nOnly these functions are available. The evaluator does not allow arbitrary calls, APIs, assignments, or JavaScript execution.\n\n## Complete examples\n\nAssume a statblock has:\n\n| Field | Stored Value |\n|---|---:|\n| `strength` | 3 |\n| `dexterity` | 5 |\n| `proficiency` | 2 |\n| `armor` | 12 |\n| `hp_base` | 18 |\n\n**Attack bonus based on Strength:**\n\n```text\nstrength + proficiency\n```\n\nResult: `5`.\n\n**Defense based on the higher ability:**\n\n```text\nmax(strength, dexterity) + 2\n```\n\nResult: `7`.\n\n**Hit Points with half the level:**\n\n```text\nhp_base + floor(level / 2)\n```\n\nWith `level = 5`, result: `20`.\n\n**Conditional bonus:**\n\n```text\nstrength >= 4 ? proficiency + 1 : proficiency\n```\n\nWith Strength `3`, result: `2`; when Strength reaches `4`, result `3`.\n\n## Relationship to blocks and other formulas\n\nThe formula belongs to the Field, not to the block. The same Field can be presented by a compatible block without duplicating its expression.\n\n| Context | How the formula is used |\n|---|---|\n| **Header** | Reserved numeric Fields such as HP and Level can display their calculated result. |\n| **Stat** | Displays the calculated numeric Field as an individual value. |\n| **Line** | Displays the same result alongside other Fields. |\n| **Metric** | A slot referencing Number/Rating can display the Field's calculated numeric value. The slot can also have its own independent formula. |\n| **Track** | A numeric Field used as a tracked value or maximum can provide its calculated result to the tracking control. |\n| **Scores** | Derived columns can use their own formulas and the cell's `value`; this is column configuration, not the Number/Rating Field formula. |\n\n### Field formula versus Metric slot formula\n\nA Number/Rating Field formula follows the Field wherever it is displayed. A formula configured directly on a **Metric** slot belongs to that block and calculates that slot. If the Metric slot has its own formula, it supplies the displayed slot value instead of simply reading the associated Field Value.\n\nExample of a Metric slot formula:\n\n```text\nstrength + proficiency\n```\n\nIt can create a derived Metric number without changing the `strength` Field Value or its own formula.\n\n## Dependencies and practical limits\n\n- Renaming a key through the editor updates formula references recognized by Forge.\n- Deleting a Field still referenced by formulas, settings, or rules is blocked until the dependency is removed or redirected.\n- References to other Number/Rating Fields with their own Formula use the displayed result and resolve dependencies in a chain. When a formula explicitly references the key of the Field currently being calculated (for example, `{strength}` inside `strength`'s Formula), Forge uses that Field's original input, just as it does for `value`; this avoids recursive self-evaluation.\n- If the result is non-finite, a reference cannot be read, or an expression is invalid, Forge displays an unavailable result (`\u2014`) in compatible visual contexts.\n- Division and remainder by zero do not produce a valid number.\n\n## Troubleshooting\n\n| Symptom | Check |\n|---|---|\n| Formula displays `\u2014` | Confirm that all keys exist and their Values are numeric. |\n| `value` is not the expected number | Check the base Value stored in this Field. |\n| A dotted reference fails | Check the actual object structure in Sample/JSON. |\n| A fraction fails | Confirm the source Field is Rating, not Number. |\n| It works in Dice but not Number | Check that the reference uses a valid key: Number/Rating accepts bare keys, `@key`, and `{key}`; Dice Formula accepts both explicit forms. |\n\n## See also\n\n- [[26 - Checkboxes and Boolean References]] \u2014 use Checkboxes and Selection options as boolean inputs.\n- [[27 - Dice Fields and Set Dice]] \u2014 random expressions and dynamic dice formulas.\n- [[31 - Rest Rules and Formulas]] \u2014 `@field` references and recovery expressions.\n- [[05 - Fields]] \u2014 Field types and properties.\n- [[34 - Table Formulas]] \u2014 per-row formulas, aggregates, and Table summaries.\n"
   },
   {
     "name": "26 - Checkboxes and Boolean References.md",
@@ -38676,7 +39457,7 @@ var FORGE_DOCUMENTATION_FILES = [
   },
   {
     "name": "03 - Conceitos fundamentais.md",
-    "content": "---\ntitle: Statblock Forge \u2014 Conceitos fundamentais\naliases:\n  - Termos fundamentais do Forge\n  - Template, Field e bloco\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o/conceitos\nparte: 1\n---\n\n# Conceitos fundamentais\n\nO Forge separa a defini\xE7\xE3o dos dados, a sua apresenta\xE7\xE3o e os valores de cada ficha. Os termos abaixo s\xE3o usados em todo o editor e na documenta\xE7\xE3o.\n\n## Template\n\nUm **Template** \xE9 o modelo reutiliz\xE1vel de um statblock. Ele define:\n\n- os Fields que podem existir;\n- o tipo de cada Field e suas op\xE7\xF5es;\n- a estrutura de blocos e containers no Canvas;\n- configura\xE7\xF5es de apar\xEAncia e layout;\n- valores de exemplo opcionais (`sample`);\n- configura\xE7\xF5es avan\xE7adas associadas a Fields ou blocos.\n\nUm Template n\xE3o \xE9 uma criatura espec\xEDfica. \xC9 a defini\xE7\xE3o que v\xE1rias criaturas podem compartilhar.\n\n## Field\n\nUm **Field** define um dado. Todo Field possui, no m\xEDnimo:\n\n| Propriedade | Fun\xE7\xE3o | Exemplo |\n|---|---|---|\n| `key` | Identificador interno usado por dados, blocos e refer\xEAncias | `might` |\n| `label` | Texto apresentado na interface e, normalmente, como r\xF3tulo | `Might` |\n| `type` | Tipo de conte\xFAdo e editor/renderizador esperado | `number` |\n\nA `key` n\xE3o \xE9 apenas um nome decorativo: f\xF3rmulas, blocos, configura\xE7\xF5es e valores da nota podem depender dela. Prefira keys curtas, est\xE1veis e sem espa\xE7os, come\xE7ando por uma letra. O validador do Template aceita o padr\xE3o de identificador alfanum\xE9rico com `_` e `-`, limitado a 40 caracteres, e verifica colis\xF5es sem diferenciar mai\xFAsculas/min\xFAsculas.\n\nA `label` pode ser alterada para melhorar a apresenta\xE7\xE3o sem, por si s\xF3, mudar o identificador usado pelos dados. O Forge tamb\xE9m admite r\xF3tulos vazios em alguns contextos para exibir somente o valor; isso n\xE3o significa que a key possa ficar vazia.\n\nO `type` determina quais valores e op\xE7\xF5es fazem sentido. Por exemplo, `number` guarda um n\xFAmero, `checkboxes` guarda estados booleanos por op\xE7\xE3o e `entries` guarda uma cole\xE7\xE3o de registros de habilidade.\n\nVeja [[05 - Fields]] para o cat\xE1logo completo de tipos.\n\nOs arquivos Forge usam `inline`, `selection`, `counter` e `groups`; IDs anteriores (`text`, `choice`, `counters` e `spells`) continuam sendo aceitos na leitura. Na importa\xE7\xE3o de `.atlastemplate`, os IDs nativos do Atlas s\xE3o convertidos para os identificadores atuais do Forge.\n\n## Value\n\nUm **Value** \xE9 o conte\xFAdo de um Field em uma ficha espec\xEDfica. Se o Template declara `might` como Number, cada statblock que utiliza o Template pode ter seu pr\xF3prio Value de `might`.\n\nExemplo:\n\n| Template/Field | Statblock A | Statblock B |\n|---|---:|---:|\n| `might` (`number`) | 8 | 13 |\n| `level` (`rating`) | 2 | 5 |\n| `hp` (`number`) | 18 | 42 |\n\nO Field continua sendo o mesmo nos dois statblocks. Apenas os Values pertencem \xE0s inst\xE2ncias.\n\n### Values calculados e Values usados em f\xF3rmulas\n\nAlguns Fields num\xE9ricos podem ter uma f\xF3rmula Number/Rating que calcula seu Value a partir de outros Fields. Um Field `dice` tamb\xE9m pode possuir uma **Dice Formula** que usa outros Values para construir uma f\xF3rmula de rolagem.\n\nExemplo conceitual de Dice Formula salva no Template:\n\n```text\n{proficiency}d{might}+{level}\n```\n\nCom `proficiency = 2`, `might = 8` e `level = 3` na inst\xE2ncia, a express\xE3o resolvida \xE9:\n\n```text\n2d8+3\n```\n\nO texto de f\xF3rmula pertence \xE0 defini\xE7\xE3o do Template; os n\xFAmeros substitu\xEDdos v\xEAm do statblock atual. Consulte [[25 - F\xF3rmulas em Number e Rating]] e [[27 - Dice Fields e Set Dice]]: Number/Rating formula, Dice Formula e Rest formula s\xE3o linguagens/contextos diferentes.\n\n## Bloco\n\nUm **bloco** \xE9 um elemento visual do layout. Ele pode:\n\n- apresentar um Field;\n- combinar v\xE1rios Fields;\n- mostrar conte\xFAdo est\xE1tico;\n- atuar como estrutura visual ou container.\n\nUm Field n\xE3o determina sozinho onde aparece. \xC9 necess\xE1rio associ\xE1-lo a um bloco no Canvas. O bloco, por sua vez, n\xE3o substitui a defini\xE7\xE3o do Field: ele consome e apresenta o dado.\n\n### Mapeamento inicial entre tipos de Field e blocos\n\nAo adicionar/arrastar um Field para o Canvas, o Forge utiliza um tipo de bloco padr\xE3o apropriado. O mapeamento inicial do c\xF3digo \xE9:\n\n| Tipo de Field | Bloco padr\xE3o | Uso t\xEDpico |\n|---|---|---|\n| `inline`, `number`, `rating`, `dice`, `selection` | `Stat` | Um valor individual, como tipo, atributo, n\xEDvel, HP ou f\xF3rmula de dados. |\n| `markdown` | `Text` | Descri\xE7\xE3o com conte\xFAdo Markdown. |\n| `list` | `Tags` | Lista compacta de tags ou palavras-chave. |\n| `scores` | Armazenamento interno de `Table` | Dados de linhas/colunas mantidos no formato nativo do Atlas; n\xE3o \xE9 criado como Field comum. |\n| `entries` | `Entries` | Cole\xE7\xE3o de habilidades/entradas nomeadas. |\n| `pairs` | `Pairs` | Pares de chave e valor. |\n| `image` | `Image` | Imagem vinculada ao Vault. |\n| `groups` | `Groups` | Cole\xE7\xE3o de grupos/entradas de magia. |\n| `counter` | `Counter` | Linhas com usos, m\xE1ximo e recupera\xE7\xE3o. |\n| `checkboxes` | `Checkboxes` | Op\xE7\xF5es marc\xE1veis. |\n\nEsse \xE9 o mapeamento de cria\xE7\xE3o inicial, n\xE3o uma promessa de que todo Field s\xF3 possa aparecer em um lugar ou de que todo bloco seja compat\xEDvel com qualquer tipo. O inspetor filtra as op\xE7\xF5es quando um bloco exige um tipo espec\xEDfico. Consulte [[05 - Fields]] e as notas de blocos para as regras detalhadas.\n\n### Outros blocos e Containers de dados\n\nO Canvas tamb\xE9m oferece blocos e Containers que n\xE3o correspondem a um \xFAnico Field:\n\n| Bloco | Quando usar | Exemplo |\n|---|---|---|\n| `Title` | Dar hierarquia de t\xEDtulo a um Field eleg\xEDvel | Nome da criatura como t\xEDtulo. |\n| `Line` | Apresentar v\xE1rios Fields como uma linha de informa\xE7\xF5es | `Size \xB7 Type \xB7 Alignment`. |\n| `Track` | Mostrar um Number com estado atual/m\xE1ximo | HP, mana ou energia acompanhados por caixas/barra. |\n| `Heading` | Inserir um t\xEDtulo est\xE1tico de se\xE7\xE3o | `Defenses`. |\n| `Text` sem Field | Escrever texto est\xE1tico | Uma nota de regra ou legenda. |\n| `Divider` / `Vertical divider` | Separar visualmente conte\xFAdo | Separador entre grupos. |\n\n`Line` pode referenciar mais de um Field. `Track` usa um Field Number e configura\xE7\xF5es de tracking. `Metric` \xE9 um Container de dados que re\xFAne Fields escalares (`inline`/In-line, `number`, `rating`, `dice` e `selection`/Selection); `Table` \xE9 um Container de dados que aceita Fields compat\xEDveis. Pairs continua sendo uma Collection independente. Cada Field adicionado vira uma coluna. **Show Labels in columns** controla os cabe\xE7alhos e **Show Labels in rows** adiciona uma coluna \xE0 esquerda para os r\xF3tulos das linhas; as duas op\xE7\xF5es podem ficar ativas ao mesmo tempo. A coluna de r\xF3tulos n\xE3o exibe um cabe\xE7alho vis\xEDvel (`Row`/`Linha`); linhas sem r\xF3tulo pr\xF3prio ou nome de Counter mostram apenas seu n\xFAmero (`1`, `2`, `3`...), sem prefixo. R\xF3tulos personalizados e nomes de Counters t\xEAm prioridade. No modo de constru\xE7\xE3o do Template, os controles para adicionar e remover linhas ficam sempre vis\xEDveis na pr\xE9via, independentemente dessa op\xE7\xE3o. **Allow adding rows in statblocks** controla somente a edi\xE7\xE3o de linhas nos statblocks j\xE1 criados. O armazenamento `scores` nativo continua sendo gerenciado internamente. Consulte [[10 - Containers: vis\xE3o geral]].\n\n## Container\n\nUm **Container** organiza Fields ou elementos do layout. O Forge possui Containers estruturais e de dados.\n\n- **Section, Row e Tabs:** Containers estruturais que organizam elementos do layout.\n- **Metric:** Container de dados para Fields escalares compat\xEDveis.\n- **Table:** Container de dados para Fields compat\xEDveis. Pairs continua sendo uma Collection independente. Cada Field vira uma coluna; a exibi\xE7\xE3o dos cabe\xE7alhos e da coluna de r\xF3tulos das linhas \xE9 independente. A coluna de r\xF3tulos n\xE3o tem cabe\xE7alho vis\xEDvel e usa o n\xFAmero da linha quando n\xE3o h\xE1 r\xF3tulo personalizado ou nome de Counter. A Table tamb\xE9m pode permitir adicionar linhas em statblocks edit\xE1veis.\n\nMetric e Table n\xE3o s\xE3o tipos de Field nem blocos comuns. Eles organizam Fields-filhos e sua apresenta\xE7\xE3o; os dados dos Fields continuam sendo a fonte dos Values. Consulte [[10 - Containers: vis\xE3o geral]] e as notas de layout.\n\n## Statblock\n\nUm **statblock** \xE9 uma inst\xE2ncia criada a partir de um Template. O Forge cria uma nota Markdown, grava o v\xEDnculo com o Template e inicializa os Values conforme as escolhas do usu\xE1rio.\n\nExemplo:\n\n- Template: `Ash Creature` \u2014 define `name`, `might`, `hp`, `proficiency` e `attack`.\n- Statblock `Ash Guard` \u2014 Might 8, HP 18, Proficiency 2.\n- Statblock `Ash Brute` \u2014 Might 13, HP 42, Proficiency 3.\n\nAs duas notas usam a mesma estrutura, mas os Values s\xE3o independentes.\n\n## Sample values\n\nO Template pode armazenar um objeto de exemplos (`sample`) para testar o layout e demonstrar o formato esperado. Ao criar um statblock, a caixa **Copy example values** come\xE7a desmarcada.\n\n- Desmarcada: n\xE3o copia os Samples comuns; a nota come\xE7a com o nome informado e com imagens de Template marcadas como fixas/pinned, quando houver.\n- Marcada: copia os Samples definidos para os Fields, com c\xF3pia dos dados estruturados para que a inst\xE2ncia n\xE3o compartilhe objetos edit\xE1veis com o Template.\n\nO nome digitado na cria\xE7\xE3o prevalece no Field reservado para nome, quando esse Field existe. Consulte [[06 - Criar e preencher statblocks]].\n\n## Arquivos e identidade\n\n| Elemento | Conte\xFAdo/identidade |\n|---|---|\n| `.forgetemplate` | Template compat\xEDvel com a estrutura Atlas mais o namespace `statblockForge` que guarda o layout e metadados exclusivos do Forge. |\n| `.atlastemplate` | Arquivo nativo Atlas sem o namespace de metadados do Forge. |\n| Nota `.md` | Values da inst\xE2ncia e metadados de v\xEDnculo com o Template. |\n| ID do Template | Identidade est\xE1vel usada para localizar o Template e preservar v\xEDnculos. |\n| ID do bloco | Identidade de um elemento visual no layout. |\n| Field key | Identidade de uma propriedade de dados. |\n\nN\xE3o confunda o nome vis\xEDvel do arquivo, a key do Field, o ID do Template e o ID do bloco. Alterar cada um tem consequ\xEAncias diferentes.\n\n## Pr\xF3ximo passo\n\nVeja [[04 - Criar e editar templates]] para criar o primeiro modelo. Em seguida, use [[05 - Fields]] para escolher os tipos de dados antes de montar o Canvas.\n"
+    "content": "---\ntitle: Statblock Forge \u2014 Conceitos fundamentais\naliases:\n  - Termos fundamentais do Forge\n  - Template, Field e bloco\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o/conceitos\nparte: 1\n---\n\n# Conceitos fundamentais\n\nO Forge separa a defini\xE7\xE3o dos dados, a sua apresenta\xE7\xE3o e os valores de cada ficha. Os termos abaixo s\xE3o usados em todo o editor e na documenta\xE7\xE3o.\n\n## Template\n\nUm **Template** \xE9 o modelo reutiliz\xE1vel de um statblock. Ele define:\n\n- os Fields que podem existir;\n- o tipo de cada Field e suas op\xE7\xF5es;\n- a estrutura de blocos e containers no Canvas;\n- configura\xE7\xF5es de apar\xEAncia e layout;\n- valores de exemplo opcionais (`sample`);\n- configura\xE7\xF5es avan\xE7adas associadas a Fields ou blocos.\n\nUm Template n\xE3o \xE9 uma criatura espec\xEDfica. \xC9 a defini\xE7\xE3o que v\xE1rias criaturas podem compartilhar.\n\n## Field\n\nUm **Field** define um dado. Todo Field possui, no m\xEDnimo:\n\n| Propriedade | Fun\xE7\xE3o | Exemplo |\n|---|---|---|\n| `key` | Identificador interno usado por dados, blocos e refer\xEAncias | `might` |\n| `label` | Texto apresentado na interface e, normalmente, como r\xF3tulo | `Might` |\n| `type` | Tipo de conte\xFAdo e editor/renderizador esperado | `number` |\n\nA `key` n\xE3o \xE9 apenas um nome decorativo: f\xF3rmulas, blocos, configura\xE7\xF5es e valores da nota podem depender dela. Prefira keys curtas, est\xE1veis e sem espa\xE7os, come\xE7ando por uma letra. O validador do Template aceita o padr\xE3o de identificador alfanum\xE9rico com `_` e `-`, limitado a 40 caracteres, e verifica colis\xF5es sem diferenciar mai\xFAsculas/min\xFAsculas.\n\nA `label` pode ser alterada para melhorar a apresenta\xE7\xE3o sem, por si s\xF3, mudar o identificador usado pelos dados. O Forge tamb\xE9m admite r\xF3tulos vazios em alguns contextos para exibir somente o valor; isso n\xE3o significa que a key possa ficar vazia.\n\nO `type` determina quais valores e op\xE7\xF5es fazem sentido. Por exemplo, `number` guarda um n\xFAmero, `checkboxes` guarda estados booleanos por op\xE7\xE3o e `entries` guarda uma cole\xE7\xE3o de registros de habilidade.\n\nVeja [[05 - Fields]] para o cat\xE1logo completo de tipos.\n\nOs arquivos Forge usam `inline`, `selection`, `counter` e `groups`; IDs anteriores (`text`, `choice`, `counters` e `spells`) continuam sendo aceitos na leitura. Na importa\xE7\xE3o de `.atlastemplate`, os IDs nativos do Atlas s\xE3o convertidos para os identificadores atuais do Forge.\n\n## Value\n\nUm **Value** \xE9 o conte\xFAdo de um Field em uma ficha espec\xEDfica. Se o Template declara `might` como Number, cada statblock que utiliza o Template pode ter seu pr\xF3prio Value de `might`.\n\nExemplo:\n\n| Template/Field | Statblock A | Statblock B |\n|---|---:|---:|\n| `might` (`number`) | 8 | 13 |\n| `level` (`rating`) | 2 | 5 |\n| `hp` (`number`) | 18 | 42 |\n\nO Field continua sendo o mesmo nos dois statblocks. Apenas os Values pertencem \xE0s inst\xE2ncias.\n\n### Values calculados e Values usados em f\xF3rmulas\n\nAlguns Fields num\xE9ricos podem ter uma f\xF3rmula Number/Rating que calcula seu Value a partir de outros Fields. Um Field `dice` tamb\xE9m pode possuir uma **Dice Formula** que usa outros Values para construir uma f\xF3rmula de rolagem.\n\nExemplo conceitual de Dice Formula salva no Template:\n\n```text\n{proficiency}d{might}+{level}\n```\n\nCom `proficiency = 2`, `might = 8` e `level = 3` na inst\xE2ncia, a express\xE3o resolvida \xE9:\n\n```text\n2d8+3\n```\n\nO texto de f\xF3rmula pertence \xE0 defini\xE7\xE3o do Template; os n\xFAmeros substitu\xEDdos v\xEAm do statblock atual. Consulte [[25 - F\xF3rmulas em Number e Rating]] e [[27 - Dice Fields e Set Dice]]: Number/Rating formula, Dice Formula e Rest formula s\xE3o linguagens/contextos diferentes.\n\n## Bloco\n\nUm **bloco** \xE9 um elemento visual do layout. Ele pode:\n\n- apresentar um Field;\n- combinar v\xE1rios Fields;\n- mostrar conte\xFAdo est\xE1tico;\n- atuar como estrutura visual ou container.\n\nUm Field n\xE3o determina sozinho onde aparece. \xC9 necess\xE1rio associ\xE1-lo a um bloco no Canvas. O bloco, por sua vez, n\xE3o substitui a defini\xE7\xE3o do Field: ele consome e apresenta o dado.\n\n### Mapeamento inicial entre tipos de Field e blocos\n\nAo adicionar/arrastar um Field para o Canvas, o Forge utiliza um tipo de bloco padr\xE3o apropriado. O mapeamento inicial do c\xF3digo \xE9:\n\n| Tipo de Field | Bloco padr\xE3o | Uso t\xEDpico |\n|---|---|---|\n| `inline`, `number`, `rating`, `dice`, `selection` | `Stat` | Um valor individual, como tipo, atributo, n\xEDvel, HP ou f\xF3rmula de dados. |\n| `markdown` | `Text` | Descri\xE7\xE3o com conte\xFAdo Markdown. |\n| `list` | `Tags` | Lista compacta de tags ou palavras-chave. |\n| `scores` | Armazenamento interno de `Table` | Dados de linhas/colunas mantidos no formato nativo do Atlas; n\xE3o \xE9 criado como Field comum. |\n| `entries` | `Entries` | Cole\xE7\xE3o de habilidades/entradas nomeadas. |\n| `pairs` | `Pairs` | Pares de chave e valor. |\n| `image` | `Image` | Imagem vinculada ao Vault. |\n| `groups` | `Groups` | Cole\xE7\xE3o de grupos/entradas de magia. |\n| `counter` | `Counter` | Linhas com usos, m\xE1ximo e recupera\xE7\xE3o. |\n| `checkboxes` | `Checkboxes` | Op\xE7\xF5es marc\xE1veis. |\n\nEsse \xE9 o mapeamento de cria\xE7\xE3o inicial, n\xE3o uma promessa de que todo Field s\xF3 possa aparecer em um lugar ou de que todo bloco seja compat\xEDvel com qualquer tipo. O inspetor filtra as op\xE7\xF5es quando um bloco exige um tipo espec\xEDfico. Consulte [[05 - Fields]] e as notas de blocos para as regras detalhadas.\n\n### Outros blocos e Containers de dados\n\nO Canvas tamb\xE9m oferece blocos e Containers que n\xE3o correspondem a um \xFAnico Field:\n\n| Bloco | Quando usar | Exemplo |\n|---|---|---|\n| `Title` | Dar hierarquia de t\xEDtulo a um Field eleg\xEDvel | Nome da criatura como t\xEDtulo. |\n| `Line` | Apresentar v\xE1rios Fields como uma linha de informa\xE7\xF5es | `Size \xB7 Type \xB7 Alignment`. |\n| `Track` | Mostrar um Number com estado atual/m\xE1ximo | HP, mana ou energia acompanhados por caixas/barra. |\n| `Heading` | Inserir um t\xEDtulo est\xE1tico de se\xE7\xE3o | `Defenses`. |\n| `Text` sem Field | Escrever texto est\xE1tico | Uma nota de regra ou legenda. |\n| `Divider` / `Vertical divider` | Separar visualmente conte\xFAdo | Separador entre grupos. |\n\n`Line` pode referenciar mais de um Field. `Track` usa um Field Number e configura\xE7\xF5es de tracking. No modo **Gauge**, uma barra pode combinar segmentos de v\xE1rios Fields Number, cada um com seu pr\xF3prio valor, m\xE1ximo e cor. O valor atual do Field principal pode ficar acima, dentro ou abaixo da barra, ou ser ocultado; o padr\xE3o \xE9 dentro. Um toque em `+`/`\u2212` altera 1 ponto, enquanto manter o bot\xE3o pressionado repete altera\xE7\xF5es de 10 em 10. `Metric` \xE9 um Container de dados que re\xFAne Fields escalares (`inline`/In-line, `number`, `rating`, `dice` e `selection`/Selection); `Table` \xE9 um Container de dados que aceita Fields compat\xEDveis. Pairs continua sendo uma Collection independente. Cada Field adicionado vira uma coluna. **Show Labels in columns** controla os cabe\xE7alhos e **Show Labels in rows** adiciona uma coluna \xE0 esquerda para os r\xF3tulos das linhas; as duas op\xE7\xF5es podem ficar ativas ao mesmo tempo. A coluna de r\xF3tulos n\xE3o exibe um cabe\xE7alho vis\xEDvel (`Row`/`Linha`); linhas sem r\xF3tulo pr\xF3prio ou nome de Counter mostram apenas seu n\xFAmero (`1`, `2`, `3`...), sem prefixo. R\xF3tulos personalizados e nomes de Counters t\xEAm prioridade. No modo de constru\xE7\xE3o do Template, os controles para adicionar e remover linhas ficam sempre vis\xEDveis na pr\xE9via, independentemente dessa op\xE7\xE3o. **Allow adding rows in statblocks** controla somente a edi\xE7\xE3o de linhas nos statblocks j\xE1 criados. O armazenamento `scores` nativo continua sendo gerenciado internamente. Consulte [[10 - Containers: vis\xE3o geral]].\n\n## Container\n\nUm **Container** organiza Fields ou elementos do layout. O Forge possui Containers estruturais e de dados.\n\n- **Section, Row e Tabs:** Containers estruturais que organizam elementos do layout.\n- **Metric:** Container de dados para Fields escalares compat\xEDveis.\n- **Table:** Container de dados para Fields compat\xEDveis. Pairs continua sendo uma Collection independente. Cada Field vira uma coluna; a exibi\xE7\xE3o dos cabe\xE7alhos e da coluna de r\xF3tulos das linhas \xE9 independente. A coluna de r\xF3tulos n\xE3o tem cabe\xE7alho vis\xEDvel e usa o n\xFAmero da linha quando n\xE3o h\xE1 r\xF3tulo personalizado ou nome de Counter. A Table tamb\xE9m pode permitir adicionar linhas em statblocks edit\xE1veis.\n\nMetric e Table n\xE3o s\xE3o tipos de Field nem blocos comuns. Eles organizam Fields-filhos e sua apresenta\xE7\xE3o; os dados dos Fields continuam sendo a fonte dos Values. Consulte [[10 - Containers: vis\xE3o geral]] e as notas de layout.\n\n## Statblock\n\nUm **statblock** \xE9 uma inst\xE2ncia criada a partir de um Template. O Forge cria uma nota Markdown, grava o v\xEDnculo com o Template e inicializa os Values conforme as escolhas do usu\xE1rio.\n\nExemplo:\n\n- Template: `Ash Creature` \u2014 define `name`, `might`, `hp`, `proficiency` e `attack`.\n- Statblock `Ash Guard` \u2014 Might 8, HP 18, Proficiency 2.\n- Statblock `Ash Brute` \u2014 Might 13, HP 42, Proficiency 3.\n\nAs duas notas usam a mesma estrutura, mas os Values s\xE3o independentes.\n\n## Sample values\n\nO Template pode armazenar um objeto de exemplos (`sample`) para testar o layout e demonstrar o formato esperado. Ao criar um statblock, a caixa **Copy example values** come\xE7a desmarcada.\n\n- Desmarcada: n\xE3o copia os Samples comuns; a nota come\xE7a com o nome informado e com imagens de Template marcadas como fixas/pinned, quando houver.\n- Marcada: copia os Samples definidos para os Fields, com c\xF3pia dos dados estruturados para que a inst\xE2ncia n\xE3o compartilhe objetos edit\xE1veis com o Template.\n\nO nome digitado na cria\xE7\xE3o prevalece no Field reservado para nome, quando esse Field existe. Consulte [[06 - Criar e preencher statblocks]].\n\n## Arquivos e identidade\n\n| Elemento | Conte\xFAdo/identidade |\n|---|---|\n| `.forgetemplate` | Template compat\xEDvel com a estrutura Atlas mais o namespace `statblockForge` que guarda o layout e metadados exclusivos do Forge. |\n| `.atlastemplate` | Arquivo nativo Atlas sem o namespace de metadados do Forge. |\n| Nota `.md` | Values da inst\xE2ncia e metadados de v\xEDnculo com o Template. |\n| ID do Template | Identidade est\xE1vel usada para localizar o Template e preservar v\xEDnculos. |\n| ID do bloco | Identidade de um elemento visual no layout. |\n| Field key | Identidade de uma propriedade de dados. |\n\nN\xE3o confunda o nome vis\xEDvel do arquivo, a key do Field, o ID do Template e o ID do bloco. Alterar cada um tem consequ\xEAncias diferentes.\n\n## Pr\xF3ximo passo\n\nVeja [[04 - Criar e editar templates]] para criar o primeiro modelo. Em seguida, use [[05 - Fields]] para escolher os tipos de dados antes de montar o Canvas.\n"
   },
   {
     "name": "04 - Criar e editar templates.md",
@@ -38764,7 +39545,7 @@ var FORGE_DOCUMENTATION_FILES = [
   },
   {
     "name": "25 - F\xF3rmulas em Number e Rating.md",
-    "content": "---\ntitle: Statblock Forge \u2014 F\xF3rmulas em Number e Rating\naliases:\n  - F\xF3rmula num\xE9rica\n  - Number Formula\n  - Rating Formula\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o/recursos-avan\xE7ados\n  - documenta\xE7\xE3o/f\xF3rmulas\nparte: 4\n---\n\n# F\xF3rmulas em Number e Rating\n\nFields dos tipos **Number** e **Rating** podem exibir um resultado calculado em vez de mostrar diretamente o Value salvo. A f\xF3rmula pertence \xE0 defini\xE7\xE3o do Field no **Template**; os dados de entrada continuam pertencendo a cada statblock. Isso permite reutilizar a mesma regra matem\xE1tica em muitas fichas, cada uma com seus pr\xF3prios n\xFAmeros.\n\nEsta f\xF3rmula \xE9 determin\xEDstica: calcula um n\xFAmero a partir dos dados dispon\xEDveis. Ela n\xE3o rola dados e n\xE3o \xE9 a mesma linguagem usada por **Dice Formula** ou pelas regras de **Rest**.\n\n## Onde configurar\n\n1. Abra o Template no editor do Forge.\n2. Selecione um Field do tipo **Number** ou **Rating** na lista de Fields.\n3. No inspetor do Field, localize **Formula**.\n4. Digite a express\xE3o e confira o Sample/preview.\n5. Salve o Template.\n\nA propriedade \xE9 opcional. Quando est\xE1 vazia, o Forge exibe o valor-base do Field. A f\xF3rmula \xE9 limitada a **5.000 caracteres**. Os Fields reservados `hp` e `level` tamb\xE9m podem aparecer nas configura\xE7\xF5es de **Statblock Header**; a f\xF3rmula continua pertencendo ao Field correspondente.\n\n## O significado de `value`\n\nDentro da f\xF3rmula de um Field, `value` representa o valor-base armazenado naquele pr\xF3prio Field. Ele permite transformar o n\xFAmero digitado sem substituir a entrada original.\n\nExemplo: o Field `armor` armazena `12` e tem a f\xF3rmula:\n\n```text\nvalue + proficiency\n```\n\nCom `proficiency = 2`, a ficha exibe `14`. O valor-base `12` continua sendo o dado salvo; o resultado `14` \xE9 calculado para apresenta\xE7\xE3o e para os contextos que consultam o valor num\xE9rico do Field.\n\n`value` n\xE3o significa \u201Co \xFAltimo resultado da ficha\u201D nem o valor de outro Field. Para outra propriedade, use a chave dela. A key do pr\xF3prio Field tamb\xE9m pode ser usada explicitamente: dentro da Formula de `armor`, `{armor}` ou `@armor` l\xEA o input original de `armor`, assim como `value`. J\xE1 uma f\xF3rmula em outro Field, como `attack`, que referencia `{armor}` recebe o resultado exibido de `armor`.\n\n## Referenciar outros Fields\n\nAs f\xF3rmulas continuam aceitando a refer\xEAncia direta pela `key`. Agora tamb\xE9m aceitam `@key` e `{key}`; as tr\xEAs formas podem ser misturadas na mesma express\xE3o:\n\n```text\nstrength + proficiency\n@strength + {proficiency}\nattributes.dexterity + 2\n{might-score} - @proficiency\n```\n\nO avaliador procura a key no registro de Values do statblock. Quando a refer\xEAncia aponta para um Field **Number** ou **Rating** que possui sua pr\xF3pria Formula, o Forge calcula primeiro o resultado que esse Field exibe e usa esse n\xFAmero na f\xF3rmula dependente \u2014 nunca o input bruto. Esse comportamento funciona em cadeia: se `attack` referencia `strength`, e `strength` referencia `proficiency`, os resultados s\xE3o resolvidos antes de calcular `attack`. O input original permanece intacto para edi\xE7\xE3o. Refer\xEAncias circulares n\xE3o produzem resultado (`\u2014`). Caminhos separados por ponto tamb\xE9m permitem acessar propriedades de objetos aninhados; segmentos num\xE9ricos podem selecionar posi\xE7\xF5es de arrays quando o caminho cont\xE9m uma lista.\n\n### Referenciar uma c\xE9lula espec\xEDfica de uma Table\n\nUma f\xF3rmula Number/Rating tamb\xE9m pode ler uma c\xE9lula de qualquer Table do Template usando `{tableKey.rowN.columnKey}`. A forma expl\xEDcita com `@` tamb\xE9m \xE9 aceita, como `@table_1.row2.value`. Por exemplo:\n\n```text\n{table_1.row2.value}\n```\n\n- `table_1` \xE9 a `key` do Field interno de armazenamento da Table (`forgeInternal: table-storage`), n\xE3o o Label vis\xEDvel da Table.\n- `row2` seleciona a segunda linha. A numera\xE7\xE3o come\xE7a em **1**. `row1` l\xEA o Value normal do Field associado \xE0 coluna; `row2` e as linhas seguintes leem os Values armazenados nas linhas adicionais da Table.\n- `value` \xE9 a `key` do Field que forma a coluna. O Field precisa estar vinculado \xE0 Table indicada.\n- A refer\xEAncia retorna o **valor exibido na c\xE9lula**, sem alterar o input original. Se a Table tiver uma **Row Formula** para aquela coluna, o resultado dessa f\xF3rmula tem prioridade; caso contr\xE1rio, um Field Number/Rating usa sua pr\xF3pria Formula; se nenhuma das duas se aplicar, \xE9 retornado o valor armazenado. As f\xF3rmulas s\xE3o calculadas no contexto da linha solicitada, respeitando `rowNumber` e depend\xEAncias entre colunas. Se a linha ou c\xE9lula n\xE3o existir ou o resultado n\xE3o puder ser calculado, a refer\xEAncia fica indispon\xEDvel (`\u2014`), em vez de ser convertida para zero.\n\nA mesma sintaxe pode ser usada em f\xF3rmulas de Metric e nas f\xF3rmulas de Table. Como `rowN` \xE9 uma posi\xE7\xE3o, excluir uma linha anterior desloca os \xEDndices das linhas seguintes. Para identificar o armazenamento da Table, consulte a propriedade `field` do bloco Scores e a `key` correspondente no JSON do Template.\n\n### Regras para identificadores\n\nO analisador reconhece identificadores diretos iniciados por letra ou `_`, seguidos por letras, n\xFAmeros, `_` ou pontos. As formas expl\xEDcitas `@key` e `{key}` tamb\xE9m aceitam caminhos com ponto. Para keys que cont\xEAm h\xEDfen, use `{key}`: as chaves delimitam o nome completo e evitam confus\xE3o com o operador de subtra\xE7\xE3o. Exemplo: `{might-score} - @proficiency`.\n\nUma refer\xEAncia precisa existir e resolver para um n\xFAmero ou booleano utiliz\xE1vel. Um Field ausente, vazio ou com texto n\xE3o num\xE9rico torna o resultado indispon\xEDvel; o Forge n\xE3o transforma automaticamente texto inv\xE1lido em zero.\n\n### Refer\xEAncias a Fields Counter\n\nUm Field Counter possui caminhos pr\xF3prios para refer\xEAncias num\xE9ricas. O \xEDndice da linha come\xE7a em zero e segue a ordem combinada dos presets do Template e das linhas da ficha:\n\n| Refer\xEAncia | Significado |\n|---|---|\n| `{spell_slots.0.max}` | M\xE1ximo da linha. |\n| `{spell_slots.0.used}` / `{spell_slots.0.spent}` | Usos gastos. |\n| `{spell_slots.0.remaining}` / `{spell_slots.0.current}` / `{spell_slots.0.available}` | Usos restantes (`max - used`). |\n| `{spell_slots.total.max}` | Soma dos m\xE1ximos das linhas vis\xEDveis. |\n| `{spell_slots.total.used}` / `{spell_slots.total.spent}` | Soma dos usos gastos nas linhas vis\xEDveis. |\n| `{spell_slots.total.remaining}` / `{spell_slots.total.current}` / `{spell_slots.total.available}` | Soma dos usos restantes nas linhas vis\xEDveis. |\n| `{spell_slots.count}` / `{spell_slots.total.count}` | Quantidade de linhas vis\xEDveis. |\n| `{spell_slots.0.remainingPercent}` / `{spell_slots.0.currentPercent}` / `{spell_slots.0.percent}` | Usos restantes como percentual do m\xE1ximo da linha (`0`\u2013`100`). |\n| `{spell_slots.0.usedPercent}` / `{spell_slots.0.spentPercent}` | Usos gastos como percentual do m\xE1ximo da linha. |\n| `{spell_slots.0.isFull}` / `{spell_slots.0.isEmpty}` | Estado da linha como booleano num\xE9rico (`1` ou `0`). |\n| `{spell_slots.total.remainingPercent}` / `{spell_slots.total.usedPercent}` | Percentual restante/gasto do conjunto agregado, ponderado pelos m\xE1ximos das linhas. |\n| `{spell_slots.total.isFull}` / `{spell_slots.total.isEmpty}` | Estado cheio/vazio do conjunto vis\xEDvel como `1` ou `0`. |\n| `{spell_slots.remaining}` / `{spell_slots.used}` / `{spell_slots.max}` | Formas curtas das propriedades agregadas `.total` correspondentes. |\n\nUma linha com `max = 0` mant\xE9m seu \xEDndice, mas fica oculta e \xE9 exclu\xEDda dos totais. Linhas configuradas no Template s\xE3o resolvidas mesmo antes de seu estado ser materializado no Value da ficha; uma linha de preset sem usos gastos come\xE7a com `used = 0`. As propriedades textuais `name`, `reset` e `regain` n\xE3o s\xE3o refer\xEAncias num\xE9ricas. Esses caminhos tamb\xE9m est\xE3o dispon\xEDveis para Dice Formula e f\xF3rmulas de Rest; consulte [[27 - Dice Fields e Set Dice]] e [[28 - Counters]].\n\nPropriedades percentuais retornam um decimal n\xE3o arredondado de `0` a `100`; `percent`, `availablePercent` e `currentPercent` s\xE3o aliases de `remainingPercent`. `isFull` vale `1` quando a linha/conjunto vis\xEDvel tem m\xE1ximo positivo e nenhum uso gasto; `isEmpty` vale `1` quando tem m\xE1ximo positivo e nenhum uso restante. Linhas ocultas com m\xE1ximo zero n\xE3o possuem percentual nem estado cheio/vazio. Os nomes das propriedades n\xE3o diferenciam mai\xFAsculas de min\xFAsculas, e variantes com sublinhado/h\xEDfen como `remaining_percent` tamb\xE9m s\xE3o aceitas. Percentuais agregados usam os valores somados (ponderados pelos m\xE1ximos de cada linha), n\xE3o a m\xE9dia dos percentuais individuais.\n\n### Rating fracion\xE1rio\n\nUm Rating pode armazenar a representa\xE7\xE3o `1/4`. No contexto num\xE9rico, o Forge converte esse formato para decimal (`0.25`) sem substituir a representa\xE7\xE3o original salva na ficha.\n\nExemplo:\n\n```text\nchallenge_rating * 4\n```\n\nSe `challenge_rating` for um Rating com Value `1/4`, a express\xE3o retorna `1`.\n\nEsse tratamento de fra\xE7\xF5es \xE9 espec\xEDfico para Rating. Um Number com o texto `1/4` n\xE3o \xE9 uma entrada num\xE9rica v\xE1lida; armazene um n\xFAmero ou use uma express\xE3o apropriada.\n\n## Operadores e preced\xEAncia\n\nO avaliador usa preced\xEAncia matem\xE1tica convencional. Par\xEAnteses podem tornar a inten\xE7\xE3o expl\xEDcita.\n\n| Grupo | Sintaxe | Uso |\n|---|---|---|\n| Agrupamento | `( ... )` | Define a ordem de c\xE1lculo. |\n| Un\xE1rio | `+x`, `-x`, `!x` | Mant\xE9m/inverte sinal; `!` nega uma condi\xE7\xE3o l\xF3gica. |\n| Multiplicativo | `*`, `/`, `%` | Multiplica\xE7\xE3o, divis\xE3o e resto da divis\xE3o. |\n| Aditivo | `+`, `-` | Soma e subtra\xE7\xE3o. |\n| Compara\xE7\xE3o | `>`, `>=`, `<`, `<=`, `==`, `!=` | Compara dois valores. |\n| L\xF3gico | `&&`, `||` | E l\xF3gico e OU l\xF3gico, com avalia\xE7\xE3o curta. |\n| Condicional | `condi\xE7\xE3o ? A : B` | Escolhe um resultado conforme a condi\xE7\xE3o. |\n\nOs literais `true` e `false` tamb\xE9m s\xE3o reconhecidos. Em uma express\xE3o num\xE9rica, booleanos podem ser usados como `1` e `0`; em `&&`, `||`, `!` e no teste de um tern\xE1rio, mant\xEAm o comportamento l\xF3gico.\n\n## Fun\xE7\xF5es matem\xE1ticas\n\n| Fun\xE7\xE3o | Par\xE2metros | Resultado |\n|---|---|---|\n| `floor(x)` | Um | Arredonda para baixo. |\n| `ceil(x)` | Um | Arredonda para cima. |\n| `round(x)` | Um | Arredonda para o inteiro mais pr\xF3ximo. |\n| `abs(x)` | Um | Valor absoluto. |\n| `min(a, b, ...)` | Um ou mais | Menor argumento. |\n| `max(a, b, ...)` | Um ou mais | Maior argumento. |\n\nExemplos:\n\n```text\nfloor(value / 2)\nmax(strength, dexterity) + 2\nabs(modifier)\n```\n\nSomente essas fun\xE7\xF5es est\xE3o dispon\xEDveis. O avaliador n\xE3o permite chamadas arbitr\xE1rias, acesso a APIs, atribui\xE7\xF5es ou execu\xE7\xE3o de JavaScript.\n\n## Exemplos completos\n\nConsidere uma ficha com:\n\n| Field | Value salvo |\n|---|---:|\n| `strength` | 3 |\n| `dexterity` | 5 |\n| `proficiency` | 2 |\n| `armor` | 12 |\n| `hp_base` | 18 |\n\n**B\xF4nus de ataque baseado em Strength:**\n\n```text\nstrength + proficiency\n```\n\nResultado: `5`.\n\n**Defesa baseada no maior atributo:**\n\n```text\nmax(strength, dexterity) + 2\n```\n\nResultado: `7`.\n\n**Pontos de vida com metade do n\xEDvel:**\n\n```text\nhp_base + floor(level / 2)\n```\n\nCom `level = 5`, resultado: `20`.\n\n**B\xF4nus condicional:**\n\n```text\nstrength >= 4 ? proficiency + 1 : proficiency\n```\n\nCom Strength `3`, resultado: `2`; quando Strength chegar a `4`, resultado `3`.\n\n## Rela\xE7\xE3o com blocos e outras f\xF3rmulas\n\nA f\xF3rmula pertence ao Field Number/Rating, n\xE3o ao bloco. O mesmo Field pode ser apresentado por um bloco compat\xEDvel sem duplicar a express\xE3o.\n\n| Contexto | Como a f\xF3rmula participa |\n|---|---|\n| **Header** | Fields num\xE9ricos reservados, como HP e Level, podem exibir o resultado calculado. |\n| **Stat** | Mostra o Field num\xE9rico calculado como valor individual. |\n| **Line** | Mostra o mesmo resultado em uma linha com outros Fields. |\n| **Metric** | Um slot que aponta para Number/Rating pode mostrar o valor num\xE9rico calculado do Field. O slot tamb\xE9m pode ter uma f\xF3rmula pr\xF3pria, independente da f\xF3rmula do Field. |\n| **Track** | Um Field num\xE9rico usado como valor ou m\xE1ximo de tracking pode fornecer seu resultado calculado ao controle de rastreamento. |\n| **Scores** | Colunas derivadas podem ter f\xF3rmulas pr\xF3prias usando o valor da c\xE9lula como `value`; isso \xE9 configura\xE7\xE3o da coluna, n\xE3o a f\xF3rmula do Field Number/Rating. |\n\n### F\xF3rmula do Field versus f\xF3rmula do slot Metric\n\nUma f\xF3rmula em Number/Rating acompanha o Field onde quer que ele seja apresentado. J\xE1 uma f\xF3rmula configurada em um slot de **Metric** pertence ao bloco e calcula aquele slot. Se o slot tiver f\xF3rmula pr\xF3pria, ela define o valor exibido naquele slot em vez de simplesmente ler o Value do Field associado.\n\nExemplo de f\xF3rmula de slot Metric:\n\n```text\nstrength + proficiency\n```\n\nEla pode criar um n\xFAmero derivado para aquela Metric sem alterar o Value nem a f\xF3rmula do Field `strength`.\n\n## Depend\xEAncias e limites pr\xE1ticos\n\n- Renomear uma key por meio do editor atualiza as refer\xEAncias de f\xF3rmula reconhecidas pelo Forge.\n- A exclus\xE3o de um Field ainda referenciado por f\xF3rmulas, configura\xE7\xF5es ou regras dependentes \xE9 bloqueada at\xE9 que a depend\xEAncia seja removida ou redirecionada.\n- Refer\xEAncias a outros Fields Number/Rating com Formula pr\xF3pria usam o resultado exibido e resolvem depend\xEAncias em cadeia. Quando a f\xF3rmula referencia explicitamente a pr\xF3pria key do Field calculado (por exemplo, `{strength}` dentro da Formula de `strength`), o Forge usa o input original desse Field, como faz com `value`; isso evita uma autorrefer\xEAncia recursiva.\n- Se o resultado n\xE3o for finito, uma refer\xEAncia n\xE3o puder ser lida ou a express\xE3o for inv\xE1lida, o Forge apresenta o resultado como indispon\xEDvel (`\u2014`) nos contextos visuais compat\xEDveis.\n- Divis\xE3o e m\xF3dulo por zero n\xE3o produzem um n\xFAmero v\xE1lido.\n\n## Diagn\xF3stico\n\n| Sintoma | Verifica\xE7\xE3o |\n|---|---|\n| A f\xF3rmula aparece como `\u2014` | Verifique se todas as keys existem e se seus Values s\xE3o num\xE9ricos. |\n| `value` n\xE3o retorna o n\xFAmero esperado | Confirme o Value-base salvo no pr\xF3prio Field. |\n| Uma refer\xEAncia com ponto falha | Confira a estrutura real do objeto no Sample/JSON. |\n| Uma fra\xE7\xE3o falha | Confirme que o Field de origem \xE9 Rating, n\xE3o Number. |\n| A express\xE3o funciona em Dice, mas n\xE3o em Number | Confira se a refer\xEAncia usa uma key v\xE1lida: Number/Rating aceita key direta, `@key` e `{key}`; Dice Formula aceita as duas formas expl\xEDcitas. |\n\n## Veja tamb\xE9m\n\n- [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 usar op\xE7\xF5es booleanas como entradas.\n- [[27 - Dice Fields e Set Dice]] \u2014 express\xF5es aleat\xF3rias e f\xF3rmulas din\xE2micas de dados.\n- [[31 - Regras e f\xF3rmulas de Rest]] \u2014 refer\xEAncias `@field` e f\xF3rmulas de recupera\xE7\xE3o.\n- [[05 - Fields]] \u2014 tipos e propriedades dos Fields.\n- [[34 - F\xF3rmulas em Tables]] \u2014 f\xF3rmulas por linha, agregados e resumos de Table.\n"
+    "content": "---\ntitle: Statblock Forge \u2014 F\xF3rmulas em Number e Rating\naliases:\n  - F\xF3rmula num\xE9rica\n  - Number Formula\n  - Rating Formula\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o/recursos-avan\xE7ados\n  - documenta\xE7\xE3o/f\xF3rmulas\nparte: 4\n---\n\n# F\xF3rmulas em Number e Rating\n\nFields dos tipos **Number** e **Rating** podem exibir um resultado calculado em vez de mostrar diretamente o Value salvo. A f\xF3rmula pertence \xE0 defini\xE7\xE3o do Field no **Template**; os dados de entrada continuam pertencendo a cada statblock. Isso permite reutilizar a mesma regra matem\xE1tica em muitas fichas, cada uma com seus pr\xF3prios n\xFAmeros.\n\nEsta f\xF3rmula \xE9 determin\xEDstica: calcula um n\xFAmero a partir dos dados dispon\xEDveis. Ela n\xE3o rola dados e n\xE3o \xE9 a mesma linguagem usada por **Dice Formula** ou pelas regras de **Rest**.\n\n## Onde configurar\n\n1. Abra o Template no editor do Forge.\n2. Selecione um Field do tipo **Number** ou **Rating** na lista de Fields.\n3. No inspetor do Field, localize **Formula**.\n4. Digite a express\xE3o e confira o Sample/preview.\n5. Salve o Template.\n\nA propriedade \xE9 opcional. Quando est\xE1 vazia, o Forge exibe o valor-base do Field. A f\xF3rmula \xE9 limitada a **5.000 caracteres**. Os Fields reservados `hp` e `level` tamb\xE9m podem aparecer nas configura\xE7\xF5es de **Statblock Header**; a f\xF3rmula continua pertencendo ao Field correspondente.\n\n## O significado de `value`\n\nDentro da f\xF3rmula de um Field, `value` representa o valor-base armazenado naquele pr\xF3prio Field. Ele permite transformar o n\xFAmero digitado sem substituir a entrada original.\n\nExemplo: o Field `armor` armazena `12` e tem a f\xF3rmula:\n\n```text\nvalue + proficiency\n```\n\nCom `proficiency = 2`, a ficha exibe `14`. O valor-base `12` continua sendo o dado salvo; o resultado `14` \xE9 calculado para apresenta\xE7\xE3o e para os contextos que consultam o valor num\xE9rico do Field.\n\n`value` n\xE3o significa \u201Co \xFAltimo resultado da ficha\u201D nem o valor de outro Field. Para outra propriedade, use a chave dela. A key do pr\xF3prio Field tamb\xE9m pode ser usada explicitamente: dentro da Formula de `armor`, `{armor}` ou `@armor` l\xEA o input original de `armor`, assim como `value`. J\xE1 uma f\xF3rmula em outro Field, como `attack`, que referencia `{armor}` recebe o resultado exibido de `armor`.\n\n## Referenciar outros Fields\n\nAs f\xF3rmulas continuam aceitando a refer\xEAncia direta pela `key`. Agora tamb\xE9m aceitam `@key` e `{key}`; as tr\xEAs formas podem ser misturadas na mesma express\xE3o:\n\n```text\nstrength + proficiency\n@strength + {proficiency}\nattributes.dexterity + 2\n{might-score} - @proficiency\n```\n\nO avaliador procura a key no registro de Values do statblock. Quando a refer\xEAncia aponta para um Field **Number** ou **Rating** que possui sua pr\xF3pria Formula, o Forge calcula primeiro o resultado que esse Field exibe e usa esse n\xFAmero na f\xF3rmula dependente \u2014 nunca o input bruto. Esse comportamento funciona em cadeia: se `attack` referencia `strength`, e `strength` referencia `proficiency`, os resultados s\xE3o resolvidos antes de calcular `attack`. O input original permanece intacto para edi\xE7\xE3o. Refer\xEAncias circulares n\xE3o produzem resultado (`\u2014`). Caminhos separados por ponto tamb\xE9m permitem acessar propriedades de objetos aninhados; segmentos num\xE9ricos podem selecionar posi\xE7\xF5es de arrays quando o caminho cont\xE9m uma lista.\n\n### Referenciar uma c\xE9lula espec\xEDfica de uma Table\n\nUma f\xF3rmula Number/Rating tamb\xE9m pode ler uma c\xE9lula de qualquer Table do Template usando `{tableKey.rowN.columnKey}`. A forma expl\xEDcita com `@` tamb\xE9m \xE9 aceita, como `@table_1.row2.value`. Por exemplo:\n\n```text\n{table_1.row2.value}\n```\n\n- `table_1` \xE9 a `key` do Field interno de armazenamento da Table (`forgeInternal: table-storage`), n\xE3o o Label vis\xEDvel da Table.\n- `row2` seleciona a segunda linha. A numera\xE7\xE3o come\xE7a em **1**. `row1` l\xEA o Value normal do Field associado \xE0 coluna; `row2` e as linhas seguintes leem os Values armazenados nas linhas adicionais da Table.\n- `value` \xE9 a `key` do Field que forma a coluna. O Field precisa estar vinculado \xE0 Table indicada.\n- A refer\xEAncia retorna o **valor exibido na c\xE9lula**, sem alterar o input original. Se a Table tiver uma **Row Formula** para aquela coluna, o resultado dessa f\xF3rmula tem prioridade; caso contr\xE1rio, um Field Number/Rating usa sua pr\xF3pria Formula; se nenhuma das duas se aplicar, \xE9 retornado o valor armazenado. As f\xF3rmulas s\xE3o calculadas no contexto da linha solicitada, respeitando `rowNumber` e depend\xEAncias entre colunas. Se a linha ou c\xE9lula n\xE3o existir ou o resultado n\xE3o puder ser calculado, a refer\xEAncia fica indispon\xEDvel (`\u2014`), em vez de ser convertida para zero.\n\nA mesma sintaxe pode ser usada em f\xF3rmulas de Metric e nas f\xF3rmulas de Table. Como `rowN` \xE9 uma posi\xE7\xE3o, excluir uma linha anterior desloca os \xEDndices das linhas seguintes. Para identificar o armazenamento da Table, consulte a propriedade `field` do bloco Scores e a `key` correspondente no JSON do Template.\n\n### Referenciar Boxes individuais\n\nUm Field Number exibido como Boxes disponibiliza uma refer\xEAncia posicional para cada box. Isso \xE9 especialmente \xFAtil quando **Independent boxes** est\xE1 ativado, pois cada box pode ser alterado sem preencher os anteriores. Use a `key` do Field seguida de `.boxN`, come\xE7ando em **1**:\n\n```text\n{armor.box1}\n@armor.box2\narmor.box3\n```\n\nCada refer\xEAncia retorna `1` quando o box est\xE1 ativo em **qualquer** etapa de clique (por exemplo, amarelo ou vermelho), ou `0` quando est\xE1 vazio. A refer\xEAncia informa se o box est\xE1 ativo; ela n\xE3o retorna a cor nem a etapa selecionada. A refer\xEAncia existente `{armor}` n\xE3o muda e continua retornando a quantidade total de Boxes ativos. Uma posi\xE7\xE3o acima do m\xE1ximo atual do Track fica indispon\xEDvel (`\u2014`), n\xE3o retorna zero.\n\nAs refer\xEAncias posicionais est\xE3o dispon\xEDveis em f\xF3rmulas Number/Rating e Metric, f\xF3rmulas de Table, Dice Formulas e f\xF3rmulas de Rest. Elas seguem as posi\xE7\xF5es dos boxes exibidas pelo Track, inclusive no modo progressivo.\n\n### Regras para identificadores\n\nO analisador reconhece identificadores diretos iniciados por letra ou `_`, seguidos por letras, n\xFAmeros, `_` ou pontos. As formas expl\xEDcitas `@key` e `{key}` tamb\xE9m aceitam caminhos com ponto. Para keys que cont\xEAm h\xEDfen, use `{key}`: as chaves delimitam o nome completo e evitam confus\xE3o com o operador de subtra\xE7\xE3o. Exemplo: `{might-score} - @proficiency`.\n\nUma refer\xEAncia precisa existir e resolver para um n\xFAmero ou booleano utiliz\xE1vel. Um Field ausente, vazio ou com texto n\xE3o num\xE9rico torna o resultado indispon\xEDvel; o Forge n\xE3o transforma automaticamente texto inv\xE1lido em zero.\n\n### Refer\xEAncias a Fields Counter\n\nUm Field Counter possui caminhos pr\xF3prios para refer\xEAncias num\xE9ricas. O \xEDndice da linha come\xE7a em zero e segue a ordem combinada dos presets do Template e das linhas da ficha:\n\n| Refer\xEAncia | Significado |\n|---|---|\n| `{spell_slots.0.max}` | M\xE1ximo da linha. |\n| `{spell_slots.0.used}` / `{spell_slots.0.spent}` | Usos gastos. |\n| `{spell_slots.0.remaining}` / `{spell_slots.0.current}` / `{spell_slots.0.available}` | Usos restantes (`max - used`). |\n| `{spell_slots.total.max}` | Soma dos m\xE1ximos das linhas vis\xEDveis. |\n| `{spell_slots.total.used}` / `{spell_slots.total.spent}` | Soma dos usos gastos nas linhas vis\xEDveis. |\n| `{spell_slots.total.remaining}` / `{spell_slots.total.current}` / `{spell_slots.total.available}` | Soma dos usos restantes nas linhas vis\xEDveis. |\n| `{spell_slots.count}` / `{spell_slots.total.count}` | Quantidade de linhas vis\xEDveis. |\n| `{spell_slots.0.remainingPercent}` / `{spell_slots.0.currentPercent}` / `{spell_slots.0.percent}` | Usos restantes como percentual do m\xE1ximo da linha (`0`\u2013`100`). |\n| `{spell_slots.0.usedPercent}` / `{spell_slots.0.spentPercent}` | Usos gastos como percentual do m\xE1ximo da linha. |\n| `{spell_slots.0.isFull}` / `{spell_slots.0.isEmpty}` | Estado da linha como booleano num\xE9rico (`1` ou `0`). |\n| `{spell_slots.total.remainingPercent}` / `{spell_slots.total.usedPercent}` | Percentual restante/gasto do conjunto agregado, ponderado pelos m\xE1ximos das linhas. |\n| `{spell_slots.total.isFull}` / `{spell_slots.total.isEmpty}` | Estado cheio/vazio do conjunto vis\xEDvel como `1` ou `0`. |\n| `{spell_slots.remaining}` / `{spell_slots.used}` / `{spell_slots.max}` | Formas curtas das propriedades agregadas `.total` correspondentes. |\n\nUma linha com `max = 0` mant\xE9m seu \xEDndice, mas fica oculta e \xE9 exclu\xEDda dos totais. Linhas configuradas no Template s\xE3o resolvidas mesmo antes de seu estado ser materializado no Value da ficha; uma linha de preset sem usos gastos come\xE7a com `used = 0`. As propriedades textuais `name`, `reset` e `regain` n\xE3o s\xE3o refer\xEAncias num\xE9ricas. Esses caminhos tamb\xE9m est\xE3o dispon\xEDveis para Dice Formula e f\xF3rmulas de Rest; consulte [[27 - Dice Fields e Set Dice]] e [[28 - Counters]].\n\nPropriedades percentuais retornam um decimal n\xE3o arredondado de `0` a `100`; `percent`, `availablePercent` e `currentPercent` s\xE3o aliases de `remainingPercent`. `isFull` vale `1` quando a linha/conjunto vis\xEDvel tem m\xE1ximo positivo e nenhum uso gasto; `isEmpty` vale `1` quando tem m\xE1ximo positivo e nenhum uso restante. Linhas ocultas com m\xE1ximo zero n\xE3o possuem percentual nem estado cheio/vazio. Os nomes das propriedades n\xE3o diferenciam mai\xFAsculas de min\xFAsculas, e variantes com sublinhado/h\xEDfen como `remaining_percent` tamb\xE9m s\xE3o aceitas. Percentuais agregados usam os valores somados (ponderados pelos m\xE1ximos de cada linha), n\xE3o a m\xE9dia dos percentuais individuais.\n\n### Rating fracion\xE1rio\n\nUm Rating pode armazenar a representa\xE7\xE3o `1/4`. No contexto num\xE9rico, o Forge converte esse formato para decimal (`0.25`) sem substituir a representa\xE7\xE3o original salva na ficha.\n\nExemplo:\n\n```text\nchallenge_rating * 4\n```\n\nSe `challenge_rating` for um Rating com Value `1/4`, a express\xE3o retorna `1`.\n\nEsse tratamento de fra\xE7\xF5es \xE9 espec\xEDfico para Rating. Um Number com o texto `1/4` n\xE3o \xE9 uma entrada num\xE9rica v\xE1lida; armazene um n\xFAmero ou use uma express\xE3o apropriada.\n\n## Operadores e preced\xEAncia\n\nO avaliador usa preced\xEAncia matem\xE1tica convencional. Par\xEAnteses podem tornar a inten\xE7\xE3o expl\xEDcita.\n\n| Grupo | Sintaxe | Uso |\n|---|---|---|\n| Agrupamento | `( ... )` | Define a ordem de c\xE1lculo. |\n| Un\xE1rio | `+x`, `-x`, `!x` | Mant\xE9m/inverte sinal; `!` nega uma condi\xE7\xE3o l\xF3gica. |\n| Multiplicativo | `*`, `/`, `%` | Multiplica\xE7\xE3o, divis\xE3o e resto da divis\xE3o. |\n| Aditivo | `+`, `-` | Soma e subtra\xE7\xE3o. |\n| Compara\xE7\xE3o | `>`, `>=`, `<`, `<=`, `==`, `!=` | Compara dois valores. |\n| L\xF3gico | `&&`, `||` | E l\xF3gico e OU l\xF3gico, com avalia\xE7\xE3o curta. |\n| Condicional | `condi\xE7\xE3o ? A : B` | Escolhe um resultado conforme a condi\xE7\xE3o. |\n\nOs literais `true` e `false` tamb\xE9m s\xE3o reconhecidos. Em uma express\xE3o num\xE9rica, booleanos podem ser usados como `1` e `0`; em `&&`, `||`, `!` e no teste de um tern\xE1rio, mant\xEAm o comportamento l\xF3gico.\n\n## Fun\xE7\xF5es matem\xE1ticas\n\n| Fun\xE7\xE3o | Par\xE2metros | Resultado |\n|---|---|---|\n| `floor(x)` | Um | Arredonda para baixo. |\n| `ceil(x)` | Um | Arredonda para cima. |\n| `round(x)` | Um | Arredonda para o inteiro mais pr\xF3ximo. |\n| `abs(x)` | Um | Valor absoluto. |\n| `min(a, b, ...)` | Um ou mais | Menor argumento. |\n| `max(a, b, ...)` | Um ou mais | Maior argumento. |\n\nExemplos:\n\n```text\nfloor(value / 2)\nmax(strength, dexterity) + 2\nabs(modifier)\n```\n\nSomente essas fun\xE7\xF5es est\xE3o dispon\xEDveis. O avaliador n\xE3o permite chamadas arbitr\xE1rias, acesso a APIs, atribui\xE7\xF5es ou execu\xE7\xE3o de JavaScript.\n\n## Exemplos completos\n\nConsidere uma ficha com:\n\n| Field | Value salvo |\n|---|---:|\n| `strength` | 3 |\n| `dexterity` | 5 |\n| `proficiency` | 2 |\n| `armor` | 12 |\n| `hp_base` | 18 |\n\n**B\xF4nus de ataque baseado em Strength:**\n\n```text\nstrength + proficiency\n```\n\nResultado: `5`.\n\n**Defesa baseada no maior atributo:**\n\n```text\nmax(strength, dexterity) + 2\n```\n\nResultado: `7`.\n\n**Pontos de vida com metade do n\xEDvel:**\n\n```text\nhp_base + floor(level / 2)\n```\n\nCom `level = 5`, resultado: `20`.\n\n**B\xF4nus condicional:**\n\n```text\nstrength >= 4 ? proficiency + 1 : proficiency\n```\n\nCom Strength `3`, resultado: `2`; quando Strength chegar a `4`, resultado `3`.\n\n## Rela\xE7\xE3o com blocos e outras f\xF3rmulas\n\nA f\xF3rmula pertence ao Field Number/Rating, n\xE3o ao bloco. O mesmo Field pode ser apresentado por um bloco compat\xEDvel sem duplicar a express\xE3o.\n\n| Contexto | Como a f\xF3rmula participa |\n|---|---|\n| **Header** | Fields num\xE9ricos reservados, como HP e Level, podem exibir o resultado calculado. |\n| **Stat** | Mostra o Field num\xE9rico calculado como valor individual. |\n| **Line** | Mostra o mesmo resultado em uma linha com outros Fields. |\n| **Metric** | Um slot que aponta para Number/Rating pode mostrar o valor num\xE9rico calculado do Field. O slot tamb\xE9m pode ter uma f\xF3rmula pr\xF3pria, independente da f\xF3rmula do Field. |\n| **Track** | Um Field num\xE9rico usado como valor ou m\xE1ximo de tracking pode fornecer seu resultado calculado ao controle de rastreamento. |\n| **Scores** | Colunas derivadas podem ter f\xF3rmulas pr\xF3prias usando o valor da c\xE9lula como `value`; isso \xE9 configura\xE7\xE3o da coluna, n\xE3o a f\xF3rmula do Field Number/Rating. |\n\n### F\xF3rmula do Field versus f\xF3rmula do slot Metric\n\nUma f\xF3rmula em Number/Rating acompanha o Field onde quer que ele seja apresentado. J\xE1 uma f\xF3rmula configurada em um slot de **Metric** pertence ao bloco e calcula aquele slot. Se o slot tiver f\xF3rmula pr\xF3pria, ela define o valor exibido naquele slot em vez de simplesmente ler o Value do Field associado.\n\nExemplo de f\xF3rmula de slot Metric:\n\n```text\nstrength + proficiency\n```\n\nEla pode criar um n\xFAmero derivado para aquela Metric sem alterar o Value nem a f\xF3rmula do Field `strength`.\n\n## Depend\xEAncias e limites pr\xE1ticos\n\n- Renomear uma key por meio do editor atualiza as refer\xEAncias de f\xF3rmula reconhecidas pelo Forge.\n- A exclus\xE3o de um Field ainda referenciado por f\xF3rmulas, configura\xE7\xF5es ou regras dependentes \xE9 bloqueada at\xE9 que a depend\xEAncia seja removida ou redirecionada.\n- Refer\xEAncias a outros Fields Number/Rating com Formula pr\xF3pria usam o resultado exibido e resolvem depend\xEAncias em cadeia. Quando a f\xF3rmula referencia explicitamente a pr\xF3pria key do Field calculado (por exemplo, `{strength}` dentro da Formula de `strength`), o Forge usa o input original desse Field, como faz com `value`; isso evita uma autorrefer\xEAncia recursiva.\n- Se o resultado n\xE3o for finito, uma refer\xEAncia n\xE3o puder ser lida ou a express\xE3o for inv\xE1lida, o Forge apresenta o resultado como indispon\xEDvel (`\u2014`) nos contextos visuais compat\xEDveis.\n- Divis\xE3o e m\xF3dulo por zero n\xE3o produzem um n\xFAmero v\xE1lido.\n\n## Diagn\xF3stico\n\n| Sintoma | Verifica\xE7\xE3o |\n|---|---|\n| A f\xF3rmula aparece como `\u2014` | Verifique se todas as keys existem e se seus Values s\xE3o num\xE9ricos. |\n| `value` n\xE3o retorna o n\xFAmero esperado | Confirme o Value-base salvo no pr\xF3prio Field. |\n| Uma refer\xEAncia com ponto falha | Confira a estrutura real do objeto no Sample/JSON. |\n| Uma fra\xE7\xE3o falha | Confirme que o Field de origem \xE9 Rating, n\xE3o Number. |\n| A express\xE3o funciona em Dice, mas n\xE3o em Number | Confira se a refer\xEAncia usa uma key v\xE1lida: Number/Rating aceita key direta, `@key` e `{key}`; Dice Formula aceita as duas formas expl\xEDcitas. |\n\n## Veja tamb\xE9m\n\n- [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 usar op\xE7\xF5es booleanas como entradas.\n- [[27 - Dice Fields e Set Dice]] \u2014 express\xF5es aleat\xF3rias e f\xF3rmulas din\xE2micas de dados.\n- [[31 - Regras e f\xF3rmulas de Rest]] \u2014 refer\xEAncias `@field` e f\xF3rmulas de recupera\xE7\xE3o.\n- [[05 - Fields]] \u2014 tipos e propriedades dos Fields.\n- [[34 - F\xF3rmulas em Tables]] \u2014 f\xF3rmulas por linha, agregados e resumos de Table.\n"
   },
   {
     "name": "26 - Checkboxes e refer\xEAncias booleanas.md",
@@ -38776,7 +39557,7 @@ var FORGE_DOCUMENTATION_FILES = [
   },
   {
     "name": "28 - Counters.md",
-    "content": '---\ntitle: Statblock Forge \u2014 Counters\naliases:\n  - Contadores\n  - Counter Field\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o/recursos-avan\xE7ados\n  - documenta\xE7\xE3o/counters\nparte: 4\n---\n\n# Counters\n\nUm Field do tipo **Counter** define v\xE1rias linhas de contadores nomeados. Cada linha tem um m\xE1ximo, acompanha quantos usos foram gastos e pode definir uma f\xF3rmula opcional de recupera\xE7\xE3o (`regain`). \xC9 indicado para cargas, usos por descanso, muni\xE7\xE3o especial, ativa\xE7\xF5es limitadas e habilidades com quantidade finita.\n\nO Template define os presets das linhas. Cada statblock mant\xE9m seu pr\xF3prio estado de uso e as pr\xF3prias associa\xE7\xF5es com os bot\xF5es Rest.\n\n## Criar um Counter Field\n\n1. No Template, adicione um Field na categoria **Values** e selecione o tipo **Counter**.\n2. Selecione o Field na lista de Fields.\n3. No inspetor, abra **Counter rows**.\n4. Clique em **Adicionar Counter**.\n5. Preencha o nome opcional, o m\xE1ximo e a f\xF3rmula opcional **Recupera\xE7\xE3o**.\n6. Use as setas para reordenar as linhas e `\xD7` para remover uma linha.\n7. Salve o Template e confira o bloco **Counters** no Canvas.\n\nCada linha de preset tem:\n\n| Propriedade | Significado | Regra |\n|---|---|---|\n| `name` | Nome exibido | Texto; pode ficar vazio. |\n| `max` | Total m\xE1ximo de usos | Inteiro de `0` a `99`. |\n| `regain` | Dados recuperados por **Restore to full** | F\xF3rmula literal v\xE1lida e contendo pelo menos um dado; opcional. |\n\nUma linha com `max = 0` n\xE3o aparece no statblock. Ao adicionar uma linha, o nome come\xE7a vazio e o m\xE1ximo inicial \xE9 `1`.\n\n## Como o contador \xE9 armazenado\n\nO estado de cada linha usa principalmente:\n\n- `max`: limite da linha;\n- `used`: quantidade j\xE1 gasta;\n- `remaining`: valor exibido, calculado como `max - used`;\n- `reset`: ID do bot\xE3o Rest associado \xE0 linha, quando escolhido;\n- `regain`: f\xF3rmula da linha, quando configurada.\n\n`remaining` \xE9 derivado; o campo persistido \xE9 `used`. Gastar um uso aumenta `used`; recuperar diminui `used`. O valor fica limitado entre `0` e `max`.\n\nExemplo conceitual de uma linha:\n\n```json\n{\n  "name": "Breath Weapon",\n  "max": 3,\n  "used": 1,\n  "regain": "1d4"\n}\n```\n\nEssa linha tem `2 / 3` usos restantes. O `reset` pode ser acrescentado na ficha quando a linha \xE9 atribu\xEDda a um bot\xE3o Rest; n\xE3o \xE9 herdado do preset do Template.\n\n## Referenciar Counters em f\xF3rmulas\n\nFields Counter podem ser consultados por f\xF3rmulas Number/Rating, Dice Formula, f\xF3rmulas de Table/Metric que usam o resolvedor num\xE9rico compartilhado e f\xF3rmulas de Rest (incluindo `regain` de uma linha). Use a key do Counter seguida pelo \xEDndice da linha, come\xE7ando em zero, e uma propriedade num\xE9rica:\n\n| Refer\xEAncia | Valor |\n|---|---|\n| `{spell_slots.0.max}` | M\xE1ximo de usos da primeira linha configurada. |\n| `{spell_slots.0.used}` ou `{spell_slots.0.spent}` | Usos j\xE1 gastos nessa linha. |\n| `{spell_slots.0.remaining}` | Usos ainda dispon\xEDveis: `max - used`. |\n| `{spell_slots.0.current}` ou `{spell_slots.0.available}` | Aliases de `remaining`. |\n| `{spell_slots.total.max}` | Soma dos m\xE1ximos de todas as linhas vis\xEDveis. |\n| `{spell_slots.total.used}` ou `{spell_slots.total.spent}` | Soma dos usos gastos em todas as linhas vis\xEDveis. |\n| `{spell_slots.total.remaining}`, `{spell_slots.total.current}` ou `{spell_slots.total.available}` | Soma dos usos restantes em todas as linhas vis\xEDveis. |\n| `{spell_slots.count}` ou `{spell_slots.total.count}` | Quantidade de linhas vis\xEDveis (`max > 0`). |\n| `{spell_slots.0.percent}` / `{spell_slots.0.remainingPercent}` | Percentual de usos restantes na primeira linha (`remaining / max * 100`). |\n| `{spell_slots.0.availablePercent}` / `{spell_slots.0.currentPercent}` | Aliases de `remainingPercent`. |\n| `{spell_slots.0.usedPercent}` / `{spell_slots.0.spentPercent}` | Percentual de usos gastos na primeira linha (`used / max * 100`). |\n| `{spell_slots.0.isFull}` / `{spell_slots.0.isEmpty}` | Estado booleano da linha, retornado como `1` ou `0`. |\n| `{spell_slots.total.remainingPercent}` / `{spell_slots.total.percent}` | Percentual restante do conjunto de linhas vis\xEDveis, calculado sobre as somas (ponderado pelo m\xE1ximo de cada linha). |\n| `{spell_slots.total.usedPercent}` / `{spell_slots.total.spentPercent}` | Percentual gasto do conjunto de linhas vis\xEDveis. |\n| `{spell_slots.total.isFull}` / `{spell_slots.total.isEmpty}` | Indica se o conjunto vis\xEDvel est\xE1 cheio ou vazio, retornando `1` ou `0`. |\n| `{spell_slots.max}`, `{spell_slots.used}`, `{spell_slots.remaining}`, `{spell_slots.count}` | Atalhos para os caminhos agregados correspondentes sob `.total`. |\n\nO \xEDndice come\xE7a em `0` e segue a ordem combinada dos presets do Template e das linhas da ficha. Uma linha com `max = 0` fica oculta, mas mant\xE9m sua posi\xE7\xE3o nas refer\xEAncias por \xEDndice; linhas ocultas n\xE3o entram em `total` nem em `count`. O resolvedor usa as linhas efetivas exibidas no statblock: se uma linha de preset ainda n\xE3o foi gravada no Value da ficha, seu m\xE1ximo configurado continua dispon\xEDvel para f\xF3rmulas e seu `used` come\xE7a em `0`.\n\nExemplos:\n\n```text\n{spell_slots.0.remaining} + {spell_slots.1.remaining}\nfloor({spell_slots.total.remaining} / 2)\n{spell_slots.count} >= 2 ? {spell_slots.0.max} : 0\n{spell_slots.0.isEmpty} ? 0 : 1d{spell_slots.0.max}\n{spell_slots.total.remainingPercent} >= 50 ? 2 : 1\n{spell_slots.remaining} + {spell_slots.used}\n```\n\nRefer\xEAncias percentuais retornam um decimal de `0` a `100` e n\xE3o s\xE3o arredondadas. `percent` \xE9 alias de `remainingPercent`. `isFull` \xE9 verdadeiro (`1`) quando a linha/conjunto vis\xEDvel tem m\xE1ximo positivo e nenhum uso gasto; `isEmpty` \xE9 verdadeiro (`1`) quando tem m\xE1ximo positivo e nenhum uso restante. Uma linha oculta com `max = 0` n\xE3o possui percentual nem estado cheio/vazio. Os nomes das propriedades n\xE3o diferenciam mai\xFAsculas de min\xFAsculas; `remaining_percent` e `remaining-percent` tamb\xE9m s\xE3o aceitos.\n\nTodas as propriedades agregadas podem omitir `.total`: `{spell_slots.remaining}` equivale a `{spell_slots.total.remaining}`, e `{spell_slots.remainingPercent}` ou `{spell_slots.isFull}` consultam os valores derivados agregados correspondentes. Use a forma `.0`, `.1` etc. para consultar uma linha espec\xEDfica. Percentuais agregados s\xE3o calculados pela soma de usos restantes/m\xE1ximos ou gastos/m\xE1ximos, n\xE3o pela m\xE9dia dos percentuais das linhas.\n\nSomente propriedades num\xE9ricas do Counter podem ser usadas como entradas de f\xF3rmula. Os textos `name`, `reset` e `regain` da linha n\xE3o s\xE3o refer\xEAncias num\xE9ricas. Se uma linha/caminho n\xE3o existir ou o estado salvo for inv\xE1lido, a refer\xEAncia fica indispon\xEDvel em vez de ser silenciosamente convertida em zero. Em Dice Formula e express\xF5es de dados do Rest, os valores resolvidos tamb\xE9m precisam respeitar os limites de inteiros do parser de dados; percentuais fracion\xE1rios, portanto, n\xE3o podem ser usados como quantidade de dados ou faces sem antes serem convertidos para inteiro por uma f\xF3rmula Number/Rating.\n\n## Como os Counters s\xE3o apresentados\n\nO bloco **Counters** organiza cada contador em uma c\xE9lula. A quantidade de contadores por linha \xE9 uma propriedade do bloco, **Counters per row**:\n\n- padr\xE3o: `2`;\n- aceita qualquer n\xFAmero inteiro positivo, sem m\xE1ximo configurado.\n\nO modo do indicador depende do `max` de cada linha:\n\n| M\xE1ximo | Apresenta\xE7\xE3o |\n|---|---|\n| `1` a `10` | Pips/marcadores individuais. Clicar em um marcador define quantos usos restam. |\n| `11` a `99` | Stepper num\xE9rico `\u2212` e `+`. |\n| `0` | Linha oculta. |\n\n### Mostrar valores num\xE9ricos\n\nA op\xE7\xE3o **Show numeric values (remaining / maximum)** controla a exibi\xE7\xE3o adicional de `remaining / max`.\n\n- Por padr\xE3o, fica desligada para contadores pequenos.\n- Pode ser ativada para mostrar, por exemplo, `3 / 5` junto aos pips.\n- Se qualquer linha tiver `max > 10`, o Forge ativa essa op\xE7\xE3o automaticamente, pois o stepper grande precisa apresentar o valor num\xE9rico.\n\nO indicador visual e os valores n\xE3o alteram a l\xF3gica do contador.\n\n## F\xF3rmula `regain`\n\n`regain` \xE9 uma f\xF3rmula literal de dados associada \xE0 linha do Counter. Ela \xE9 verificada ao editar o Template e precisa:\n\n- ser aceita pelo parser de dados;\n- conter pelo menos um termo de dado;\n- respeitar os limites do motor de dados.\n\nExemplos v\xE1lidos:\n\n```text\n1d4\n2d6+1\n(1d8+2)\n```\n\nN\xE3o use `floor()`, `max()` ou tern\xE1rios em `regain`. A f\xF3rmula precisa conter pelo menos um dado, mas pode usar refer\xEAncias `@field` e `{field}` resolvidas com os Values do statblock durante o Rest. O limite do parser de dados continua valendo (100 caracteres, 20 termos e os demais limites descritos em [[27 - Dice Fields e Set Dice]]).\n\n### Quando `regain` \xE9 usada\n\nA f\xF3rmula da linha \xE9 consultada quando uma regra Rest de **Restore to full** alcan\xE7a aquele Counter:\n\n- Sem `regain`: a linha \xE9 totalmente recuperada; `used` \xE9 zerado.\n- Com `regain`: o Forge rola a f\xF3rmula daquela linha e reduz `used` pelo resultado, sem permitir que fique abaixo de zero.\n\nPortanto, uma linha com `used = 3` e `regain = 1d4` pode recuperar de 1 a 4 usos, limitado ao que foi gasto. Uma linha com `used = 0` j\xE1 est\xE1 cheia e n\xE3o precisa recuperar.\n\n**Restore formula** \xE9 uma opera\xE7\xE3o diferente: calcula/rola uma quantidade uma vez e aplica essa quantidade \xE0s linhas selecionadas. N\xE3o \xE9 a mesma coisa que rolar o `regain` individual de cada linha.\n\n## Atribuir uma linha a um bot\xE3o Rest\n\nNa ficha, cada linha pode ser associada a um bot\xE3o de descanso por meio do seletor de recupera\xE7\xE3o. A associa\xE7\xE3o grava o ID est\xE1vel do bot\xE3o no `reset` da linha.\n\nNo editor das regras Rest, o alvo Counters pode incluir:\n\n- **All rows** \u2014 todas as linhas eleg\xEDveis do Field;\n- linhas associadas a um ou mais bot\xF5es Rest escolhidos.\n\nA associa\xE7\xE3o \xE9 por statblock. O Template define os presets `name`, `max` e `regain`, mas n\xE3o decide qual bot\xE3o cada personagem usa para recuperar aquela linha.\n\n## Counters em regras Rest\n\n| Opera\xE7\xE3o | Comportamento sobre Counters |\n|---|---|\n| **Restore to full** | Para cada linha selecionada, zera `used` quando n\xE3o h\xE1 `regain`; quando h\xE1, rola o `regain` daquela linha. |\n| **Restore formula** | Calcula/rola uma quantidade e reduz `used` das linhas selecionadas pelo valor recuperado. |\n| **Restore a share** | Calcula a fra\xE7\xE3o permitida do m\xE1ximo e recupera usos nas linhas selecionadas. |\n| **Set value** | Define o n\xFAmero de usos restantes das linhas selecionadas. |\n| **Spend** | Consome usos de um Counter como fonte para recuperar outro alvo, de acordo com a regra configurada. |\n\nAs linhas s\xE3o selecionadas pelo escopo da regra e pelas associa\xE7\xF5es `reset`. Consulte [[31 - Regras e f\xF3rmulas de Rest]].\n\n## Counter Field n\xE3o \xE9 Resource\n\nEsses conceitos podem parecer semelhantes, mas t\xEAm modelos diferentes:\n\n| Counter Field | Resource |\n|---|---|\n| Pode agrupar v\xE1rias linhas nomeadas em um \xFAnico Field. | Representa um valor rastreado, frequentemente um Number ou Resource da cole\xE7\xE3o Atlas. |\n| Cada linha tem `max`, `used` e opcional `regain`. | Usa dire\xE7\xE3o de tracking (counts up/down), valor atual e m\xE1ximo. |\n| `reset` identifica o bot\xE3o Rest associado. | A disponibilidade/armazenamento pode depender do Resource Forge ou Atlas. |\n| \xC9 exibido pelo bloco Counters. | Pode ser exibido por Track ou usado nas regras Rest. |\n\nUm Rest pode gastar um Counter e recuperar um Resource, ou gastar um Resource e recuperar Counters.\n\n## Ability Part Counter \xE9 outra coisa\n\nUm **Counter dentro de uma Ability Part** \xE9 um controle local de usos associado a uma parte de Entry/Ability. Ele pode aparecer como pips ou checkboxes e possui m\xE1ximo pr\xF3prio (o modelo de parte suporta valores de 1 a 12).\n\nEsse contador pertence \xE0quela parte da habilidade. Ele n\xE3o \xE9 um Counter Field, n\xE3o possui a mesma lista de linhas e n\xE3o usa a mesma atribui\xE7\xE3o `reset`/`regain` das regras Rest do Counters Field.\n\n## Mudan\xE7as no Template e fichas existentes\n\nOs presets do Template descrevem as linhas iniciais. Os dados de uso de cada ficha s\xE3o pr\xF3prios daquela inst\xE2ncia. Ao editar a estrutura de Counters, confira fichas j\xE1 criadas e seus Values antes de remover ou renomear linhas; a associa\xE7\xE3o pode depender da ordem/identidade dos presets e dos nomes existentes.\n\nAntes de uma altera\xE7\xE3o em lote, fa\xE7a backup das notas de statblock.\n\n## Diagn\xF3stico\n\n| Sintoma | Verifica\xE7\xE3o |\n|---|---|\n| Uma linha n\xE3o aparece | Confira se `max` \xE9 maior que zero. |\n| Aparece stepper em vez de pips | O m\xE1ximo est\xE1 acima de 10. |\n| O valor `remaining / maximum` n\xE3o aparece | Ative **Show numeric values**; para max acima de 10, ele \xE9 for\xE7ado. |\n| `regain` n\xE3o \xE9 aceito | Use uma f\xF3rmula de dados literal v\xE1lida contendo ao menos um dado. |\n| Uma regra Rest n\xE3o atinge a linha | Confira o escopo da regra e a associa\xE7\xE3o do bot\xE3o em `reset`. |\n| O contador n\xE3o recupera tudo | Confira se h\xE1 `regain`; com a f\xF3rmula presente, a quantidade recuperada \xE9 o resultado da rolagem, n\xE3o automaticamente o m\xE1ximo. |\n\n## Veja tamb\xE9m\n\n- [[27 - Dice Fields e Set Dice]] \u2014 nota\xE7\xE3o de dados e limites do parser.\n- [[29 - Conditions]] \u2014 Conditions dos Tokens, gerenciadas pelo Atlas.\n- [[30 - Rest: configura\xE7\xE3o e fluxo]] \u2014 bot\xF5es de descanso.\n- [[31 - Regras e f\xF3rmulas de Rest]] \u2014 opera\xE7\xF5es que gastam/recuperam Counters.\n- [[32 - Escolhas e a\xE7\xF5es de Rest]] \u2014 custos e escolhas de a\xE7\xF5es.\n'
+    "content": '---\ntitle: Statblock Forge \u2014 Counters\naliases:\n  - Contadores\n  - Counter Field\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o/recursos-avan\xE7ados\n  - documenta\xE7\xE3o/counters\nparte: 4\n---\n\n# Counters\n\nUm Field do tipo **Counter** define v\xE1rias linhas de contadores nomeados. Cada linha tem um m\xE1ximo, acompanha quantos usos foram gastos e pode definir uma f\xF3rmula opcional de recupera\xE7\xE3o (`regain`). \xC9 indicado para cargas, usos por descanso, muni\xE7\xE3o especial, ativa\xE7\xF5es limitadas e habilidades com quantidade finita.\n\nO Template define os presets das linhas, incluindo se cada Counter come\xE7a cheio ou vazio. Cada statblock mant\xE9m seu pr\xF3prio estado de uso e as pr\xF3prias associa\xE7\xF5es com os bot\xF5es Rest. O estado inicial s\xF3 \xE9 aplicado enquanto a ficha ainda n\xE3o tem um valor salvo para aquela linha; depois disso, o estado da pr\xF3pria ficha prevalece.\n\n## Criar um Counter Field\n\n1. No Template, adicione um Field na categoria **Values** e selecione o tipo **Counter**.\n2. Selecione o Field na lista de Fields.\n3. No inspetor, abra **Counter rows**.\n4. Clique em **Adicionar Counter**.\n5. Preencha o nome opcional, o m\xE1ximo, **Starts with** (`Full` ou `Empty`), **Independent pips** e a f\xF3rmula opcional **Recupera\xE7\xE3o**.\n6. Use as setas para reordenar as linhas e `\xD7` para remover uma linha.\n7. Salve o Template e confira o bloco **Counters** no Canvas.\n\nCada linha de preset tem:\n\n| Propriedade | Significado | Regra |\n|---|---|---|\n| `name` | Nome exibido | Texto; pode ficar vazio. |\n| `max` | Total m\xE1ximo de usos | Inteiro de `0` a `99`. |\n| `startFull` | Estado inicial | `true`/ausente come\xE7a cheio (padr\xE3o); `false` come\xE7a vazio. |\n| `independentPips` | Intera\xE7\xE3o dos pips | `true` permite ativar/desativar cada pip separadamente; ausente mant\xE9m a sele\xE7\xE3o progressiva. |\\n| `regain` | Dados recuperados por **Restore to full** | F\xF3rmula literal v\xE1lida e contendo pelo menos um dado; opcional. |\\n\\nUma linha com `max = 0` n\xE3o aparece no statblock. Ao adicionar uma linha, o nome come\xE7a vazio, o m\xE1ximo inicial \xE9 `1` e o estado inicial \xE9 `Full`.\\n\\n## Como o contador \xE9 armazenado\\n\\nO estado de cada linha usa principalmente:\\n\\n- `max`: limite da linha;\\n- `used`: quantidade j\xE1 gasta;\\n- `remaining`: valor exibido, calculado como `max - used`;\\n- `reset`: ID do bot\xE3o Rest associado \xE0 linha, quando escolhido;\\n- `regain`: f\xF3rmula da linha, quando configurada.\\n\\n`remaining` \xE9 derivado; o campo persistido \xE9 `used`. Gastar um uso aumenta `used`; recuperar diminui `used`. O valor fica limitado entre `0` e `max`. Com **Independent pips**, a ficha tamb\xE9m persiste `pipStates`, uma lista booleana por pip; `used` continua sendo derivado da quantidade de pips inativos.\\n\\nExemplo conceitual de uma linha:\\n\\n```json\\n{\\n  \\"name\\": \\"Breath Weapon\\",\\n  \\"max\\": 3,\\n  \\"used\\": 1,\\n  \\"regain\\": \\"1d4\\"\\n}\\n```\\n\\nEssa linha tem `2 / 3` usos restantes. O `reset` pode ser acrescentado na ficha quando a linha \xE9 atribu\xEDda a um bot\xE3o Rest; n\xE3o \xE9 herdado do preset do Template.\\n\\n## Referenciar Counters em f\xF3rmulas\\n\\nFields Counter podem ser consultados por f\xF3rmulas Number/Rating, Dice Formula, f\xF3rmulas de Table/Metric que usam o resolvedor num\xE9rico compartilhado e f\xF3rmulas de Rest (incluindo `regain` de uma linha). Use a key do Counter seguida pelo \xEDndice da linha, come\xE7ando em zero, e uma propriedade num\xE9rica:\\n\\n| Refer\xEAncia | Valor |\\n|---|---|\\n| `{spell_slots.0.max}` | M\xE1ximo de usos da primeira linha configurada. |\\n| `{spell_slots.0.used}` ou `{spell_slots.0.spent}` | Usos j\xE1 gastos nessa linha. |\\n| `{spell_slots.0.remaining}` | Usos ainda dispon\xEDveis: `max - used`. |\n| `{spell_slots.0.pip1}` | Primeiro pip da primeira linha: `1` se dispon\xEDvel/ativo, `0` se gasto/inativo. |\n| `{spell_slots.0.pip2}` | Segundo pip da primeira linha. A numera\xE7\xE3o dos pips come\xE7a em `1`. |\\n| `{spell_slots.0.current}` ou `{spell_slots.0.available}` | Aliases de `remaining`. |\\n| `{spell_slots.total.max}` | Soma dos m\xE1ximos de todas as linhas vis\xEDveis. |\\n| `{spell_slots.total.used}` ou `{spell_slots.total.spent}` | Soma dos usos gastos em todas as linhas vis\xEDveis. |\\n| `{spell_slots.total.remaining}`, `{spell_slots.total.current}` ou `{spell_slots.total.available}` | Soma dos usos restantes em todas as linhas vis\xEDveis. |\\n| `{spell_slots.count}` ou `{spell_slots.total.count}` | Quantidade de linhas vis\xEDveis (`max > 0`). |\\n| `{spell_slots.0.percent}` / `{spell_slots.0.remainingPercent}` | Percentual de usos restantes na primeira linha (`remaining / max * 100`). |\\n| `{spell_slots.0.availablePercent}` / `{spell_slots.0.currentPercent}` | Aliases de `remainingPercent`. |\\n| `{spell_slots.0.usedPercent}` / `{spell_slots.0.spentPercent}` | Percentual de usos gastos na primeira linha (`used / max * 100`). |\\n| `{spell_slots.0.isFull}` / `{spell_slots.0.isEmpty}` | Estado booleano da linha, retornado como `1` ou `0`. |\\n| `{spell_slots.total.remainingPercent}` / `{spell_slots.total.percent}` | Percentual restante do conjunto de linhas vis\xEDveis, calculado sobre as somas (ponderado pelo m\xE1ximo de cada linha). |\\n| `{spell_slots.total.usedPercent}` / `{spell_slots.total.spentPercent}` | Percentual gasto do conjunto de linhas vis\xEDveis. |\\n| `{spell_slots.total.isFull}` / `{spell_slots.total.isEmpty}` | Indica se o conjunto vis\xEDvel est\xE1 cheio ou vazio, retornando `1` ou `0`. |\\n| `{spell_slots.max}`, `{spell_slots.used}`, `{spell_slots.remaining}`, `{spell_slots.count}` | Atalhos para os caminhos agregados correspondentes sob `.total`. |\\n\\nO \xEDndice come\xE7a em `0` e segue a ordem combinada dos presets do Template e das linhas da ficha. Uma linha com `max = 0` fica oculta, mas mant\xE9m sua posi\xE7\xE3o nas refer\xEAncias por \xEDndice; linhas ocultas n\xE3o entram em `total` nem em `count`. O resolvedor usa as linhas efetivas exibidas no statblock: se uma linha de preset ainda n\xE3o foi gravada no Value da ficha, seu m\xE1ximo e seu `Starts with` continuam dispon\xEDveis para f\xF3rmulas. Uma linha que come\xE7a `Full` inicia com `used = 0`; uma linha que come\xE7a `Empty` inicia com `used = max`.\\n\\nExemplos:\\n\\n```text\\n{spell_slots.0.remaining} + {spell_slots.1.remaining}\\nfloor({spell_slots.total.remaining} / 2)\\n{spell_slots.count} >= 2 ? {spell_slots.0.max} : 0\\n{spell_slots.0.isEmpty} ? 0 : 1d{spell_slots.0.max}\\n{spell_slots.total.remainingPercent} >= 50 ? 2 : 1\\n{spell_slots.remaining} + {spell_slots.used}\\n```\\n\\nRefer\xEAncias percentuais retornam um decimal de `0` a `100` e n\xE3o s\xE3o arredondadas. `percent` \xE9 alias de `remainingPercent`. `isFull` \xE9 verdadeiro (`1`) quando a linha/conjunto vis\xEDvel tem m\xE1ximo positivo e nenhum uso gasto; `isEmpty` \xE9 verdadeiro (`1`) quando tem m\xE1ximo positivo e nenhum uso restante. Uma linha oculta com `max = 0` n\xE3o possui percentual nem estado cheio/vazio. Os nomes das propriedades n\xE3o diferenciam mai\xFAsculas de min\xFAsculas; `remaining_percent` e `remaining-percent` tamb\xE9m s\xE3o aceitos.\\n\\nTodas as propriedades agregadas podem omitir `.total`: `{spell_slots.remaining}` equivale a `{spell_slots.total.remaining}`, e `{spell_slots.remainingPercent}` ou `{spell_slots.isFull}` consultam os valores derivados agregados correspondentes. Use a forma `.0`, `.1` etc. para consultar uma linha espec\xEDfica. Percentuais agregados s\xE3o calculados pela soma de usos restantes/m\xE1ximos ou gastos/m\xE1ximos, n\xE3o pela m\xE9dia dos percentuais das linhas.\\n\\nA refer\xEAncia `.pipN` retorna `1` quando aquele pip est\xE1 dispon\xEDvel e `0` quando est\xE1 gasto, inclusive quando **Independent pips** est\xE1 ativado. A numera\xE7\xE3o da linha come\xE7a em `0` e a do pip come\xE7a em `1`. Somente propriedades num\xE9ricas do Counter podem ser usadas como entradas de f\xF3rmula. Os textos `name`, `reset` e `regain` da linha n\xE3o s\xE3o refer\xEAncias num\xE9ricas. Se uma linha/caminho n\xE3o existir ou o estado salvo for inv\xE1lido, a refer\xEAncia fica indispon\xEDvel em vez de ser silenciosamente convertida em zero. Em Dice Formula e express\xF5es de dados do Rest, os valores resolvidos tamb\xE9m precisam respeitar os limites de inteiros do parser de dados; percentuais fracion\xE1rios, portanto, n\xE3o podem ser usados como quantidade de dados ou faces sem antes serem convertidos para inteiro por uma f\xF3rmula Number/Rating.\\n\\n## Como os Counters s\xE3o apresentados\\n\\nO bloco **Counters** organiza cada contador em uma c\xE9lula. A quantidade de contadores por linha \xE9 uma propriedade do bloco, **Counters per row**:\\n\\n- padr\xE3o: `2`;\\n- aceita qualquer n\xFAmero inteiro positivo, sem m\xE1ximo configurado.\\n\\nO modo do indicador depende do `max` de cada linha:\\n\\n| M\xE1ximo | Apresenta\xE7\xE3o |\\n|---|---|\\n| `1` a `10` | Pips/marcadores individuais. No modo padr\xE3o, clicar define quantos usos restam; com **Independent pips**, cada marcador alterna sem alterar os demais. |\\n| `11` a `99` | Stepper num\xE9rico `\u2212` e `+`. |\\n| `0` | Linha oculta. |\\n\\n### Mostrar valores num\xE9ricos\\n\\nA op\xE7\xE3o **Show numeric values (remaining / maximum)** controla a exibi\xE7\xE3o adicional de `remaining / max`.\\n\\n- Por padr\xE3o, fica desligada para contadores pequenos.\\n- Pode ser ativada para mostrar, por exemplo, `3 / 5` junto aos pips.\\n- Se qualquer linha tiver `max > 10`, o Forge ativa essa op\xE7\xE3o automaticamente, pois o stepper grande precisa apresentar o valor num\xE9rico.\\n\\nO indicador visual e os valores n\xE3o alteram a l\xF3gica do contador.\\n\\n## F\xF3rmula `regain`\\n\\n`regain` \xE9 uma f\xF3rmula literal de dados associada \xE0 linha do Counter. Ela \xE9 verificada ao editar o Template e precisa:\\n\\n- ser aceita pelo parser de dados;\\n- conter pelo menos um termo de dado;\\n- respeitar os limites do motor de dados.\\n\\nExemplos v\xE1lidos:\\n\\n```text\\n1d4\\n2d6+1\\n(1d8+2)\\n```\\n\\nN\xE3o use `floor()`, `max()` ou tern\xE1rios em `regain`. A f\xF3rmula precisa conter pelo menos um dado, mas pode usar refer\xEAncias `@field` e `{field}` resolvidas com os Values do statblock durante o Rest. O limite do parser de dados continua valendo (100 caracteres, 20 termos e os demais limites descritos em [[27 - Dice Fields e Set Dice]]).\\n\\n### Quando `regain` \xE9 usada\\n\\nA f\xF3rmula da linha \xE9 consultada quando uma regra Rest de **Restore to full** alcan\xE7a aquele Counter:\\n\\n- Sem `regain`: a linha \xE9 totalmente recuperada; `used` \xE9 zerado.\\n- Com `regain`: o Forge rola a f\xF3rmula daquela linha e reduz `used` pelo resultado, sem permitir que fique abaixo de zero.\\n\\nPortanto, uma linha com `used = 3` e `regain = 1d4` pode recuperar de 1 a 4 usos, limitado ao que foi gasto. Uma linha com `used = 0` j\xE1 est\xE1 cheia e n\xE3o precisa recuperar.\\n\\n**Restore formula** \xE9 uma opera\xE7\xE3o diferente: calcula/rola uma quantidade uma vez e aplica essa quantidade \xE0s linhas selecionadas. N\xE3o \xE9 a mesma coisa que rolar o `regain` individual de cada linha.\\n\\n## Atribuir uma linha a um bot\xE3o Rest\\n\\nNa ficha, cada linha pode ser associada a um bot\xE3o de descanso por meio do seletor de recupera\xE7\xE3o. A associa\xE7\xE3o grava o ID est\xE1vel do bot\xE3o no `reset` da linha.\\n\\nNo editor das regras Rest, o alvo Counters pode incluir:\\n\\n- **All rows** \u2014 todas as linhas eleg\xEDveis do Field;\\n- linhas associadas a um ou mais bot\xF5es Rest escolhidos.\\n\\nA associa\xE7\xE3o \xE9 por statblock. O Template define os presets `name`, `max` e `regain`, mas n\xE3o decide qual bot\xE3o cada personagem usa para recuperar aquela linha.\\n\\n## Counters em regras Rest\\n\\n| Opera\xE7\xE3o | Comportamento sobre Counters |\\n|---|---|\\n| **Restore to full** | Para cada linha selecionada, zera `used` quando n\xE3o h\xE1 `regain`; quando h\xE1, rola o `regain` daquela linha. |\\n| **Restore formula** | Calcula/rola uma quantidade e reduz `used` das linhas selecionadas pelo valor recuperado. |\\n| **Restore a share** | Calcula a fra\xE7\xE3o permitida do m\xE1ximo e recupera usos nas linhas selecionadas. |\\n| **Set value** | Define o n\xFAmero de usos restantes das linhas selecionadas. |\\n| **Spend** | Consome usos de um Counter como fonte para recuperar outro alvo, de acordo com a regra configurada. |\\n\\nAs linhas s\xE3o selecionadas pelo escopo da regra e pelas associa\xE7\xF5es `reset`. Consulte [[31 - Regras e f\xF3rmulas de Rest]].\\n\\n## Counter Field n\xE3o \xE9 Resource\\n\\nEsses conceitos podem parecer semelhantes, mas t\xEAm modelos diferentes:\\n\\n| Counter Field | Resource |\\n|---|---|\\n| Pode agrupar v\xE1rias linhas nomeadas em um \xFAnico Field. | Representa um valor rastreado, frequentemente um Number ou Resource da cole\xE7\xE3o Atlas. |\\n| Cada linha tem `max`, `used` e opcional `regain`. | Usa dire\xE7\xE3o de tracking (counts up/down), valor atual e m\xE1ximo. |\\n| `reset` identifica o bot\xE3o Rest associado. | A disponibilidade/armazenamento pode depender do Resource Forge ou Atlas. |\\n| \xC9 exibido pelo bloco Counters. | Pode ser exibido por Track ou usado nas regras Rest. |\\n\\nUm Rest pode gastar um Counter e recuperar um Resource, ou gastar um Resource e recuperar Counters.\\n\\n## Ability Part Counter \xE9 outra coisa\\n\\nUm **Counter dentro de uma Ability Part** \xE9 um controle local de usos associado a uma parte de Entry/Ability. Ele pode aparecer como pips ou checkboxes e possui m\xE1ximo pr\xF3prio (o modelo de parte suporta valores de 1 a 12).\\n\\nEsse contador pertence \xE0quela parte da habilidade. Ele n\xE3o \xE9 um Counter Field, n\xE3o possui a mesma lista de linhas e n\xE3o usa a mesma atribui\xE7\xE3o `reset`/`regain` das regras Rest do Counters Field.\\n\\n## Mudan\xE7as no Template e fichas existentes\\n\\nOs presets do Template descrevem as linhas iniciais. Os dados de uso de cada ficha s\xE3o pr\xF3prios daquela inst\xE2ncia. Ao editar a estrutura de Counters, confira fichas j\xE1 criadas e seus Values antes de remover ou renomear linhas; a associa\xE7\xE3o pode depender da ordem/identidade dos presets e dos nomes existentes.\\n\\nAntes de uma altera\xE7\xE3o em lote, fa\xE7a backup das notas de statblock.\\n\\n## Diagn\xF3stico\\n\\n| Sintoma | Verifica\xE7\xE3o |\\n|---|---|\\n| Uma linha n\xE3o aparece | Confira se `max` \xE9 maior que zero. |\\n| Aparece stepper em vez de pips | O m\xE1ximo est\xE1 acima de 10. |\\n| O valor `remaining / maximum` n\xE3o aparece | Ative **Show numeric values**; para max acima de 10, ele \xE9 for\xE7ado. |\\n| `regain` n\xE3o \xE9 aceito | Use uma f\xF3rmula de dados literal v\xE1lida contendo ao menos um dado. |\\n| Uma regra Rest n\xE3o atinge a linha | Confira o escopo da regra e a associa\xE7\xE3o do bot\xE3o em `reset`. |\\n| O contador n\xE3o recupera tudo | Confira se h\xE1 `regain`; com a f\xF3rmula presente, a quantidade recuperada \xE9 o resultado da rolagem, n\xE3o automaticamente o m\xE1ximo. |\\n\\n## Veja tamb\xE9m\\n\\n- [[27 - Dice Fields e Set Dice]] \u2014 nota\xE7\xE3o de dados e limites do parser.\\n- [[29 - Conditions]] \u2014 Conditions dos Tokens, gerenciadas pelo Atlas.\\n- [[30 - Rest: configura\xE7\xE3o e fluxo]] \u2014 bot\xF5es de descanso.\\n- [[31 - Regras e f\xF3rmulas de Rest]] \u2014 opera\xE7\xF5es que gastam/recuperam Counters.\\n- [[32 - Escolhas e a\xE7\xF5es de Rest]] \u2014 custos e escolhas de a\xE7\xF5es.\\n'
   },
   {
     "name": "29 - Conditions.md",
@@ -39739,6 +40520,12 @@ var DICE_ROLL_TOGETHER_REST_STORE_KEY = "diceRollTogetherRestStore";
 var DICE_ROLL_TOGETHER_REST_MARKER_KEY = "statblockForgeRestTransaction";
 var MAX_STORED_RECEIPTS = 500;
 var MAX_PENDING_TRANSACTIONS = 64;
+function dataWithBoxFormulaReferences(template, source) {
+  const data = { ...source };
+  const tableReferences = tableCellReferenceIndex(template.layout.blocks);
+  refreshForgeBoxFormulaReferences(template, data, (field, values) => calculateNumericFieldValue(field, values, (formula, sample, slotValue, selfFieldKey) => evaluatePreviewFormula(formula, sample, slotValue, template.fields, tableReferences, data, selfFieldKey)));
+  return data;
+}
 function emptyDiceTogetherRestStore() {
   return { version: 1, receipts: [], pending: [] };
 }
@@ -40295,9 +41082,9 @@ var ForgeDiceRollTogetherApi = class {
   async resolveRestNumericFields(characterId, snapshot) {
     const current = await this.readCharacter(characterId);
     if (!current || current.revision !== snapshot.revision) throw new Error("The Forge character changed before numeric Rest values could be resolved. Reload it and try again.");
-    const fields = current.template.fields;
-    const data = current.data;
     const template = current.template;
+    const fields = template.fields;
+    const data = dataWithBoxFormulaReferences(template, current.data);
     const tableReferences = tableCellReferenceIndex(template.layout?.blocks ?? []);
     return resolveDisplayedNumericFieldValues(fields, data, tableReferences, data);
   }
@@ -40317,15 +41104,16 @@ var ForgeDiceRollTogetherApi = class {
     const references = [...new Set(diceFieldFormulaReferences(originalFormula, context.template.fields))];
     if (references.length > 80) throw new Error(`Dice Field ${fieldKey} uses more than 80 references; simplify its formula before submitting it.`);
     const tableReferences = tableCellReferenceIndex(context.template.layout.blocks);
+    const formulaData = dataWithBoxFormulaReferences(context.template, context.data);
     const referenceValues = {};
     for (const reference of references) {
       const value = evaluatePreviewFormula(
         `{${reference}}`,
-        context.data,
+        formulaData,
         void 0,
         context.template.fields,
         tableReferences,
-        context.data
+        formulaData
       );
       if (typeof value === "number" && Number.isSafeInteger(value) && Math.abs(value) <= 1e9) {
         referenceValues[reference] = value;
@@ -40351,16 +41139,17 @@ var ForgeDiceRollTogetherApi = class {
     const originalFormula = diceFieldFormula(field);
     if (!originalFormula.trim()) return null;
     const tableReferences = tableCellReferenceIndex(context.template.layout.blocks);
+    const formulaData = dataWithBoxFormulaReferences(context.template, context.data);
     const references = diceFieldFormulaReferences(originalFormula, context.template.fields);
     const referenceValues = {};
-    const resolvedFormula = resolveDiceFieldFormula(field, context.template.fields, context.data, void 0, (reference) => {
+    const resolvedFormula = resolveDiceFieldFormula(field, context.template.fields, formulaData, void 0, (reference) => {
       const value = evaluatePreviewFormula(
         `{${reference}}`,
-        context.data,
+        formulaData,
         void 0,
         context.template.fields,
         tableReferences,
-        context.data
+        formulaData
       );
       if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
       referenceValues[reference] = value;

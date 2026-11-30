@@ -52,11 +52,18 @@ import { inlineEntryDraftValue, insertInlineEntryValue, moveInlineEntryValue, re
 import { inlineEntryDropIndex, inlineEntryIndexAfterMove, moveInlineEntryBetweenFields } from '../statblocks/inlineEntryDragModel.ts';
 import { checkboxFieldOptions, checkboxFieldOptionLayout, checkboxOptionIsEnabled, withCheckboxOptionValue } from '../templates/checkboxFieldModel.ts';
 import { parseSelectionFieldPicks, readSelectionField, serializeSelectionFieldPicks, type SelectionFieldPick } from '../templates/selectionFieldModel.ts';
-import { resolveInlineCounterRows, updateInlineCounterUsedValue } from '../statblocks/inlineCountersFieldEditorModel.ts';
+import { resolveInlineCounterRows, updateInlineCounterPipValue, updateInlineCounterUsedValue } from '../statblocks/inlineCountersFieldEditorModel.ts';
 import { counterUsesNumericDisplay, shouldShowCounterNumericValue } from '../statblocks/counterDisplayModel.ts';
 import { DEFAULT_COUNTERS_PER_ROW, normalizeCountersPerRow } from '../templates/counterLayoutModel.ts';
 import { FORGE_RESOURCE_VALUES_KEY, forgeResourceValuesAreValid, forgeTrackedResourceCurrent, setForgeTrackedResourceCurrent } from '../statblocks/forgeResourceValues.ts';
 import { forgeTrackValues } from '../statblocks/forgeTrackValueModel.ts';
+import { gaugeClickStepAfterPointerRelease, gaugePointerReleaseStep, steppedGaugeValue } from '../statblocks/gaugeStepModel.ts';
+import { gaugeSegmentGeometry, normalizeGaugeSegmentDefinitions, normalizeGaugeValuePosition, type GaugeSegmentValue } from '../templates/gaugeSegmentsModel.ts';
+import {
+  activeForgeBoxCount, advanceForgeBoxStage, boxClickStageCount, boxStageColors,
+  forgeBoxStageStates, independentBoxesEnabled, setForgeBoxStageStates, FORGE_BOX_STATES_KEY,
+} from '../statblocks/forgeBoxStageModel.ts';
+import { refreshForgeBoxFormulaReferences } from '../statblocks/forgeBoxFormulaReferenceModel.ts';
 import { trackedNumberDisplayForField } from '../statblocks/trackedNumberDisplayModel.ts';
 import { expandStatblockPattern } from '../templates/patternValueModel.ts';
 import { openImageSocketActionsMenu } from './imageSocketActionsMenu.ts';
@@ -72,6 +79,24 @@ import { linkForgeStatblockDice } from './statblockDiceLinks.ts';
 export const FORGE_STATBLOCK_SOURCE_DATA_CHANGED_EVENT = 'forge:statblock-source-data-changed';
 
 const forgeTableColumnResizeObservers = new WeakMap<HTMLElement, ResizeObserver>();
+
+interface GaugePointerGesture {
+  key: string;
+  pointerId: number;
+  direction: -1 | 1;
+  pointerDown: boolean;
+  longPressTriggered: boolean;
+  suppressClick: boolean;
+  holdTimer: number | null;
+  repeatTimer: number | null;
+  suppressionTimer: number | null;
+  detachListeners(): void;
+  changeCurrent(delta: number): Promise<boolean>;
+}
+
+// Kept outside the rendered button so a statblock refresh during a held press
+// cannot lose the pointer gesture before the browser dispatches its click.
+const gaugePointerGestures = new Map<string, GaugePointerGesture>();
 
 export interface StatblockRenderOptions {
   /** Obsidian application instance used by the native Markdown renderer. */
@@ -94,6 +119,8 @@ export interface StatblockRenderOptions {
   onAbilityCounterMaxChange?: (fieldKey: string, entryIndex: number) => void;
   /** Persist a scalar Field value edited directly at its rendered position. */
   onFieldValueChange?: (fieldKey: string, value: unknown) => Promise<void> | void;
+  /** Persist several related values in one Vault transaction. */
+  onFieldValuesChange?: (values: Record<string, unknown>) => Promise<void> | void;
   /** Read the source view's latest bound values after asynchronous persistence. */
   getLiveFieldData?: () => JsonRecord;
   /** Open the Image block's socket actions; supplied only by editable statblock views. */
@@ -520,6 +547,7 @@ interface NumericFieldRuntime {
   /** Resolve a formula-backed Dice Field; null means no formula, empty means unresolved. */
   diceFormula(field: ForgeField, sample: JsonRecord): string | null;
   setBaseValue(fieldKey: string, value: unknown): Promise<void>;
+  setBaseValues(values: Record<string, unknown>): Promise<void>;
   subscribe(fieldKey: string, update: () => void): void;
   /** Refresh every formula output after a non-numeric source Field changes. */
   subscribeAll(update: () => void): void;
@@ -546,6 +574,8 @@ function createNumericFieldRuntime(
   language: ForgeLanguage = 'en',
   getLiveFieldData?: () => JsonRecord,
   tableReferences: ReturnType<typeof tableCellReferenceIndex> = {},
+  onValuesChange?: (values: Record<string, unknown>) => Promise<void> | void,
+  template?: ForgeTemplate,
 ): NumericFieldRuntime {
   const listeners = new Map<string, Set<() => void>>();
   const allListeners = new Set<() => void>();
@@ -566,10 +596,19 @@ function createNumericFieldRuntime(
   };
   let savingValue = false;
   let navigationHandler: ((fieldKey: string, step: 1 | -1) => Promise<void>) | null = null;
-  const evaluateFormula = (formula: string, sample: Record<string, unknown>, slotValue: unknown, selfFieldKey?: string): number | null =>
-    evaluatePreviewFormula(formula, sample, slotValue, fields, tableReferences, data, selfFieldKey);
+  const refreshBoxReferences = (): void => {
+    if (!template) return;
+    refreshForgeBoxFormulaReferences(template, data, (field, values) =>
+      calculateNumericFieldValue(field, values, (formula, formulaSample, slotValue, currentFieldKey) =>
+        evaluatePreviewFormula(formula, formulaSample, slotValue, fields, tableReferences, data, currentFieldKey)));
+  };
+  const evaluateFormula = (formula: string, sample: Record<string, unknown>, slotValue: unknown, selfFieldKey?: string): number | null => {
+    refreshBoxReferences();
+    return evaluatePreviewFormula(formula, sample, slotValue, fields, tableReferences, data, selfFieldKey);
+  };
+  refreshBoxReferences();
   const runtime: NumericFieldRuntime = {
-    canEdit: typeof onValueChange === 'function',
+    canEdit: typeof onValueChange === 'function' || typeof onValuesChange === 'function',
     get isSaving() { return savingValue; },
     language,
     value(field, sample) {
@@ -582,29 +621,39 @@ function createNumericFieldRuntime(
         evaluateFormula(`{${reference}}`, sample, undefined));
     },
     async setBaseValue(fieldKey, value) {
-      if (!onValueChange) throw new Error('A edição contextual não está habilitada nesta visualização.');
-      const hadPrevious = Object.prototype.hasOwnProperty.call(data, fieldKey);
-      const previous = data[fieldKey];
-      if (hadPrevious && Object.is(previous, value)) return;
-      data[fieldKey] = value;
+      await runtime.setBaseValues({ [fieldKey]: value });
+    },
+    async setBaseValues(values) {
+      if (!onValuesChange && !onValueChange) throw new Error('A edição contextual não está habilitada nesta visualização.');
+      const changed = Object.fromEntries(Object.entries(values).filter(([fieldKey, value]) =>
+        !Object.prototype.hasOwnProperty.call(data, fieldKey) || !Object.is(data[fieldKey], value)));
+      const entries = Object.entries(changed);
+      if (entries.length === 0) return;
+      const previous = new Map(entries.map(([fieldKey]) => [
+        fieldKey,
+        { hadValue: Object.prototype.hasOwnProperty.call(data, fieldKey), value: data[fieldKey] },
+      ]));
+      for (const [fieldKey, value] of entries) data[fieldKey] = value;
       savingValue = true;
       notifyAll();
       try {
-        await onValueChange(fieldKey, value);
+        if (onValuesChange) await onValuesChange(changed);
+        else {
+          for (const [fieldKey, value] of entries) await onValueChange!(fieldKey, value);
+        }
         // Notify again after persistence: consumers such as the Compendium
-        // picker must reconcile with the committed value, not only the draft
-        // assigned before the asynchronous save completed.
+        // picker must reconcile with the committed values, not only the draft.
         notifyAll();
       } catch (error) {
-        if (hadPrevious) data[fieldKey] = previous;
-        else delete data[fieldKey];
+        for (const [fieldKey, previousValue] of previous) {
+          if (previousValue.hadValue) data[fieldKey] = previousValue.value;
+          else delete data[fieldKey];
+        }
         notifyAll();
         throw error;
       } finally {
         savingValue = false;
         // Subscribers disable inline controls while a value is being saved.
-        // Notify them again after clearing the flag so controls (including
-        // Gauge +/- buttons) become available for subsequent interactions.
         notifyAll();
       }
     },
@@ -5773,6 +5822,11 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
   const initialValues = forgeTrackValues(readMaximum(), currentValue(), counts);
   const max = initialValues.maximum;
   const filled = initialValues.current;
+  const clickStages = boxClickStageCount(block);
+  const independent = independentBoxesEnabled(block);
+  const usesAdvancedBoxStates = block.look !== 'gauge' && (clickStages > 1 || independent);
+  const stageColors = boxStageColors(block);
+  let currentStageStates = forgeBoxStageStates(sample, block.id, max, clickStages, filled);
   const label = visibleFieldBlockLabel(block, block.label, field, fieldKey);
   if (!label) wrapper.classList.add('is-value-only');
   if (label) wrapper.append(element('strong', 'statblock-forge__preview-block-heading', label));
@@ -5818,8 +5872,18 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
   if (trailingMaximum) track.append(trailingMaximum);
 
   const useGauge = block.look === 'gauge';
+  if (!useGauge) {
+    // Boxes must retain their intrinsic width so Mobile does not wrap earlier
+    // than Desktop merely because the containing flex item is narrower.
+    trackContent.setCssStyles({ flex: '0 0 auto', width: 'max-content', maxWidth: 'none' });
+  }
   let gaugeTrack: HTMLElement | null = null;
   let gaugeFill: HTMLElement | null = null;
+  let gaugeSegmentsRoot: HTMLElement | null = null;
+  // drawTrack is declared outside the Gauge construction branch and updates
+  // this node after every value change, so it must live in the outer scope.
+  let gaugeValueNode: HTMLElement | null = null;
+  const extraGaugeSegments = useGauge ? normalizeGaugeSegmentDefinitions(block.gaugeSegments, fields, fieldKey) : [];
   let gaugeMinus: HTMLButtonElement | null = null;
   let gaugePlus: HTMLButtonElement | null = null;
   if (useGauge) {
@@ -5827,37 +5891,164 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
     // bar itself opens the Number editor: a saved maximum must not replace the
     // active editor node while its commit is completing.
     const gauge = element('span', 'atlas-sb-gauge statblock-forge__track-gauge');
+    const gaugeValuePosition = normalizeGaugeValuePosition(block.gaugeValuePosition);
+    gaugeValueNode = gaugeValuePosition === 'hidden' ? null
+      : element('span', `statblock-forge__track-gauge-value is-${gaugeValuePosition}`);
+    gaugeValueNode?.setAttribute('aria-hidden', 'true');
+    const gaugeControls = element('span', 'statblock-forge__track-gauge-controls');
     const canAdjust = Boolean(numericRuntime?.canEdit && field && isFormulaCapableNumericField(field));
-    const changeCurrent = (delta: number): void => {
-      if (!numericRuntime || !field || numericRuntime.isSaving) return;
+    const changeCurrent = async (delta: number): Promise<boolean> => {
+      if (!numericRuntime || !field || numericRuntime.isSaving) return false;
       const current = currentValue();
-      if (current === null) return;
+      if (current === null) return false;
       const currentMax = Math.max(0, Math.floor(readMaximum() ?? 0));
-      const next = Math.max(0, Math.min(currentMax, current + delta));
-      if (next === current) return;
-      if (selfTracked) {
-        if (!forgeResourceValuesAreValid(sample)) return;
-        const nextData: JsonRecord = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
-        if (!setForgeTrackedResourceCurrent(nextData, fieldKey, next)) return;
-        void numericRuntime.setBaseValue(FORGE_RESOURCE_VALUES_KEY, nextData[FORGE_RESOURCE_VALUES_KEY]).catch(() => undefined);
-      } else {
-        void numericRuntime.setBaseValue(fieldKey, next).catch(() => undefined);
+      const next = steppedGaugeValue(current, currentMax, delta < 0 ? -1 : 1, Math.abs(delta));
+      if (next === null || next === current) return false;
+      try {
+        if (selfTracked) {
+          if (!forgeResourceValuesAreValid(sample)) return false;
+          const nextData: JsonRecord = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
+          if (!setForgeTrackedResourceCurrent(nextData, fieldKey, next)) return false;
+          await numericRuntime.setBaseValue(FORGE_RESOURCE_VALUES_KEY, nextData[FORGE_RESOURCE_VALUES_KEY]);
+        } else {
+          await numericRuntime.setBaseValue(fieldKey, next);
+        }
+        return true;
+      } catch {
+        return false;
       }
+    };
+    const bindGaugeStepButton = (button: HTMLButtonElement, direction: -1 | 1): void => {
+      const holdDelayMs = 420;
+      const repeatDelayMs = 160;
+      const gestureKey = `${block.id}::${fieldKey}::${direction}`;
+
+      const clearGestureTimers = (gesture: GaugePointerGesture): void => {
+        if (gesture.holdTimer !== null) window.clearTimeout(gesture.holdTimer);
+        if (gesture.repeatTimer !== null) window.clearTimeout(gesture.repeatTimer);
+        gesture.holdTimer = null;
+        gesture.repeatTimer = null;
+      };
+      const removeGesture = (gesture: GaugePointerGesture): void => {
+        clearGestureTimers(gesture);
+        gesture.detachListeners();
+        if (gesture.suppressionTimer !== null) window.clearTimeout(gesture.suppressionTimer);
+        gesture.suppressionTimer = null;
+        if (gaugePointerGestures.get(gesture.key) === gesture) gaugePointerGestures.delete(gesture.key);
+      };
+      const finishGesture = (gesture: GaugePointerGesture, cancelled: boolean): void => {
+        if (!gesture.pointerDown) return;
+        gesture.pointerDown = false;
+        clearGestureTimers(gesture);
+        gesture.detachListeners();
+        if (!cancelled) {
+          const releaseStep = gaugePointerReleaseStep(gesture.longPressTriggered);
+          if (releaseStep !== null) void gesture.changeCurrent(gesture.direction * releaseStep);
+        }
+        // The pointerup handler performs the tap itself. The native click that
+        // follows is suppressed, including after a rerender replaced this button.
+        gesture.suppressClick = true;
+        if (gesture.suppressionTimer !== null) window.clearTimeout(gesture.suppressionTimer);
+        gesture.suppressionTimer = window.setTimeout(() => removeGesture(gesture), 1500);
+      };
+      const performHeldStep = async (gesture: GaugePointerGesture): Promise<void> => {
+        if (!gesture.pointerDown) return;
+        if (numericRuntime?.isSaving) {
+          gesture.repeatTimer = window.setTimeout(() => {
+            gesture.repeatTimer = null;
+            void performHeldStep(gesture);
+          }, repeatDelayMs);
+          return;
+        }
+        const changed = await gesture.changeCurrent(gesture.direction * 10);
+        if (!gesture.pointerDown) return;
+        // Stop repeating at a boundary, but keep the gesture alive until
+        // pointerup so its trailing click is still consumed.
+        if (!changed) return;
+        gesture.repeatTimer = window.setTimeout(() => {
+          gesture.repeatTimer = null;
+          void performHeldStep(gesture);
+        }, repeatDelayMs);
+      };
+      function onPointerUp(event: PointerEvent): void {
+        const gesture = gaugePointerGestures.get(gestureKey);
+        if (!gesture || event.pointerId !== gesture.pointerId) return;
+        finishGesture(gesture, false);
+      }
+      function onPointerCancel(event: PointerEvent): void {
+        const gesture = gaugePointerGestures.get(gestureKey);
+        if (!gesture || event.pointerId !== gesture.pointerId) return;
+        finishGesture(gesture, true);
+      }
+      function onWindowBlur(): void {
+        const gesture = gaugePointerGestures.get(gestureKey);
+        if (gesture) finishGesture(gesture, true);
+      }
+
+      button.title = numericRuntime?.language === 'pt-BR'
+        ? 'Toque para alterar 1 ponto; segure para alterar 10 por vez'
+        : 'Tap to change by 1; hold to change by 10';
+      button.addEventListener('pointerdown', (event: PointerEvent) => {
+        if (button.disabled || (event.pointerType === 'mouse' && event.button !== 0)) return;
+        const previous = gaugePointerGestures.get(gestureKey);
+        if (previous) removeGesture(previous);
+        const gesture: GaugePointerGesture = {
+          key: gestureKey,
+          pointerId: event.pointerId,
+          direction,
+          pointerDown: true,
+          longPressTriggered: false,
+          suppressClick: true,
+          holdTimer: null,
+          repeatTimer: null,
+          suppressionTimer: null,
+          detachListeners: () => {
+            window.removeEventListener('pointerup', onPointerUp, true);
+            window.removeEventListener('pointercancel', onPointerCancel, true);
+            window.removeEventListener('blur', onWindowBlur, true);
+          },
+          changeCurrent,
+        };
+        gaugePointerGestures.set(gestureKey, gesture);
+        window.addEventListener('pointerup', onPointerUp, true);
+        window.addEventListener('pointercancel', onPointerCancel, true);
+        window.addEventListener('blur', onWindowBlur, true);
+        gesture.holdTimer = window.setTimeout(() => {
+          gesture.holdTimer = null;
+          if (!gesture.pointerDown) return;
+          gesture.longPressTriggered = true;
+          void performHeldStep(gesture);
+        }, holdDelayMs);
+      });
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const gesture = gaugePointerGestures.get(gestureKey);
+        const clickStep = gaugeClickStepAfterPointerRelease(Boolean(gesture?.suppressClick));
+        if (clickStep === null) {
+          if (gesture) removeGesture(gesture);
+          return;
+        }
+        // Keyboard activation has no pointerdown/pointerup sequence, so it
+        // still behaves like a one-point tap.
+        void changeCurrent(direction * clickStep);
+      });
     };
     if (canAdjust) {
       gaugeMinus = element('button', 'atlas-sb-counter__step statblock-forge__track-gauge-step', '−') as HTMLButtonElement;
       gaugeMinus.type = 'button';
       gaugeMinus.setAttribute('aria-label', numericRuntime?.language === 'pt-BR' ? `Diminuir ${accessibleLabel}` : `Decrease ${accessibleLabel}`);
-      gaugeMinus.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        changeCurrent(-1);
-      });
-      gauge.append(gaugeMinus);
+      bindGaugeStepButton(gaugeMinus, -1);
+      gaugeControls.append(gaugeMinus);
     }
 
-    gaugeTrack = element('span', 'atlas-sb-gauge-track statblock-forge__track-gauge-track');
-    gaugeFill = element('span', 'atlas-sb-gauge-fill statblock-forge__track-gauge-fill');
+    gaugeTrack = element('span', `atlas-sb-gauge-track statblock-forge__track-gauge-track${gaugeValuePosition === 'inside' ? ' is-value-inside' : ''}`);
+    const segmentedGauge = extraGaugeSegments.length > 0;
+    gaugeSegmentsRoot = segmentedGauge ? element('span', 'statblock-forge__track-gauge-segments') : null;
+    if (!segmentedGauge) {
+      gaugeFill = element('span', 'atlas-sb-gauge-fill statblock-forge__track-gauge-fill');
+      gaugeTrack.append(gaugeFill);
+    }
     gaugeTrack.setCssStyles({ backgroundColor: appearance.trackEmptyColor ?? 'var(--background-modifier-border)' });
     gaugeTrack.setAttribute('role', 'meter');
     gaugeTrack.setAttribute('aria-label', `${accessibleLabel}: ${filled} de ${max}`);
@@ -5865,7 +6056,8 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
     gaugeTrack.setAttribute('aria-valuemax', String(max));
     gaugeTrack.setAttribute('aria-valuenow', String(filled));
     if (appearance.trackBorderColor) gaugeTrack.setCssStyles({ border: `1px solid ${appearance.trackBorderColor}` });
-    gaugeTrack.append(gaugeFill);
+    if (gaugeSegmentsRoot) gaugeTrack.append(gaugeSegmentsRoot);
+    if (gaugeValueNode && gaugeValuePosition === 'inside') gaugeTrack.append(gaugeValueNode);
 
     if (selfTracked && numericRuntime?.canEdit && field && isFormulaCapableNumericField(field)) {
       const maximumEditor = createInlineNumericFieldValue(field, sample, numericRuntime, () => '', '', {
@@ -5879,22 +6071,21 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
       maximumEditor.title = numericRuntime.language === 'pt-BR'
         ? 'Clique no gauge para editar o máximo'
         : 'Click the gauge to edit its maximum';
-      gauge.append(maximumEditor);
+      gaugeControls.append(maximumEditor);
     } else {
-      gauge.append(gaugeTrack);
+      gaugeControls.append(gaugeTrack);
     }
 
     if (canAdjust) {
       gaugePlus = element('button', 'atlas-sb-counter__step statblock-forge__track-gauge-step', '+') as HTMLButtonElement;
       gaugePlus.type = 'button';
       gaugePlus.setAttribute('aria-label', numericRuntime?.language === 'pt-BR' ? `Aumentar ${accessibleLabel}` : `Increase ${accessibleLabel}`);
-      gaugePlus.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        changeCurrent(1);
-      });
-      gauge.append(gaugePlus);
+      bindGaugeStepButton(gaugePlus, 1);
+      gaugeControls.append(gaugePlus);
     }
+    if (gaugeValueNode && gaugeValuePosition === 'above') gauge.append(gaugeValueNode);
+    gauge.append(gaugeControls);
+    if (gaugeValueNode && gaugeValuePosition === 'below') gauge.append(gaugeValueNode);
     trackContent.append(gauge);
   }
 
@@ -5905,12 +6096,64 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
     // Gauge stays a gauge. Gauge controls flank the bar; its maximum editor
     // lives on the bar itself only when the Number is self-tracked.
     if (useGauge) {
-      if (!gaugeTrack || !gaugeFill) return;
-      gaugeFill.setCssProps({ ['--atlas-sb-gauge-share']: String(safeMax > 0 ? safeFilled / safeMax : 0) });
-      gaugeFill.setCssStyles({ backgroundColor: appearance.trackFillColor ?? 'var(--text-accent)' });
-      gaugeTrack.setAttribute('aria-label', `${accessibleLabel}: ${safeFilled} de ${safeMax}`);
-      gaugeTrack.setAttribute('aria-valuemax', String(safeMax));
-      gaugeTrack.setAttribute('aria-valuenow', String(safeFilled));
+      if (!gaugeTrack || (!gaugeFill && !gaugeSegmentsRoot)) return;
+      let meterMaximum = safeMax;
+      let meterCurrent = safeFilled;
+      if (gaugeSegmentsRoot) {
+        const extraValues: GaugeSegmentValue[] = extraGaugeSegments.flatMap((segment) => {
+          const sourceField = fields.find((candidate) => candidate.key === segment.field);
+          if (!sourceField) return [];
+          const sourceTracks = object(sourceField.tracks);
+          const trackedCounts = sourceTracks.counts === 'up' || sourceTracks.counts === 'down' ? sourceTracks.counts : null;
+          const maximumFieldSource = segment.maxField
+            ? fields.find((candidate) => candidate.key === segment.maxField)
+            : trackedCounts ? sourceField : undefined;
+          if (!maximumFieldSource) return [];
+          const maximumValue = numericRuntime?.value(maximumFieldSource, sample) ?? numberValue(valueOf(sample, maximumFieldSource.key));
+          if (maximumValue === null || maximumValue <= 0) return [];
+          const sourceValue = trackedCounts
+            ? forgeTrackedResourceCurrent(sample, sourceField.key, Math.max(0, Math.floor(maximumValue)), trackedCounts)
+            : numericRuntime?.value(sourceField, sample) ?? numberValue(valueOf(sample, sourceField.key));
+          return [{
+            field: segment.field,
+            maxField: maximumFieldSource.key,
+            color: segment.color,
+            current: sourceValue ?? 0,
+            maximum: maximumValue,
+          }];
+        });
+        const mainColor = typeof block.gaugeMainColor === 'string' && /^#[0-9a-f]{6}$/i.test(block.gaugeMainColor)
+          ? block.gaugeMainColor
+          : appearance.trackFillColor ?? 'var(--text-accent)';
+        const geometry = gaugeSegmentGeometry([
+          { field: fieldKey, maxField: maximumField?.key ?? fieldKey, color: mainColor, current: safeFilled, maximum: safeMax },
+          ...extraValues,
+        ]);
+        gaugeSegmentsRoot.replaceChildren();
+        meterMaximum = geometry.reduce((sum, segment) => sum + segment.maximum, 0);
+        meterCurrent = geometry.reduce((sum, segment) => sum + segment.current, 0);
+        for (const segment of geometry) {
+          const segmentTrack = element('span', 'statblock-forge__track-gauge-segment');
+          segmentTrack.setCssStyles({ flexBasis: `${segment.trackShare * 100}%` });
+          const segmentFill = element('span', 'statblock-forge__track-gauge-segment-fill');
+          segmentFill.setCssStyles({ width: `${segment.fillShare * 100}%`, backgroundColor: segment.color });
+          segmentTrack.append(segmentFill);
+          gaugeSegmentsRoot.append(segmentTrack);
+        }
+        const breakdown = geometry.map((segment) => {
+          const segmentField = fields.find((candidate) => candidate.key === segment.field);
+          return `${segmentField?.label?.trim() || segment.field}: ${segment.current}/${segment.maximum}`;
+        }).join(' · ');
+        gaugeTrack.setAttribute('aria-label', breakdown || `${accessibleLabel}: ${safeFilled} de ${safeMax}`);
+        gaugeTrack.title = breakdown;
+      } else if (gaugeFill) {
+        gaugeFill.setCssProps({ ['--atlas-sb-gauge-share']: String(safeMax > 0 ? safeFilled / safeMax : 0) });
+        gaugeFill.setCssStyles({ backgroundColor: typeof block.gaugeMainColor === 'string' && /^#[0-9a-f]{6}$/i.test(block.gaugeMainColor)
+          ? block.gaugeMainColor : appearance.trackFillColor ?? 'var(--text-accent)' });
+      }
+      gaugeTrack.setAttribute('aria-valuemax', String(meterMaximum));
+      gaugeTrack.setAttribute('aria-valuenow', String(meterCurrent));
+      if (gaugeValueNode) gaugeValueNode.textContent = String(safeFilled);
       if (gaugeMinus) gaugeMinus.disabled = safeFilled <= 0 || Boolean(numericRuntime?.isSaving);
       if (gaugePlus) gaugePlus.disabled = safeFilled >= safeMax || Boolean(numericRuntime?.isSaving);
       return;
@@ -5933,19 +6176,50 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
       zero.setAttribute('aria-hidden', 'true');
       boxes.append(zero);
     }
+    currentStageStates = usesAdvancedBoxStates
+      ? forgeBoxStageStates(sample, block.id, safeMax, clickStages, safeFilled)
+      : Array.from({ length: safeMax }, (_, index) => index < safeFilled ? 1 : 0);
+    boxes.dataset.clickStages = String(clickStages);
+    boxes.dataset.independent = String(independent);
     for (let index = 0; index < safeMax; index += 1) {
-      const marked = index < safeFilled;
+      const stage = currentStageStates[index] ?? 0;
+      const marked = usesAdvancedBoxStates ? stage > 0 : index < safeFilled;
       const canSet = Boolean(numericRuntime?.canEdit && field && isFormulaCapableNumericField(field));
-      const box = element(canSet ? 'button' : 'span', `atlas-sb-track-box statblock-forge__track-box${marked ? ' is-marked' : ''}`) as HTMLElement;
+      const stageClass = usesAdvancedBoxStates ? ` is-stage-${stage}` : '';
+      const box = element(canSet ? 'button' : 'span', `atlas-sb-track-box statblock-forge__track-box${marked ? ' is-marked' : ''}${stageClass}`) as HTMLElement;
+      if (usesAdvancedBoxStates) box.dataset.stage = String(stage);
       if (canSet) {
         const button = box as HTMLButtonElement;
         button.type = 'button';
         button.setAttribute('aria-pressed', String(marked));
-        button.setAttribute('aria-label', `${accessibleLabel}: ${index + 1} de ${safeMax}`);
+        const isPortuguese = numericRuntime?.language === 'pt-BR';
+        const stageDescription = usesAdvancedBoxStates
+          ? stage > 0
+            ? (isPortuguese ? `, etapa ${stage} de ${clickStages}` : `, stage ${stage} of ${clickStages}`)
+            : (isPortuguese ? ', vazio' : ', empty')
+          : '';
+        button.setAttribute('aria-label', `${accessibleLabel}: ${index + 1} de ${safeMax}${stageDescription}`);
         button.addEventListener('click', (event) => {
           event.preventDefault();
           event.stopPropagation();
           if (!numericRuntime || !field || numericRuntime.isSaving) return;
+          if (usesAdvancedBoxStates) {
+            const nextStates = advanceForgeBoxStage(currentStageStates, index, clickStages, independent);
+            const nextCurrent = activeForgeBoxCount(nextStates);
+            const boxData: JsonRecord = { [FORGE_BOX_STATES_KEY]: sample[FORGE_BOX_STATES_KEY] };
+            if (!setForgeBoxStageStates(boxData, block.id, nextStates)) return;
+            const changes: Record<string, unknown> = { [FORGE_BOX_STATES_KEY]: boxData[FORGE_BOX_STATES_KEY] };
+            if (selfTracked) {
+              const resourceData: JsonRecord = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
+              if (!setForgeTrackedResourceCurrent(resourceData, fieldKey, nextCurrent)) return;
+              changes[FORGE_RESOURCE_VALUES_KEY] = resourceData[FORGE_RESOURCE_VALUES_KEY];
+            } else {
+              changes[fieldKey] = nextCurrent;
+            }
+            currentStageStates = nextStates;
+            void numericRuntime.setBaseValues(changes).catch(() => undefined);
+            return;
+          }
           const next = safeFilled === index + 1 ? index : index + 1;
           if (selfTracked) {
             const nextData: JsonRecord = { [FORGE_RESOURCE_VALUES_KEY]: sample[FORGE_RESOURCE_VALUES_KEY] };
@@ -5956,7 +6230,10 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
           }
         });
       }
-      if (marked && appearance.trackFillColor) box.setCssStyles({ backgroundColor: appearance.trackFillColor });
+      if (marked && usesAdvancedBoxStates && clickStages > 1) {
+        const color = stageColors[stage - 1];
+        if (color) box.setCssStyles({ backgroundColor: color, borderColor: color });
+      } else if (marked && appearance.trackFillColor) box.setCssStyles({ backgroundColor: appearance.trackFillColor });
       else if (!marked && appearance.trackEmptyColor) box.setCssStyles({ backgroundColor: appearance.trackEmptyColor });
       if (appearance.trackBorderColor) box.setCssStyles({ borderColor: appearance.trackBorderColor });
       boxes.append(box);
@@ -5971,6 +6248,7 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
   if (numericRuntime && field) {
     const redrawTrack = (): void => {
       const next = forgeTrackValues(readMaximum(), currentValue(), counts);
+      currentStageStates = forgeBoxStageStates(sample, block.id, next.maximum, clickStages, next.current);
       drawTrack(next.current, next.maximum);
     };
     numericRuntime.subscribe(field.key, redrawTrack);
@@ -5981,7 +6259,7 @@ function renderTrack(block: ForgeBlock, field: ForgeField | undefined, sample: J
   return wrapper;
 }
 
-function counterRows(raw: unknown, field: ForgeField | undefined): Array<{ name: string; max: number; used: number; remaining: number; reset: string | null; regain?: string }> | null {
+function counterRows(raw: unknown, field: ForgeField | undefined): Array<{ name: string; max: number; used: number; remaining: number; reset: string | null; regain?: string; independentPips?: boolean; pipStates?: boolean[] }> | null {
   const rows = resolveInlineCounterRows(raw, field);
   if (!rows) return null;
   return rows.filter((row) => row.max > 0).map((row) => ({
@@ -5991,6 +6269,7 @@ function counterRows(raw: unknown, field: ForgeField | undefined): Array<{ name:
     remaining: Math.max(0, row.max - row.used),
     reset: typeof row.reset === 'string' ? row.reset : null,
     ...(typeof row.regain === 'string' && row.regain ? { regain: row.regain } : {}),
+    ...(row.independentPips === true ? { independentPips: true, pipStates: Array.isArray(row.pipStates) ? row.pipStates : [] } : {}),
   }));
 }
 
@@ -6127,7 +6406,8 @@ function renderCounters(
         pips.setAttribute('role', isEditable ? 'group' : 'img');
         pips.setAttribute('aria-label', `${accessibleName}: ${rowData.remaining}/${rowData.max}`);
         for (let index = 0; index < rowData.max; index += 1) {
-          const left = index < rowData.remaining;
+          const left = rowData.independentPips === true && Array.isArray(rowData.pipStates)
+            ? rowData.pipStates[index] === true : index < rowData.remaining;
           const pip = element('span', `atlas-sb-counter__pip${left ? ' is-left' : ''}`);
           pip.setCssStyles({ borderColor: appearance.trackBorderColor ?? 'var(--forge-track-border, var(--forge-theme-track-border, var(--atlas-sb-track-box-color, var(--background-modifier-border))))' });
           pip.setCssStyles({ backgroundColor: left
@@ -6142,8 +6422,14 @@ function renderCounters(
               : `${accessibleName}, pip ${index + 1} of ${rowData.max}`);
             button.addEventListener('click', (event) => {
               event.stopPropagation();
-              const remaining = index < rowData.remaining ? index : index + 1;
-              setUsed(rowData.max - remaining);
+              if (rowData.independentPips === true && field) {
+                const next = updateInlineCounterPipValue(sample[field.key], field, rowIndex, index, !left);
+                if (onCounterValueChange) onCounterValueChange(next);
+                else if (numericRuntime?.canEdit) void numericRuntime.setBaseValue(field.key, next).catch(() => undefined);
+              } else {
+                const remaining = index < rowData.remaining ? index : index + 1;
+                setUsed(rowData.max - remaining);
+              }
             });
             button.append(pip);
             pips.append(button);
@@ -7571,7 +7857,7 @@ export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
   const tableReferences = tableCellReferenceIndex(template.layout.blocks);
   const numericRuntime = createNumericFieldRuntime(
     template.fields, data, options.onFieldValueChange, options.language ?? 'en', options.getLiveFieldData,
-    tableReferences,
+    tableReferences, options.onFieldValuesChange, template,
   );
   const markdownComponent = options.markdownComponent ?? new Component();
   if (!options.markdownComponent) markdownComponent.load();

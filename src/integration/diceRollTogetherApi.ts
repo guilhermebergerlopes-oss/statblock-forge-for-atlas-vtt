@@ -10,6 +10,8 @@ import { createLoadedStatblockSource } from '../statblocks/statblockDataSources.
 import { forgeRestDataWithResources, FORGE_RESOURCE_VALUES_KEY, forgeTrackedResourceForField } from '../statblocks/forgeResourceValues.ts';
 import { diceFieldFormula, diceFieldFormulaReferences, hasDiceFieldFormula, resolveDiceFieldFormula } from '../statblocks/diceFieldFormulaModel.ts';
 import { evaluatePreviewFormula, resolveDisplayedNumericFieldValues } from '../render/previewValueModel.ts';
+import { calculateNumericFieldValue } from '../templates/numericFieldModel.ts';
+import { refreshForgeBoxFormulaReferences } from '../statblocks/forgeBoxFormulaReferenceModel.ts';
 import { tableCellReferenceIndex } from '../statblocks/tableFormulaModel.ts';
 import { forgeRestDiceSetById, findForgeRestDiceSetInVault, type ForgeRestDiceSet } from '../statblocks/restDiceRoller.ts';
 import { rollForgeDiceFieldThroughAtlas } from '../statblocks/atlasRestDiceTool.ts';
@@ -21,6 +23,15 @@ export const DICE_ROLL_TOGETHER_REST_STORE_KEY = 'diceRollTogetherRestStore';
 export const DICE_ROLL_TOGETHER_REST_MARKER_KEY = 'statblockForgeRestTransaction';
 const MAX_STORED_RECEIPTS = 500;
 const MAX_PENDING_TRANSACTIONS = 64;
+
+function dataWithBoxFormulaReferences(template: ForgeTemplate, source: JsonRecord): JsonRecord {
+  const data: JsonRecord = { ...source };
+  const tableReferences = tableCellReferenceIndex(template.layout.blocks);
+  refreshForgeBoxFormulaReferences(template, data, (field, values) =>
+    calculateNumericFieldValue(field, values, (formula, sample, slotValue, selfFieldKey) =>
+      evaluatePreviewFormula(formula, sample, slotValue, template.fields, tableReferences, data, selfFieldKey)));
+  return data;
+}
 
 export interface DiceTogetherRestEvent extends JsonRecord {
   id: string;
@@ -933,9 +944,9 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
     // Use the latest Forge snapshot after the revision guard. The Rest profile must
     // carry the Number/Rating value visible on the statblock, not a formula Field's
     // editable frontmatter input (which may be stale or intentionally absent).
-    const fields = current.template.fields;
-    const data = current.data;
     const template = current.template as unknown as ForgeTemplate;
+    const fields = template.fields;
+    const data = dataWithBoxFormulaReferences(template, current.data);
     const tableReferences = tableCellReferenceIndex((template.layout?.blocks ?? []) as ForgeTemplate['layout']['blocks']);
     return resolveDisplayedNumericFieldValues(fields, data, tableReferences, data);
   }
@@ -956,10 +967,11 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
     const references = [...new Set(diceFieldFormulaReferences(originalFormula, context.template.fields))];
     if (references.length > 80) throw new Error(`Dice Field ${fieldKey} uses more than 80 references; simplify its formula before submitting it.`);
     const tableReferences = tableCellReferenceIndex(context.template.layout.blocks);
+    const formulaData = dataWithBoxFormulaReferences(context.template, context.data);
     const referenceValues: Record<string, number> = {};
     for (const reference of references) {
-      const value = evaluatePreviewFormula(`{${reference}}`, context.data, undefined,
-        context.template.fields, tableReferences, context.data);
+      const value = evaluatePreviewFormula(`{${reference}}`, formulaData, undefined,
+        context.template.fields, tableReferences, formulaData);
       if (typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) <= 1_000_000_000) {
         referenceValues[reference] = value;
       }
@@ -990,11 +1002,12 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
     // Only a configured Dice Formula needs a reference-value snapshot.
     if (!originalFormula.trim()) return null;
     const tableReferences = tableCellReferenceIndex(context.template.layout.blocks);
+    const formulaData = dataWithBoxFormulaReferences(context.template, context.data);
     const references = diceFieldFormulaReferences(originalFormula, context.template.fields);
     const referenceValues: Record<string, number> = {};
-    const resolvedFormula = resolveDiceFieldFormula(field, context.template.fields, context.data, undefined, (reference) => {
-      const value = evaluatePreviewFormula(`{${reference}}`, context.data, undefined,
-        context.template.fields, tableReferences, context.data);
+    const resolvedFormula = resolveDiceFieldFormula(field, context.template.fields, formulaData, undefined, (reference) => {
+      const value = evaluatePreviewFormula(`{${reference}}`, formulaData, undefined,
+        context.template.fields, tableReferences, formulaData);
       if (typeof value !== 'number' || !Number.isSafeInteger(value)) return null;
       referenceValues[reference] = value;
       return value;

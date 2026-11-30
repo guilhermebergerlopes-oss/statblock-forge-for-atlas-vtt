@@ -1,6 +1,9 @@
 import { isRecord, type ForgeTemplate, type JsonRecord } from '../templates/forgeTemplate.ts';
 import { FORGE_STATBLOCK_LINK_KEY } from '../statblocks/forgeTemplateLink.ts';
 import { normalizeCheckboxFieldValue } from '../templates/checkboxFieldModel.ts';
+import { FORGE_BOX_STATES_KEY } from '../statblocks/forgeBoxStageModel.ts';
+import { FORGE_BOX_FORMULA_REFERENCES_KEY } from '../statblocks/forgeBoxFormulaReferenceModel.ts';
+import { FORGE_RESOURCE_VALUES_KEY } from '../statblocks/forgeResourceValues.ts';
 
 
 export interface StatblockDataBinding {
@@ -36,7 +39,10 @@ export function bindStatblockData(template: ForgeTemplate, source: unknown): Sta
 
   const ignoredKeys = Object.keys(source).filter((key) => !declared.has(key)
     && key !== FORGE_STATBLOCK_LINK_KEY
-);
+    && key !== FORGE_RESOURCE_VALUES_KEY
+    && key !== FORGE_BOX_STATES_KEY
+    && key !== FORGE_BOX_FORMULA_REFERENCES_KEY
+  );
   return { data, missingKeys, ignoredKeys };
 }
 

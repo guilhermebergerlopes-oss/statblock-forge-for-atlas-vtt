@@ -7,6 +7,7 @@ export interface InlineCounterRowState extends Record<string, unknown> {
   used: number;
   reset?: string | null;
   regain?: string;
+  pipStates?: boolean[];
 }
 
 /**
@@ -19,9 +20,17 @@ export function normalizeLegacyCounterPresetName(name: string, _index: number, p
   return presetName === undefined ? name : presetName;
 }
 
+/** Missing/true startFull keeps the historical full-start default; false starts empty. */
+export function counterPresetInitialUsed(maximum: number, startFull: unknown): number {
+  return startFull === false ? maximum : 0;
+}
+
 function counterRowIsValid(value: unknown): value is Record<string, unknown> {
   if (!isRecord(value) || (value.name !== undefined && typeof value.name !== 'string')) return false;
   if (!Number.isInteger(value.max) || Number(value.max) < 0) return false;
+  if (value.startFull !== undefined && typeof value.startFull !== 'boolean') return false;
+  if (value.independentPips !== undefined && typeof value.independentPips !== 'boolean') return false;
+  if (value.pipStates !== undefined && (!Array.isArray(value.pipStates) || value.pipStates.some((pip) => typeof pip !== 'boolean'))) return false;
   const used = value.used === undefined ? 0 : value.used;
   if (!Number.isInteger(used) || Number(used) < 0 || Number(used) > Number(value.max)) return false;
   if (value.reset !== undefined && value.reset !== null && typeof value.reset !== 'string') return false;
@@ -44,9 +53,15 @@ export function resolveInlineCounterRows(rawValue: unknown, field?: ForgeField):
   if (ownRows.some((row) => !counterRowIsValid(row))) return null;
 
   const rawPresets = Array.isArray(field?.counterRows) ? field.counterRows.filter(isRecord) : [];
-  if (rawPresets.some((row) => !counterRowIsValid({ ...row, used: 0, reset: null }))) return null;
+  if (rawPresets.some((row) => !counterRowIsValid({
+    ...row, used: counterPresetInitialUsed(Number(row.max), row.startFull), reset: null,
+  }))) return null;
   const presets = rawPresets.map((row): Record<string, unknown> => {
-    const preset: Record<string, unknown> = { ...row, used: 0 };
+    const preset: Record<string, unknown> = {
+      ...row, used: counterPresetInitialUsed(Number(row.max), row.startFull),
+    };
+    // Starting state belongs to the Template preset, not the character's saved row.
+    delete preset.startFull;
     // Rest assignment is per character, never inherited from a template preset.
     delete preset.reset;
     const regain = presetCounterRegain(preset.regain);
@@ -62,9 +77,20 @@ export function resolveInlineCounterRows(rawValue: unknown, field?: ForgeField):
     const preset = presets[index];
     if (!isRecord(own) && !preset) continue;
     const row: Record<string, unknown> = isRecord(own) ? { ...own } : { ...preset! };
-    if (preset) row.name = String(preset.name ?? '');
-    else row.name = String(row.name ?? '');
-    if (!isRecord(own) && preset) row.used = 0;
+    if (preset) {
+      row.name = String(preset.name ?? '');
+      // Interaction mode is Template configuration; usage and pip state belong to the character.
+      if (preset.independentPips === true) row.independentPips = true;
+      else delete row.independentPips;
+    } else row.name = String(row.name ?? '');
+    if (!isRecord(own) && preset) row.used = preset.used;
+    if (row.independentPips === true) {
+      const states = Array.isArray(row.pipStates) && row.pipStates.length === Number(row.max)
+        ? row.pipStates as boolean[]
+        : Array.from({ length: Number(row.max) }, (_unused, pipIndex) => pipIndex < Number(row.max) - Number(row.used ?? 0));
+      row.pipStates = states;
+      row.used = Number(row.max) - states.filter(Boolean).length;
+    }
     rows.push(row as InlineCounterRowState);
   }
   return rows;
@@ -90,6 +116,7 @@ export function updateInlineCounterUsedValue(
   const used = Math.max(0, Math.min(maximum, Math.floor(Number.isFinite(nextUsed) ? nextUsed : 0)));
   if (target.used === used && Array.isArray(rawValue)) return rawValue;
   target.used = used;
+  delete target.pipStates;
   return rows;
 }
 
@@ -113,5 +140,23 @@ export function updateInlineCounterResetValue(
   if (currentReset === reset && Array.isArray(rawValue)) return rawValue;
   if (reset === null) delete target.reset;
   else target.reset = reset;
+  return rows;
+}
+
+/** Toggle one pip independently; the persisted used count remains the number of inactive pips. */
+export function updateInlineCounterPipValue(
+  rawValue: unknown, field: ForgeField, displayedIndex: number, pipIndex: number, available: boolean,
+): unknown {
+  if (field.type !== 'counters' || displayedIndex < 0 || !Number.isInteger(displayedIndex) || pipIndex < 0 || !Number.isInteger(pipIndex)) return rawValue;
+  const rows = resolveInlineCounterRows(rawValue, field);
+  if (!rows) return rawValue;
+  const visibleRows = rows.filter((row) => Number(row.max) > 0);
+  const target = visibleRows[displayedIndex];
+  if (!target || target.independentPips !== true || pipIndex >= target.max) return rawValue;
+  const states = Array.isArray(target.pipStates) ? [...target.pipStates] : Array.from({ length: target.max }, (_unused, index) => index < target.max - target.used);
+  if (states[pipIndex] === available) return Array.isArray(rawValue) ? rawValue : rows;
+  states[pipIndex] = available;
+  target.pipStates = states;
+  target.used = target.max - states.filter(Boolean).length;
   return rows;
 }

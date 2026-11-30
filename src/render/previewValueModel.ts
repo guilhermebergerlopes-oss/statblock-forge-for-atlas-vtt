@@ -11,6 +11,7 @@ import type { TableCellReferenceIndex } from '../statblocks/tableFormulaModel.ts
 import { calculateNumericFieldValue, isFormulaCapableNumericField } from '../templates/numericFieldModel.ts';
 import { MAX_MATH_FORMULA_LENGTH } from '../templates/formulaLimits.ts';
 import { resolveCounterFormulaReference } from '../statblocks/counterFormulaReferenceModel.ts';
+import { FORGE_BOX_FORMULA_REFERENCES_KEY } from '../statblocks/forgeBoxFormulaReferenceModel.ts';
 
 export interface ScorePreviewGrid {
   columns: string[];
@@ -499,6 +500,14 @@ function evaluatePreviewFormulaInternal(
   const readRef = (ref: string): unknown => {
     const [rootKey, ...parts] = ref.split('.');
     if (!rootKey) return undefined;
+    const boxReferences = isRecord(tableSourceValues[FORGE_BOX_FORMULA_REFERENCES_KEY])
+      ? tableSourceValues[FORGE_BOX_FORMULA_REFERENCES_KEY]
+      : isRecord(sample[FORGE_BOX_FORMULA_REFERENCES_KEY])
+        ? sample[FORGE_BOX_FORMULA_REFERENCES_KEY]
+        : null;
+    if (boxReferences && Object.prototype.hasOwnProperty.call(boxReferences, ref)) {
+      return boxReferences[ref];
+    }
     const tableDefinition = tableReferences[rootKey];
     if (tableDefinition) {
       // Table references are positional and one-based. Resolve the complete

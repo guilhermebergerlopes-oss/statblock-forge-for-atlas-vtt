@@ -1,7 +1,7 @@
 import type { ForgeField } from '../templates/forgeTemplate.ts';
 import { isCounterRegainFormula } from '../statblocks/counterRegainModel.ts';
 import { shouldEnableCounterNumericValues } from '../statblocks/counterDisplayModel.ts';
-import { button, el, inputText, labeledControl, numberInput, toggleControl } from './templateEditorDom.ts';
+import { button, el, inputText, labeledControl, numberInput, selectInput, toggleControl } from './templateEditorDom.ts';
 import type { TemplateSpecializedFieldEditorContext } from './templateSpecializedFieldEditorContext.ts';
 
 /** Move a counter preset without changing the row's fields or unknown extension properties. */
@@ -40,7 +40,21 @@ export function renderCounterPresets(
   rows.forEach((row, index) => {
     const name = inputText(String(row.name ?? ''), 'Counter name (optional)');
     const max = numberInput(typeof row.max === 'number' ? row.max : 1, 0, 99);
+    const startWith = selectInput(row.startFull === false ? 'empty' : 'full', [
+      { value: 'full', label: 'Full' },
+      { value: 'empty', label: 'Empty' },
+    ]);
+    startWith.addEventListener('change', () => {
+      if (startWith.value === 'empty') row.startFull = false;
+      else delete row.startFull;
+      context.render();
+    });
     const regain = inputText(typeof row.regain === 'string' ? row.regain : '', 'Formula');
+    const independentPips = toggleControl('Independent pips', row.independentPips === true, (enabled) => {
+      if (enabled) row.independentPips = true;
+      else delete row.independentPips;
+      context.render();
+    });
     let nameCommitted = false;
     const commitName = (): void => {
       if (nameCommitted) return;
@@ -72,8 +86,14 @@ export function renderCounterPresets(
         context.showNotice('Use uma fórmula de dados válida para a recuperação do Counter.');
       }
     });
-    const line = el('div', 'statblock-forge__part-row');
-    line.append(labeledControl('Nome', name), labeledControl('Máximo', max), labeledControl('Recuperação', regain));
+    const line = el('div', 'statblock-forge__part-row statblock-forge__counter-preset-row');
+    line.append(
+      labeledControl('Nome', name),
+      labeledControl('Máximo', max),
+      labeledControl('Starts with', startWith),
+      labeledControl('Recuperação', regain),
+      independentPips,
+    );
     const actions = el('div', 'statblock-forge__part-actions');
     const up = button('↑', () => {
       field.counterRows = moveCounterPresetRows(rows, index, index - 1);

@@ -103,6 +103,15 @@ export function resolveCounterFormulaReference(
   if (!row) return { matched: true };
   const property = normalizeProperty(path[1]);
 
+  const pipMatch = /^pip(\d+)$/.exec(property);
+  if (pipMatch) {
+    const pipIndex = Number(pipMatch[1]) - 1;
+    if (!Number.isSafeInteger(pipIndex) || pipIndex < 0 || pipIndex >= row.max) return { matched: true };
+    const states = row.independentPips === true && Array.isArray(row.pipStates) ? row.pipStates : null;
+    const available = states && states.length === row.max ? states[pipIndex] === true : pipIndex < row.max - row.used;
+    return { matched: true, value: Number(available) };
+  }
+
   if (property === 'max') return { matched: true, value: safeInteger(row.max) };
   if (USED_ALIASES.has(property)) return { matched: true, value: safeInteger(row.used ?? 0) };
   if (REMAINING_ALIASES.has(property)) {

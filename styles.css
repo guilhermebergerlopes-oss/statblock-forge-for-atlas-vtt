@@ -214,6 +214,7 @@
 .statblock-forge__ability-part-row .statblock-forge__control > input, .statblock-forge__ability-part-row .statblock-forge__control > select { width: 100%; min-width: 0; }
 .statblock-forge__part-card { display: grid; gap: 0.45rem; padding: 0.55rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); background: var(--background-primary); }
 .statblock-forge__part-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.8fr) auto auto; align-items: end; gap: 0.4rem; }
+.statblock-forge__counter-preset-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.7fr) minmax(0, 0.9fr) minmax(0, 1fr); }
 .statblock-forge__part-order { display: flex; gap: 0.2rem; align-items: end; }
 .statblock-forge__part-order button { min-width: 2rem; }
 .statblock-forge__part-order button:disabled { opacity: 0.35; cursor: not-allowed; }
@@ -2505,6 +2506,36 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__subheading {
   margin: 0.65rem 0 0.3rem;
   font-size: var(--font-ui-small);
+}
+
+.statblock-forge__box-interaction-settings {
+  display: grid;
+  gap: 0.55rem;
+  padding-top: 0.25rem;
+}
+.statblock-forge__box-interaction-settings > .statblock-forge__subheading {
+  margin: 0;
+}
+.statblock-forge__box-stage-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.8rem;
+}
+.statblock-forge__box-stage-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.statblock-forge__box-stage-color input[type="color"] {
+  width: 2.1rem;
+  height: 1.7rem;
+  padding: 0.1rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+  cursor: pointer;
 }
 .statblock-forge__editor-sidebar .statblock-forge__field-definitions,
 .statblock-forge__editor-sidebar .statblock-forge__add-field-form {
@@ -7472,11 +7503,19 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   min-width: 0;
   max-width: 100%;
 }
+.statblock-forge .statblock-forge__preview-track.is-boxes .statblock-forge__track-content {
+  /* Do not let a narrow Mobile flex parent shrink the Track's intrinsic box run. */
+  flex: 0 0 auto;
+  width: max-content;
+  max-width: none;
+}
 .statblock-forge .atlas-sb-track-boxes.statblock-forge__track-boxes {
   display: inline-flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  width: max-content;
   max-width: 188px; /* 12 × 12px boxes + 11 × 4px gaps, matching Atlas. */
 }
 .statblock-forge .atlas-sb-track-box.statblock-forge__track-box {
@@ -7560,6 +7599,28 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   transform: scaleX(var(--atlas-sb-gauge-share, 0));
   transform-origin: left center;
 }
+.statblock-forge .statblock-forge__track-gauge-segments {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.statblock-forge .statblock-forge__track-gauge-segment {
+  display: block;
+  flex-grow: 0;
+  flex-shrink: 0;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.statblock-forge .statblock-forge__track-gauge-segment-fill {
+  display: block;
+  max-width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
 .statblock-forge .statblock-forge__track-gauge-edit-slot {
   display: contents;
   cursor: text;
@@ -7567,6 +7628,55 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge .statblock-forge__track-gauge-edit-slot:not(.atlas-sb-pane-slot--editing):hover .statblock-forge__track-gauge-track {
   outline: 1px dashed var(--text-accent);
   outline-offset: 2px;
+}
+.statblock-forge__gauge-segment-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.statblock-forge__gauge-segment-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.statblock-forge__gauge-segment-row.is-extra {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  padding: 0.45rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+}
+.statblock-forge__gauge-segment-row .statblock-forge__color {
+  width: 2.2rem;
+  min-width: 2.2rem;
+  height: 1.8rem;
+}
+.statblock-forge__gauge-segment-custom-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+  font-size: 0.85em;
+}
+.statblock-forge__gauge-segment-row .statblock-forge__color:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.statblock-forge__gauge-segment-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.statblock-forge__gauge-segment-remove {
+  min-width: 1.8rem;
+  padding-inline: 0.35rem;
+}
+@media (max-width: 560px) {
+  .statblock-forge__gauge-segment-row.is-extra {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
 }
 .statblock-forge .statblock-forge__track-gauge-step {
   cursor: pointer;
@@ -7613,6 +7723,48 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   flex: 1 1 auto;
   width: auto;
   min-width: 0;
+}
+.statblock-forge .atlas-sb-gauge.statblock-forge__track-gauge {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.22rem;
+}
+.statblock-forge .statblock-forge__track-gauge-controls {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: 0.2rem;
+}
+.statblock-forge .statblock-forge__track-gauge-value {
+  display: block;
+  flex: 0 0 auto;
+  min-width: 0;
+  color: var(--text-normal);
+  font-size: 0.78em;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  pointer-events: none;
+}
+.statblock-forge .atlas-sb-gauge-track.statblock-forge__track-gauge-track.is-value-inside {
+  position: relative;
+  height: 1.15rem;
+}
+.statblock-forge .statblock-forge__track-gauge-value.is-inside {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0.2rem;
+  color: var(--text-normal);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 1px 2px var(--background-primary), 0 0 3px var(--background-primary);
+  white-space: nowrap;
 }
 /* v0.1.4 — keep every visual element of a leaf block in its block alignment.
    These rules intentionally do not target structural Section/Row/Tabs nodes:

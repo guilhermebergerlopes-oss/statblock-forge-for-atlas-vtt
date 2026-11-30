@@ -1,11 +1,13 @@
 import { evaluatePreviewFormula } from '../render/previewValueModel.ts';
+import { tableCellReferenceIndex } from './tableFormulaModel.ts';
+import { refreshForgeBoxFormulaReferences } from './forgeBoxFormulaReferenceModel.ts';
 import {
   combineRestSpendFormula, evaluateFilledRestFormula, evaluateRestFormula, fillRestFormula,
 } from './restFormulaModel.ts';
 import { isRecord, type ForgeField, type ForgeTemplate, type JsonRecord } from '../templates/forgeTemplate.ts';
 import type { RecoveryButton, RecoveryMetricTarget, RecoveryRule } from '../templates/recoveryEditorModel.ts';
 import { calculateNumericFieldValue } from '../templates/numericFieldModel.ts';
-import { normalizeLegacyCounterPresetName, updateInlineCounterUsedValue } from './inlineCountersFieldEditorModel.ts';
+import { counterPresetInitialUsed, normalizeLegacyCounterPresetName, updateInlineCounterUsedValue } from './inlineCountersFieldEditorModel.ts';
 import { isCounterRegainFormula, presetCounterRegain } from './counterRegainModel.ts';
 import {
   forgeTrackedResourceForField, forgeTrackedResourceCurrent, setForgeTrackedResourceCurrent,
@@ -93,8 +95,11 @@ interface ParsedCounterRow {
 
 function parseCounterRow(value: unknown, preset = false): ParsedCounterRow | null {
   if (!isRecord(value) || typeof value.name !== 'string' || !Number.isInteger(value.max) || Number(value.max) < 0) return null;
+  if (value.startFull !== undefined && typeof value.startFull !== 'boolean') return null;
   const max = Number(value.max);
-  const used = preset || value.used === undefined ? 0 : value.used;
+  const used = preset
+    ? counterPresetInitialUsed(max, value.startFull)
+    : value.used === undefined ? 0 : value.used;
   if (!Number.isInteger(used) || Number(used) < 0 || Number(used) > max) return null;
   if (value.reset !== undefined && value.reset !== null && typeof value.reset !== 'string') return null;
   if (value.regain !== undefined && value.regain !== null && typeof value.regain !== 'string') return null;
@@ -106,6 +111,7 @@ function parseCounterRow(value: unknown, preset = false): ParsedCounterRow | nul
   if (regain === undefined) return null;
   const source: Record<string, unknown> = { ...value, used };
   if (preset) {
+    delete source.startFull;
     source.reset = null;
     if (regain === null) delete source.regain;
     else source.regain = regain;
@@ -713,6 +719,10 @@ export function calculateRestCounters(input: {
 }): RestCalculationResult {
   const data: JsonRecord = { ...input.data };
   const formulaData: JsonRecord = { ...input.data };
+  const tableReferences = tableCellReferenceIndex(input.template.layout.blocks);
+  refreshForgeBoxFormulaReferences(input.template, formulaData, (field, values) =>
+    calculateNumericFieldValue(field, values, (formula, sample, slotValue, selfFieldKey) =>
+      evaluatePreviewFormula(formula, sample, slotValue, input.template.fields, tableReferences, formulaData, selfFieldKey)));
   const changes = new Map<string, RestCounterChange>();
   const resourceChanges = new Map<string, RestResourceChange>();
   const skipped: RestCalculationSkip[] = [];

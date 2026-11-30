@@ -1,14 +1,75 @@
 import { isRecord, type ForgeBlock, type ForgeTemplate } from '../templates/forgeTemplate.ts';
 import { setTemplateSampleImage } from '../templates/imageFieldModel.ts';
 import { setPairsDisplay, setStatDisplay, setStatFlag, setValueDisplayMode, setValueBlockFlag, valueDisplayMode } from '../templates/valueEditorModel.ts';
+import { boxClickStageCount, boxStageColors, defaultBoxStageColor, independentBoxesEnabled, MAX_BOX_CLICK_STAGES } from '../statblocks/forgeBoxStageModel.ts';
 import { button, el, labeledControl, numberInput, selectInput, textareaInput, toggleControl } from './templateEditorDom.ts';
 import { renderNumericTrackingControls } from './templateNumericTrackingControls.ts';
+import { renderGaugeSegmentsControls } from './templateGaugeSegmentsControls.ts';
 import { renderChoiceFieldSettings } from './templateChoiceFieldSettings.ts';
 import { imageReferenceText } from '../render/vaultImageResolver.ts';
 import { bindImageFocalLayout } from '../templates/imageFramingFocus.ts';
 import { whenEmptyFallbackSourceFieldKeys } from '../templates/whenEmptyFallbackModel.ts';
 import { normalizeForgeLanguage, translateForgeText } from '../i18n/localization.ts';
 import type { TemplateBlockInspectorContext } from './templateBlockInspectorContext.ts';
+
+function renderBoxInteractionControls(context: TemplateBlockInspectorContext, panel: HTMLElement): void {
+  const { block, language } = context;
+  const stages = boxClickStageCount(block);
+  const settings = el('div', 'statblock-forge__box-interaction-settings');
+  settings.append(el('strong', 'statblock-forge__subheading', translateForgeText('Box interaction', language)));
+
+  const stageCount = numberInput(stages, 1, MAX_BOX_CLICK_STAGES);
+  stageCount.step = '1';
+  stageCount.setAttribute('aria-label', translateForgeText('Click stages per box', language));
+  stageCount.addEventListener('change', () => {
+    const next = Math.max(1, Math.min(MAX_BOX_CLICK_STAGES, Math.floor(Number(stageCount.value) || 1)));
+    if (next === 1) delete block.boxClickStages;
+    else block.boxClickStages = next;
+    context.render();
+  });
+  settings.append(labeledControl(
+    translateForgeText('Click stages per box', language),
+    stageCount,
+    translateForgeText('Each click advances one stage. After the last stage, the next click clears that box.', language),
+  ));
+
+  const independent = toggleControl(
+    translateForgeText('Independent boxes', language),
+    independentBoxesEnabled(block),
+    (enabled) => {
+      if (enabled) block.independentBoxes = true;
+      else delete block.independentBoxes;
+      context.renderPreviewOnly();
+    },
+  );
+  settings.append(independent, el('small', 'statblock-forge__hint', translateForgeText(
+    'When enabled, clicking a box does not automatically select the boxes before it.', language,
+  )));
+
+  if (stages > 1) {
+    const colors = boxStageColors(block);
+    const colorList = el('div', 'statblock-forge__box-stage-colors');
+    for (let index = 0; index < stages; index += 1) {
+      const row = el('label', 'statblock-forge__box-stage-color');
+      const label = el('span', '', `${translateForgeText('Stage', language)} ${index + 1}`);
+      const color = el('input');
+      color.type = 'color';
+      color.value = colors[index] ?? defaultBoxStageColor(index);
+      color.setAttribute('aria-label', `${translateForgeText('Stage', language)} ${index + 1} ${translateForgeText('Color', language).toLowerCase()}`);
+      color.addEventListener('change', () => {
+        const nextColors = boxStageColors(block);
+        nextColors[index] = color.value;
+        block.boxStageColors = nextColors;
+        context.renderPreviewOnly();
+      });
+      row.append(label, color);
+      colorList.append(row);
+    }
+    settings.append(colorList);
+  }
+
+  panel.append(settings);
+}
 
 export function renderValueBlockInspector(context: TemplateBlockInspectorContext, panel: HTMLElement): void {
   const { template, block } = context;
@@ -117,6 +178,8 @@ export function renderValueBlockInspector(context: TemplateBlockInspectorContext
     });
     panel.append(labeledControl('Show as', mode));
     if (!block.resource) renderNumericTrackingControls(context, valueFieldForMode, panel, { trackBlock: block });
+    if (block.look === 'gauge') renderGaugeSegmentsControls(context, panel);
+    else renderBoxInteractionControls(context, panel);
   }
 
   // Atlas Value options for a Labels and values field (Pairs): number display

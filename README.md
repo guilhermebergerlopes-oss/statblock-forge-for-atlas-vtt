@@ -1,14 +1,15 @@
 Statblock Forge for Atlas VTT is a community extension. It is not made, endorsed or supported by Atlas VTT or Atlas Online.
 Support: https://github.com/guilhermebergerlopes-oss/statblock-forge-for-atlas-vtt/issues
 
-# Statblock Forge for Atlas VTT 0.7.4
+# Statblock Forge for Atlas VTT 0.8.0
 
 Create reusable tabletop RPG Templates and character, creature, or NPC statblocks.
 
 ## Features
 - Visual grid editor with nested Sections, Rows and Tabs; configurable layout and themes.
 - Fields for text, numbers, ratings, dice, choices, lists, tables, entries, pairs, images, spells, counters and checkboxes. Dice Fields can display their formula, an Atlas die icon or a custom word while keeping the original roll.
-- Formula references, dice rolls, resources, counters and Rest support.
+- Formula references, including individual Box positions (`{field.box1}`), multi-stage Number Boxes with independent selection, configurable Counter starting states, independent Counter pips with individual formula references, dice rolls, resources and Rest support.
+- Number Gauges can combine multiple Number Fields as separately colored segments and display the current value above, inside, below or hidden.
 - Per-block and per-field appearance controls, reusable themes and frames.
 - Optional Dice Roll Together integration for shared rolls, campaign sessions, GM-authoritative Set Dice, and embedded character rendering.
 - Final statblock viewer with zoom and pan controls; embedded DRT views preserve the exact Template layout on narrow screens.

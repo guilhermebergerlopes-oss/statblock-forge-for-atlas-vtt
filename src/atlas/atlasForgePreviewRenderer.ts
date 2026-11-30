@@ -183,21 +183,29 @@ function createForgePreviewRenderer(app: App, plugin: StatblockForgePlugin): For
             ? `Falha ao salvar a ficha: ${detail}`
             : `Could not save the statblock: ${detail}`, 7000);
         };
-        const persistFieldValue = (fieldKey: string, value: unknown): Promise<void> => enqueueSave(async () => {
+        const persistFieldValues = (values: Record<string, unknown>): Promise<void> => enqueueSave(async () => {
           const sourceFile = app.vault.getAbstractFileByPath(resolved.note.path);
           if (!(sourceFile instanceof TFile)) throw new Error('A nota deste statblock não está disponível no Vault.');
           const projected = projectForgeStatblockDataForLegacyNote(
             resolved.template,
-            { ...data, [fieldKey]: value },
-          ).data[fieldKey];
+            { ...data, ...values },
+          ).data;
           await app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
-            if (value === undefined) delete frontmatter[fieldKey];
-            else frontmatter[fieldKey] = projected;
+            for (const [fieldKey, value] of Object.entries(values)) {
+              if (value === undefined) delete frontmatter[fieldKey];
+              else frontmatter[fieldKey] = projected[fieldKey];
+            }
           });
+          for (const [fieldKey, value] of Object.entries(values)) {
+            if (value === undefined) delete data[fieldKey];
+            else data[fieldKey] = value;
+          }
         }).catch((error: unknown) => {
           showSaveError(error);
           throw error;
         });
+        const persistFieldValue = (fieldKey: string, value: unknown): Promise<void> =>
+          persistFieldValues({ [fieldKey]: value });
         let imageFrames = { ...resolved.imageFrames };
         const persistImageFrames = (nextFrames: StatblockImageFrames): Promise<void> => enqueueSave(async () => {
           const sourceFile = app.vault.getAbstractFileByPath(resolved.note.path);
@@ -271,6 +279,7 @@ function createForgePreviewRenderer(app: App, plugin: StatblockForgePlugin): For
           foldSectionsIntoFooter: true,
           interactiveCounters: true,
           onFieldValueChange: (fieldKey, value) => persistFieldValue(fieldKey, value),
+          onFieldValuesChange: (values) => persistFieldValues(values),
           getLiveFieldData: () => data,
           onAbilityCounterMaxChange: (fieldKey) => {
             void persistFieldValue(fieldKey, data[fieldKey]).catch(() => undefined);

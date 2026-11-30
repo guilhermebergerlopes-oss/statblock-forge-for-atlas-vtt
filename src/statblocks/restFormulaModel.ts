@@ -6,6 +6,8 @@
 import { evaluatePreviewFormula } from '../render/previewValueModel.ts';
 import { calculateNumericFieldValue } from '../templates/numericFieldModel.ts';
 import { resolveCounterFormulaReference } from './counterFormulaReferenceModel.ts';
+import { refreshForgeBoxFormulaReferences, FORGE_BOX_FORMULA_REFERENCES_KEY } from './forgeBoxFormulaReferenceModel.ts';
+import { tableCellReferenceIndex } from './tableFormulaModel.ts';
 import { isRecord, type ForgeTemplate, type JsonRecord } from '../templates/forgeTemplate.ts';
 import { evaluateFormula } from './atlasDiceEngine/evaluateFormula.ts';
 import { FORMULA_LIMITS, parseFormula } from './atlasDiceEngine/parseFormula.ts';
@@ -56,6 +58,9 @@ function nestedValue(data: JsonRecord, path: string): unknown {
 
 /** Atlas-style statblock lookup over the Forge field record, including calculated numeric fields. */
 function lookupValue(template: ForgeTemplate, data: JsonRecord, path: string): unknown {
+  const boxReferences = isRecord(data[FORGE_BOX_FORMULA_REFERENCES_KEY])
+    ? data[FORGE_BOX_FORMULA_REFERENCES_KEY] : null;
+  if (boxReferences && Object.prototype.hasOwnProperty.call(boxReferences, path)) return boxReferences[path];
   const [rootKey, ...segments] = path.split('.');
   const rootField = template.fields.find((candidate) => candidate.key === rootKey);
   if (rootField?.type === 'counters' && segments.length > 0) {
@@ -153,7 +158,12 @@ function checkedFormula(text: string): RestFormulaFill {
 }
 
 export function fillRestFormula(formula: string, template: ForgeTemplate, data: JsonRecord): RestFormulaFill {
-  const substituted = substitute(formula.trim(), (path) => lookupValue(template, data, path));
+  const formulaData: JsonRecord = { ...data };
+  const tableReferences = tableCellReferenceIndex(template.layout.blocks);
+  refreshForgeBoxFormulaReferences(template, formulaData, (field, values) =>
+    calculateNumericFieldValue(field, values, (source, sample, slotValue, selfFieldKey) =>
+      evaluatePreviewFormula(source, sample, slotValue, template.fields, tableReferences, formulaData, selfFieldKey)));
+  const substituted = substitute(formula.trim(), (path) => lookupValue(template, formulaData, path));
   return substituted.ok ? checkedFormula(substituted.text) : substituted;
 }
 

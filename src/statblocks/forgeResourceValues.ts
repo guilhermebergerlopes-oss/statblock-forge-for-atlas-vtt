@@ -1,4 +1,5 @@
 import { isRecord, type ForgeBlock, type ForgeField, type ForgeTemplate, type JsonRecord } from '../templates/forgeTemplate.ts';
+import { FORGE_BOX_STATES_KEY } from './forgeBoxStageModel.ts';
 
 /** Current values for Atlas-style self-tracked numbers, stored on the Forge statblock. */
 export const FORGE_RESOURCE_VALUES_KEY = '__forgeResourceValues';
@@ -116,9 +117,11 @@ export function forgeResourceValuesAreValid(data: JsonRecord): boolean {
  */
 export function forgeRestDataWithResources(boundData: JsonRecord, sourceData: JsonRecord): JsonRecord {
   const data: JsonRecord = { ...boundData };
-  if (!Object.prototype.hasOwnProperty.call(data, FORGE_RESOURCE_VALUES_KEY)
-    && Object.prototype.hasOwnProperty.call(sourceData, FORGE_RESOURCE_VALUES_KEY)) {
-    data[FORGE_RESOURCE_VALUES_KEY] = sourceData[FORGE_RESOURCE_VALUES_KEY];
+  for (const key of [FORGE_RESOURCE_VALUES_KEY, FORGE_BOX_STATES_KEY]) {
+    if (!Object.prototype.hasOwnProperty.call(data, key)
+      && Object.prototype.hasOwnProperty.call(sourceData, key)) {
+      data[key] = sourceData[key];
+    }
   }
   return data;
 }

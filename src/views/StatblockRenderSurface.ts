@@ -377,7 +377,7 @@ export class StatblockRenderSurface {
       collapsedSectionIds: this.collapsedSectionIds,
       hideTotalHiddenBlocks: true,
       onAbilityCounterMaxChange: (fieldKey) => this.queueAbilityCounterMaximumSave(template, source, fieldKey),
-      onFieldValueChange: (fieldKey, value) => this.saveInlineFieldValue(source, fieldKey, value),
+      onFieldValuesChange: (values) => this.saveInlineFieldValues(source, values),
       onImageFieldAction: (fieldKey, socket) => this.openImageFieldActions(template, source, fieldKey, socket),
       imageFrames: this.imageFrames,
       onImageFrameChange: (blockId, frame) => this.queueImageFrameSave(source, blockId, frame),
@@ -1332,14 +1332,18 @@ export class StatblockRenderSurface {
     }
   }
 
-  /** Save one Number/Rating Field edited directly in the rendered statblock. */
-  private async saveInlineFieldValue(source: LoadedStatblockSource, fieldKey: string, value: unknown): Promise<void> {
+  /** Save related inline Field changes together so a Box track never persists a partial click. */
+  private async saveInlineFieldValues(source: LoadedStatblockSource, values: Record<string, unknown>): Promise<void> {
+    const entries = Object.entries(values);
+    if (entries.length === 0) return;
     const template = this.template;
-    const pinnedValue = template ? pinnedTemplateImageValue(template, this.layout, fieldKey) : null;
-    if (pinnedValue !== null && value !== pinnedValue) {
-      throw new Error(normalizeForgeLanguage(this.plugin.settings.language) === 'pt-BR'
-        ? 'Esta imagem está fixada pelo template e não pode ser substituída ou removida.'
-        : 'This image is pinned by the template and cannot be replaced or removed.');
+    for (const [fieldKey, value] of entries) {
+      const pinnedValue = template ? pinnedTemplateImageValue(template, this.layout, fieldKey) : null;
+      if (pinnedValue !== null && value !== pinnedValue) {
+        throw new Error(normalizeForgeLanguage(this.plugin.settings.language) === 'pt-BR'
+          ? 'Esta imagem está fixada pelo template e não pode ser substituída ou removida.'
+          : 'This image is pinned by the template and cannot be replaced or removed.');
+      }
     }
     const sourceFile = this.app.vault.getAbstractFileByPath(source.path);
     if (!(sourceFile instanceof TFile)) throw new Error('A nota deste statblock não está disponível no Vault.');
@@ -1349,53 +1353,60 @@ export class StatblockRenderSurface {
       try {
         if (source.format === 'markdown-frontmatter') {
           // The note-panel manager also listens to metadataCache.changed. This
-          // marker lets it distinguish our inline value write from an external
-          // note edit, avoiding a full statblock rebuild (and viewport jump).
+          // marker lets it distinguish our inline write from an external edit.
           this.sourceMetadataRefreshGate.expect(source.path);
           try {
             await this.app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
-              if (value === undefined) delete frontmatter[fieldKey];
-              else frontmatter[fieldKey] = value;
+              for (const [fieldKey, value] of entries) {
+                if (value === undefined) delete frontmatter[fieldKey];
+                else frontmatter[fieldKey] = value;
+              }
             });
           } catch (error) {
             this.sourceMetadataRefreshGate.cancel(source.path);
             throw error;
           }
-          return;
+        } else {
+          await this.app.vault.process(sourceFile, (contents) => {
+            const parsed: unknown = JSON.parse(contents);
+            if (!isRecord(parsed)) throw new Error('O JSON do statblock não contém um objeto na raiz.');
+            const root = parsed;
+            const target = root.format === 'statblock-forge-data' && isRecord(root.data) ? root.data : root;
+            for (const [fieldKey, value] of entries) {
+              if (value === undefined) delete target[fieldKey];
+              else target[fieldKey] = value;
+            }
+            return `${JSON.stringify(root, null, 2)}\n`;
+          });
         }
-        await this.app.vault.process(sourceFile, (contents) => {
-          const parsed: unknown = JSON.parse(contents);
-          if (!isRecord(parsed)) throw new Error('O JSON do statblock não contém um objeto na raiz.');
-          const root = parsed;
-          const target = root.format === 'statblock-forge-data' && isRecord(root.data) ? root.data : root;
-          if (value === undefined) delete target[fieldKey];
-          else target[fieldKey] = value;
-          return `${JSON.stringify(root, null, 2)}\n`;
-        });
       } finally {
         this.savingFieldEdits = false;
       }
     });
     this.counterSaveQueue = save.catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
-      this.showNotice(`Falha ao salvar o campo ${fieldKey}: ${message}`);
+      this.showNotice(`Falha ao salvar os valores do statblock: ${message}`);
     });
     await save;
     // The renderer owns the same mutable data record and updates every derived
-    // value through its inline-edit runtime. Rebuilding the whole view here
-    // would destroy focus and interrupt Atlas-style multi-Field block editing.
-    source.binding.data[fieldKey] = value;
+    // value through its inline-edit runtime. Do not rebuild the whole view here.
+    for (const [fieldKey, value] of entries) source.binding.data[fieldKey] = value;
     this.initialSourceData = { ...source.raw, ...source.binding.data };
     this.initialSourceFormat = source.format;
-    // The picker is rendered in a body-level popover and keeps its own DOM.
-    // Notify the existing card after the Vault write and binding update so
-    // availability is recalculated immediately without reopening the view.
     this.contentEl.querySelector<HTMLElement>(
       '.statblock-forge__statblock[data-render-surface="statblock"]',
     )?.dispatchEvent(new Event(FORGE_STATBLOCK_SOURCE_DATA_CHANGED_EVENT));
-    this.showNotice(normalizeForgeLanguage(this.plugin.settings.language) === 'pt-BR'
-      ? `Campo "${fieldKey}" salvo.`
-      : `Field "${fieldKey}" saved.`);
+    if (entries.length === 1) {
+      const [fieldKey] = entries[0]!;
+      this.showNotice(normalizeForgeLanguage(this.plugin.settings.language) === 'pt-BR'
+        ? `Campo "${fieldKey}" salvo.`
+        : `Field "${fieldKey}" saved.`);
+    }
+  }
+
+  /** Backwards-compatible single-value entry point for internal callers. */
+  private async saveInlineFieldValue(source: LoadedStatblockSource, fieldKey: string, value: unknown): Promise<void> {
+    await this.saveInlineFieldValues(source, { [fieldKey]: value });
   }
 
   private async saveFieldEditDraft(template: ForgeTemplate, source: LoadedStatblockSource, draft: JsonRecord): Promise<void> {
