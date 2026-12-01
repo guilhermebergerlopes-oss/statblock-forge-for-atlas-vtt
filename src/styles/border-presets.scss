@@ -111,8 +111,9 @@ $forge-token-border-shapes: (
   }
 }
 
-// An independent decorative rim for the fixed header token. The image stays
-// circular and on top; only the surrounding rim changes geometry.
+// An independent decorative rim for the fixed header token. The art is laid
+// out as a definite absolute surface inside the opening so the image does not
+// depend on percentage heights resolving through nested auto-sized grid tracks.
 .statblock-forge__token-header-frame {
   position: relative;
   isolation: isolate;
@@ -124,11 +125,9 @@ $forge-token-border-shapes: (
   }
 }
 
-// When a token frame is enabled, grow the art into the complete inner
-// surface of the decorative frame instead of leaving the old circular socket
-// floating inside larger custom silhouettes.
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border {
   aspect-ratio: 1;
+  overflow: visible;
 
   > .statblock-forge__header-token {
     position: absolute;
@@ -137,15 +136,19 @@ $forge-token-border-shapes: (
     display: block;
     width: auto;
     height: auto;
-    max-width: none;
+    min-width: 0;
     min-height: 0;
+    max-width: none;
     overflow: hidden;
   }
 
-  .statblock-forge__header-token .statblock-forge__image-socket {
-    display: grid;
-    width: 100%;
-    height: 100%;
+  > .statblock-forge__header-token .statblock-forge__image-socket {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: block;
+    width: auto;
+    height: auto;
     max-width: none;
     min-width: 0;
     min-height: 0;
@@ -153,14 +156,16 @@ $forge-token-border-shapes: (
     border: 0;
     border-radius: 0;
     background: transparent;
-    gap: 0;
+    box-shadow: none;
   }
 
   .statblock-forge__image-socket-frame {
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: block;
+    width: auto;
+    height: auto;
     min-width: 0;
     min-height: 0;
     aspect-ratio: auto;
@@ -168,10 +173,14 @@ $forge-token-border-shapes: (
     border: 0;
     border-radius: 50%;
     overflow: hidden;
+    background: transparent;
     box-sizing: border-box;
   }
 
   .statblock-forge__image-socket-art {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
     display: block;
     width: 100%;
     height: 100%;
@@ -215,14 +224,6 @@ $forge-token-border-shapes: (
       border-radius: 0;
       background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
       clip-path: #{$shape};
-
-      &::after {
-        position: absolute;
-        inset: var(--forge-token-border-width, 2px);
-        content: '';
-        background: var(--forge-token-inner, var(--forge-theme-bg, var(--background-primary)));
-        clip-path: #{$shape};
-      }
     }
   }
 }

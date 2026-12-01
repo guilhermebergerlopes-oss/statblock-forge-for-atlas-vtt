@@ -265,6 +265,17 @@
 .statblock-forge__preview-block { display: grid; align-content: start; align-items: start; gap: 0.25rem; min-width: 0; min-height: 0; overflow-wrap: anywhere; font-size: var(--font-ui-small); }
 /* Keep oversized block content accessible without changing the fixed Grid tracks. Image blocks retain their own crop behavior. */
 .statblock-forge__preview-block:not(.is-image) { overflow: visible; }
+/* Pairs edits may extend below their fixed Grid tracks. Lift the owning
+   Grid item while its inline editor is open so following blocks cannot cover it. */
+.statblock-forge__statblock .statblock-forge__preview-block.is-inline-pairs-editing {
+  position: relative;
+  z-index: 50;
+  /* Keep the edit highlight in the block's background layer. The Pairs editor
+     is opaque and must paint over the highlight rather than be crossed by an
+     outline drawn above the block's descendants. */
+  outline: none !important;
+  box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
 /* Keep allocated Grid tracks stable. Only block types whose row count can be
    changed in the statblock receive an internal vertical scroll viewport. */
 .statblock-forge__statblock:not(.statblock-forge__help-example) .statblock-forge__preview-block:not(.is-image) {
@@ -429,6 +440,7 @@
 
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border {
   aspect-ratio: 1;
+  overflow: visible;
 }
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border > .statblock-forge__header-token {
   position: absolute;
@@ -437,14 +449,18 @@
   display: block;
   width: auto;
   height: auto;
-  max-width: none;
+  min-width: 0;
   min-height: 0;
+  max-width: none;
   overflow: hidden;
 }
-.atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border .statblock-forge__header-token .statblock-forge__image-socket {
-  display: grid;
-  width: 100%;
-  height: 100%;
+.atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border > .statblock-forge__header-token .statblock-forge__image-socket {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: auto;
+  height: auto;
   max-width: none;
   min-width: 0;
   min-height: 0;
@@ -452,13 +468,15 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  gap: 0;
+  box-shadow: none;
 }
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border .statblock-forge__image-socket-frame {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: auto;
+  height: auto;
   min-width: 0;
   min-height: 0;
   aspect-ratio: auto;
@@ -466,9 +484,13 @@
   border: 0;
   border-radius: 50%;
   overflow: hidden;
+  background: transparent;
   box-sizing: border-box;
 }
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border .statblock-forge__image-socket-art {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
@@ -556,25 +578,11 @@
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: ellipse(50% 50% at 50% 50%);
 }
-.statblock-forge__token-header-frame[data-token-border-preset=oval] .statblock-forge__token-border-frame::after {
-  position: absolute;
-  inset: var(--forge-token-border-width, 2px);
-  content: "";
-  background: var(--forge-token-inner, var(--forge-theme-bg, var(--background-primary)));
-  clip-path: ellipse(50% 50% at 50% 50%);
-}
 
 .statblock-forge__token-header-frame[data-token-border-preset=diamond] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
-  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
-}
-.statblock-forge__token-header-frame[data-token-border-preset=diamond] .statblock-forge__token-border-frame::after {
-  position: absolute;
-  inset: var(--forge-token-border-width, 2px);
-  content: "";
-  background: var(--forge-token-inner, var(--forge-theme-bg, var(--background-primary)));
   clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
 }
 
@@ -584,25 +592,11 @@
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(25% 6.69872981%, 75% 6.69872981%, 100% 50%, 75% 93.30127019%, 25% 93.30127019%, 0 50%);
 }
-.statblock-forge__token-header-frame[data-token-border-preset=regular-hexagon] .statblock-forge__token-border-frame::after {
-  position: absolute;
-  inset: var(--forge-token-border-width, 2px);
-  content: "";
-  background: var(--forge-token-inner, var(--forge-theme-bg, var(--background-primary)));
-  clip-path: polygon(25% 6.69872981%, 75% 6.69872981%, 100% 50%, 75% 93.30127019%, 25% 93.30127019%, 0 50%);
-}
 
 .statblock-forge__token-header-frame[data-token-border-preset=triangle-up] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
-  clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
-}
-.statblock-forge__token-header-frame[data-token-border-preset=triangle-up] .statblock-forge__token-border-frame::after {
-  position: absolute;
-  inset: var(--forge-token-border-width, 2px);
-  content: "";
-  background: var(--forge-token-inner, var(--forge-theme-bg, var(--background-primary)));
   clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
 }
 
@@ -612,25 +606,11 @@
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(0% 0%, 100% 50%, 0% 100%);
 }
-.statblock-forge__token-header-frame[data-token-border-preset=triangle-right] .statblock-forge__token-border-frame::after {
-  position: absolute;
-  inset: var(--forge-token-border-width, 2px);
-  content: "";
-  background: var(--forge-token-inner, var(--forge-theme-bg, var(--background-primary)));
-  clip-path: polygon(0% 0%, 100% 50%, 0% 100%);
-}
 
 .statblock-forge__token-header-frame[data-token-border-preset=triangle-down] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
-  clip-path: polygon(0% 0%, 100% 0%, 50% 100%);
-}
-.statblock-forge__token-header-frame[data-token-border-preset=triangle-down] .statblock-forge__token-border-frame::after {
-  position: absolute;
-  inset: var(--forge-token-border-width, 2px);
-  content: "";
-  background: var(--forge-token-inner, var(--forge-theme-bg, var(--background-primary)));
   clip-path: polygon(0% 0%, 100% 0%, 50% 100%);
 }
 
@@ -640,25 +620,11 @@
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(100% 0%, 100% 100%, 0% 50%);
 }
-.statblock-forge__token-header-frame[data-token-border-preset=triangle-left] .statblock-forge__token-border-frame::after {
-  position: absolute;
-  inset: var(--forge-token-border-width, 2px);
-  content: "";
-  background: var(--forge-token-inner, var(--forge-theme-bg, var(--background-primary)));
-  clip-path: polygon(100% 0%, 100% 100%, 0% 50%);
-}
 
 .statblock-forge__token-header-frame[data-token-border-preset=pointed] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
-  clip-path: polygon(0 0, 100% 0, 100% 82%, 50% 100%, 0 82%);
-}
-.statblock-forge__token-header-frame[data-token-border-preset=pointed] .statblock-forge__token-border-frame::after {
-  position: absolute;
-  inset: var(--forge-token-border-width, 2px);
-  content: "";
-  background: var(--forge-token-inner, var(--forge-theme-bg, var(--background-primary)));
   clip-path: polygon(0 0, 100% 0, 100% 82%, 50% 100%, 0 82%);
 }
 
@@ -668,13 +634,6 @@
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
 }
-.statblock-forge__token-header-frame[data-token-border-preset=angular] .statblock-forge__token-border-frame::after {
-  position: absolute;
-  inset: var(--forge-token-border-width, 2px);
-  content: "";
-  background: var(--forge-token-inner, var(--forge-theme-bg, var(--background-primary)));
-  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
-}
 
 .statblock-forge__token-header-frame[data-token-border-preset=hexagonal] .statblock-forge__token-border-frame {
   border: 0;
@@ -682,25 +641,11 @@
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(25% 6.69872981%, 75% 6.69872981%, 100% 50%, 75% 93.30127019%, 25% 93.30127019%, 0 50%);
 }
-.statblock-forge__token-header-frame[data-token-border-preset=hexagonal] .statblock-forge__token-border-frame::after {
-  position: absolute;
-  inset: var(--forge-token-border-width, 2px);
-  content: "";
-  background: var(--forge-token-inner, var(--forge-theme-bg, var(--background-primary)));
-  clip-path: polygon(25% 6.69872981%, 75% 6.69872981%, 100% 50%, 75% 93.30127019%, 25% 93.30127019%, 0 50%);
-}
 
 .statblock-forge__token-header-frame[data-token-border-preset=shield] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
-  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 72%, 50% 100%, 0 72%, 0 10px);
-}
-.statblock-forge__token-header-frame[data-token-border-preset=shield] .statblock-forge__token-border-frame::after {
-  position: absolute;
-  inset: var(--forge-token-border-width, 2px);
-  content: "";
-  background: var(--forge-token-inner, var(--forge-theme-bg, var(--background-primary)));
   clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 72%, 50% 100%, 0 72%, 0 10px);
 }
 
@@ -1225,10 +1170,12 @@
 .statblock-forge__preview-tabs,
 .atlas-sb-tabs.statblock-forge__preview-tabs { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; gap: 0.25rem; min-width: 0; }
 .statblock-forge__preview-tabs > .statblock-forge__preview-block-heading { display: block; grid-column: 1 / -1; min-width: 0; white-space: normal; }
+.statblock-forge__preview-tabs[hidden] { display: none !important; }
 .statblock-forge__preview-tab-strip { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 0.25rem 0.85rem; min-width: 0; max-width: 100%; border-bottom: 1px solid var(--background-modifier-border); }
 .statblock-forge__preview-tab-panels { grid-column: 1 / -1; width: 100%; min-width: 0; }
 .statblock-forge__preview-tabs > .statblock-forge__container-empty.is-tabs-placeholder { grid-column: 1 / -1; width: 100%; }
 .statblock-forge__preview-tab { height: auto; margin: 0 0 -1px; padding: 0.35rem 0.6rem; border: 1px solid var(--background-modifier-border); border-bottom: 2px solid transparent; border-radius: var(--radius-s) var(--radius-s) 0 0; background: var(--background-secondary); color: var(--text-muted); font-size: var(--font-ui-smaller); font-weight: 650; text-transform: uppercase; box-shadow: none; transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease; }
+.statblock-forge__preview-tab[hidden] { display: none !important; }
 .statblock-forge__preview-tab:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .statblock-forge .statblock-forge__preview-tabs[data-forge-abilities-tabs="true"] .statblock-forge__preview-tab.is-drop-hover { color: var(--text-accent); border-color: var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-secondary)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 28%, transparent); }
 .statblock-forge__preview-tab.is-active,
@@ -7295,11 +7242,14 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 }
 .statblock-forge__tracked-number-maximum {
   display: inline-block;
-  width: 3.2em;
+  width: auto;
   min-width: 0;
-  padding-inline: 0.15em;
+  padding-inline: 0;
   font: inherit;
   text-align: start;
+}
+.statblock-forge__inline-edit-slot.is-editing.statblock-forge__tracked-number-maximum-slot {
+  min-width: 3.5rem;
 }
 
 /* Below Label must remain a vertical pair even inside a one-row Grid cell.
@@ -8695,6 +8645,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__preview-pair-value { font-weight: 600; overflow-wrap: anywhere; }
 .statblock-forge__preview-inline-pairs-field { display: inline-flex; flex-wrap: wrap; max-width: 100%; min-width: 0; }
 
+/* Pairs editor follows the same inline slot behavior as the other Collections. */
 .statblock-forge__statblock .statblock-forge__pairs-editor { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.45rem; width: auto; min-width: 0; max-width: 100%; vertical-align: baseline; }
 .statblock-forge__pairs-editor-help,
 .statblock-forge__pairs-editor > .statblock-forge__inline-field-editor-error { flex: 1 1 100%; min-width: 0; color: var(--text-muted); font-size: var(--font-ui-smaller); }

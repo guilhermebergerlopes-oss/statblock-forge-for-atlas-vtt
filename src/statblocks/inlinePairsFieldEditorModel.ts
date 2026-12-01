@@ -162,6 +162,12 @@ export function parseInlinePairText(text: string): InlinePair | null {
   return null;
 }
 
+
+/** True when the displayed value explicitly presents a positive numeric bonus (for example +3). */
+export function inlinePairValueIsVisibleBonus(value: string): boolean {
+  return /^\+\d{1,4}$/u.test(value.trim());
+}
+
 /** Serialize structured Name/Value rows; values must be numbers or dice formulas. */
 export function serializeInlinePairsDraftRows(
   drafts: readonly InlinePairDraft[],

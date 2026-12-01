@@ -48,7 +48,7 @@ import { shouldShowWhenEmptyFallback, whenEmptyFallbackSourceFieldKeys } from '.
 import { diceAverageHint, isDiceFieldValue } from '../statblocks/diceFieldEditorModel.ts';
 import { hasDiceFieldFormula, resolveDiceFieldFormula } from '../statblocks/diceFieldFormulaModel.ts';
 import { addInlineListItem, inlineListItems, removeInlineListItem, splitInlineListText } from '../statblocks/inlineListFieldEditorModel.ts';
-import { inlinePairName, inlinePairValueText, inlinePairsFromValue, serializeInlinePairsDraftRows, type InlinePairDraft } from '../statblocks/inlinePairsFieldEditorModel.ts';
+import { inlinePairName, inlinePairValueText, inlinePairValueIsVisibleBonus, inlinePairsFromValue, serializeInlinePairsDraftRows, type InlinePairDraft } from '../statblocks/inlinePairsFieldEditorModel.ts';
 import { inlineEntryDraftValue, insertInlineEntryValue, moveInlineEntryValue, removeInlineEntryValue, updateInlineEntriesValue, type InlineEntryDraft } from '../statblocks/inlineEntriesFieldEditorModel.ts';
 import { inlineEntryDropIndex, inlineEntryIndexAfterMove, moveInlineEntryBetweenFields } from '../statblocks/inlineEntryDragModel.ts';
 import { checkboxFieldOptions, checkboxFieldOptionLayout, checkboxOptionIsEnabled, withCheckboxOptionValue, checkboxFieldValueAfterRoll } from '../templates/checkboxFieldModel.ts';
@@ -228,6 +228,7 @@ function appendFieldCompendiumPicker(
   sample: JsonRecord,
   runtime: NumericFieldRuntime | undefined,
   language: ForgeLanguage,
+  focusOwner?: HTMLElement,
 ): void {
   if (!field || !runtime?.canEdit || !isCollectionFieldType(field.type)) return;
   const items = fieldCompendiumItems(layout, field);
@@ -246,6 +247,7 @@ function appendFieldCompendiumPicker(
   root.append(trigger);
 
   const popover = element('section', 'statblock-forge__compendium-picker-popover');
+  if (focusOwner) popover.dataset.forgeFocusOwner = field.key;
   popover.addEventListener('click', (event) => event.stopPropagation());
   popover.hidden = true;
   popover.dataset.noBlockEdit = 'true';
@@ -349,7 +351,8 @@ function appendFieldCompendiumPicker(
         try {
           await runtime.setBaseValue(field.key, next);
           if (field.type === 'entries') runtime.refreshEntryList(field.key);
-          closePopover(false);
+          // Keep a parent modal editor open when returning from this body-level picker.
+          closePopover(Boolean(focusOwner));
         } catch (error) {
           add.disabled = false;
           const errorText = error instanceof Error ? error.message : String(error);
@@ -428,6 +431,7 @@ function appendFieldCompendiumPicker(
     popover.setCssStyles({ left: `${left}px` });
     popover.setCssStyles({ width: `${Math.min(width, viewportWidth - 24)}px` });
     popover.setCssStyles({ maxHeight: `${maxHeight}px` });
+    popover.setCssStyles({ zIndex: '1000' });
     popover.setCssStyles({ top: openAbove
       ? `${Math.max(12, rect.top - maxHeight - 6)}px`
       : `${Math.min(viewportHeight - maxHeight - 12, rect.bottom + 6)}px` });
@@ -498,6 +502,7 @@ function appendCustomCollectionValueAction(
   field: ForgeField | undefined,
   runtime: NumericFieldRuntime | undefined,
   language: ForgeLanguage,
+  sourceSlot?: HTMLElement,
 ): void {
   if (!field || !runtime?.canEdit || !isCollectionFieldType(field.type) || field.type === 'entries') return;
   const pt = language === 'pt-BR';
@@ -514,13 +519,13 @@ function appendCustomCollectionValueAction(
   add.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
-    // Dispatch from the trigger itself. Resolving the nearest data-block-id
-    // here can target an inner Atlas frame in nested layouts, which is not
-    // necessarily the frame that owns this Field's registered inline editor.
-    add.dispatchEvent(new CustomEvent('forge:edit-field', {
+    // Dispatch from the original slot when an editor is hosted outside the
+    // Field tree; ordinary inline Collection editors can dispatch from here.
+    const editEvent = new CustomEvent('forge:edit-field', {
       bubbles: true,
-      detail: { fieldKey: field.key },
-    }));
+      detail: sourceSlot ? { fieldKey: field.key, trigger: add, sourceSlot } : { fieldKey: field.key },
+    });
+    (sourceSlot ?? add).dispatchEvent(editEvent);
   });
   actionRow.append(add);
 }
@@ -776,6 +781,8 @@ interface InlineBlockEditSession {
   control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
   /** Composite editors use a containing element for focus/keyboard boundaries. */
   eventRoot?: HTMLElement;
+  /** Focus may move into a related portal (for example a picker opened by the editor). */
+  containsFocusTarget?(node: Node): boolean;
   commit(): Promise<boolean>;
   close(): void;
   /** Optional key handler for controls whose keys have field-specific meanings (e.g. List chips). */
@@ -789,6 +796,7 @@ interface InlineSlotEditorDefinition {
 
 interface FoldableSectionButton {
   id: string;
+  kind: 'section' | 'tab';
   label: string;
   expanded: boolean;
   initiallyExpanded: boolean;
@@ -1118,7 +1126,8 @@ function bindAtlasInlineBlockEditing(card: HTMLElement, template: ForgeTemplate,
         if (session.eventRoot) {
           session.eventRoot.addEventListener('focusout', (event) => {
             const nextTarget = event instanceof FocusEvent ? event.relatedTarget : null;
-            if (nextTarget instanceof Node && session.eventRoot?.contains(nextTarget)) return;
+            if (nextTarget instanceof Node
+            && (session.eventRoot?.contains(nextTarget) || session.containsFocusTarget?.(nextTarget))) return;
             if (session.control.dataset.forgeDiscarding !== 'true') void session.commit();
           });
         } else {
@@ -1231,12 +1240,15 @@ function bindAtlasInlineBlockEditing(card: HTMLElement, template: ForgeTemplate,
   // actual slot first, then use the region that registered that exact slot.
   card.addEventListener('forge:edit-field', (event) => {
     const target = event.target instanceof Element ? event.target : null;
-    const trigger = target?.closest<HTMLElement>('[data-forge-custom-field]');
-    const fieldKey = trigger?.dataset.forgeCustomField;
+    const detail = event instanceof CustomEvent && isRecord(event.detail) ? event.detail : {};
+    const trigger = target?.closest<HTMLElement>('[data-forge-custom-field]')
+      ?? (detail.trigger instanceof HTMLElement ? detail.trigger : null);
+    const fieldKey = trigger?.dataset.forgeCustomField
+      ?? (typeof detail.fieldKey === 'string' ? detail.fieldKey : undefined);
     if (!trigger || !fieldKey) return;
     const sourceSlot = trigger.closest<HTMLElement>(
       '.statblock-forge__inline-edit-slot[data-forge-inline-field]',
-    );
+    ) ?? (detail.sourceSlot instanceof HTMLElement ? detail.sourceSlot : null);
     if (!sourceSlot || sourceSlot.dataset.forgeInlineField !== fieldKey) return;
     // Match by the exact slot node registered during the first render. Do not
     // resolve ownership again through data-block-id: Atlas may add nested frame
@@ -1368,11 +1380,19 @@ function bindAtlasInlineBlockEditing(card: HTMLElement, template: ForgeTemplate,
       event.preventDefault();
       void schedule(() => openRegion(region));
     });
+    const isFocusWithinRegionEditor = (node: Node | null): boolean => {
+      if (!node) return false;
+      if (region.root.contains(node)) return true;
+      for (const session of region.sessions.values()) {
+        if (session.eventRoot?.contains(node) || session.containsFocusTarget?.(node)) return true;
+      }
+      return false;
+    };
     region.root.addEventListener('focusout', (event) => {
       const next = event.relatedTarget as Node | null;
-      if (next && region.root.contains(next)) return;
+      if (next && isFocusWithinRegionEditor(next)) return;
       void Promise.resolve().then(() => {
-        if (active !== region || region.root.contains(document.activeElement)) return;
+        if (active !== region || isFocusWithinRegionEditor(document.activeElement)) return;
         void schedule(async () => { await closeActive(true); });
       });
     });
@@ -2221,6 +2241,7 @@ function createInlineTextFieldValue(
         close: () => {
           selectionEditor?.destroy();
           slot.close(layer, display);
+          modal.remove();
           redraw();
         },
       };
@@ -2584,7 +2605,6 @@ function applyTokenFrameAppearance(node: HTMLElement, layout: ForgeLayoutDocumen
   node.dataset.tokenBorderPreset = preset;
   node.setCssProps({ ['--forge-token-border-color']: appearance.borderColor ?? 'var(--forge-theme-accent, var(--interactive-accent))' });
   node.setCssProps({ ['--forge-token-border-width']: `${appearance.borderWidth ?? (preset === 'double' ? 3 : 2)}px` });
-  node.setCssProps({ ['--forge-token-inner']: 'var(--forge-theme-bg, var(--background-primary))' });
   const layer = element('span', 'statblock-forge__token-border-frame');
   layer.setAttribute('aria-hidden', 'true');
   node.append(layer);
@@ -3065,6 +3085,7 @@ function renderStat(app: App, markdownComponent: Component, sourcePath: string, 
         numericRuntime,
         () => numericFieldDisplayText(next.maxField, sample, numericRuntime),
         'statblock-forge__tracked-number-maximum',
+        { slotClass: 'statblock-forge__tracked-number-maximum-slot' },
       );
       trackedMaximumEditor.setAttribute('aria-label', numericRuntime.language === 'pt-BR' ? `Máximo de ${field.label || field.key}` : `${field.label || field.key} maximum`);
       trackedMaximumContainer.append(trackedMaximumEditor);
@@ -4425,6 +4446,7 @@ function createInlineListFieldValue(
         close: () => {
           refreshEditor = null;
           slot.close(layer, display);
+          modal.remove();
           redraw();
         },
       };
@@ -5912,9 +5934,10 @@ function createInlinePairsFieldValue(
       if (name && value) item.append(document.createTextNode(': '));
       if (value) {
         const valueNode = element('span', 'statblock-forge__preview-pair-value');
-        // Explicit dice formulas are always links; `Roll as a bonus` additionally
-        // turns signed whole-number values such as +5 into clickable rolls.
-        appendForgeStatblockDiceText(valueNode, value, rollable);
+        // Explicit dice formulas are always links. A visible positive bonus
+        // (for example +3) is also a link; Roll as a bonus additionally enables
+        // ordinary numeric values when the user chooses the Plain display.
+        appendForgeStatblockDiceText(valueNode, value, rollable || inlinePairValueIsVisibleBonus(value));
         tagForgeStatblockDiceFieldLinks(valueNode, field.key);
         item.append(valueNode);
       }
@@ -5930,7 +5953,12 @@ function createInlinePairsFieldValue(
         key: pair.key,
         value: inlinePairValueText(pair.value, false),
       }));
+      if (drafts.length === 0) drafts.push({ key: '', value: '' });
+      // Match the other Collection editors: edit directly in the Field slot,
+      // keeping the Grid flow and focus handling while elevating this block
+      // above following siblings for the duration of the edit.
       const layer = element('div', 'atlas-sb-pane-editor atlas-sb-value statblock-forge__pairs-editor');
+      const owningBlock = slot.slot.closest<HTMLElement>('.statblock-forge__preview-block');
       const rowsRoot = element('div', 'statblock-forge__pairs-editor-rows');
       const addPair = element('button', 'statblock-forge__pairs-editor-add', runtime.language === 'pt-BR' ? '+ Adicionar par' : '+ Add pair');
       addPair.type = 'button';
@@ -5943,13 +5971,12 @@ function createInlinePairsFieldValue(
       error.hidden = true;
       const actions = element('div', 'statblock-forge__entry-actions statblock-forge__pairs-editor-actions');
       appendCustomCollectionValueAction(actions, field, runtime, language);
-      appendFieldCompendiumPicker(actions, field, layout, sample, runtime, language);
+      appendFieldCompendiumPicker(actions, field, layout, sample, runtime, language, layer);
       layer.append(rowsRoot, helper, error);
-      slot.open(layer, display);
 
-      let primaryControl: HTMLInputElement | null = null;
       let inFlight: Promise<boolean> | null = null;
       let lastCommitted = JSON.stringify(sample[field.key]);
+      let primaryControl: HTMLInputElement | null = null;
 
       const renderRows = (focus?: { index: number; control: 'key' | 'value' }): void => {
         rowsRoot.replaceChildren();
@@ -5958,8 +5985,8 @@ function createInlinePairsFieldValue(
           rowsRoot.append(empty);
         }
         drafts.forEach((draft, index) => {
-          // Pair values are inline chips in read mode. Keep the same wrapping
-          // flow while editing instead of switching to a full-width grid row.
+          // Pair values remain inline chips, like the other compact Collection
+          // editors, while preserving a stable target for keyboard focus.
           const row = element('span', 'statblock-forge__preview-pair statblock-forge__pairs-editor-row');
           const keyInput = index === 0 && primaryControl ? primaryControl : element('input', 'atlas-sb-pane-input statblock-forge__pairs-editor-input is-key');
           if (index === 0) primaryControl = keyInput;
@@ -5998,31 +6025,15 @@ function createInlinePairsFieldValue(
           row.append(keyInput, separator, valueInput, remove);
           rowsRoot.append(row);
         });
-        // Add pair stays in the same scrollable flow as the editable chips,
-        // so it scrolls with both the values and their Remove buttons.
         rowsRoot.append(addPair);
         if (actions.childElementCount > 0) rowsRoot.append(actions);
         if (focus) {
-          const target = rowsRoot.querySelector<HTMLInputElement>(`[data-pair-index="${focus.index}"][data-pair-control="${focus.control}"]`);
-          target?.focus();
-          target?.select();
+          rowsRoot.querySelector<HTMLInputElement>(`[data-pair-index="${focus.index}"][data-pair-control="${focus.control}"]`)
+            ?.focus();
+          rowsRoot.querySelector<HTMLInputElement>(`[data-pair-index="${focus.index}"][data-pair-control="${focus.control}"]`)
+            ?.select();
         }
       };
-      refreshEditor = () => {
-        if (!rowsRoot.isConnected || runtime.isSaving) return;
-        const latest = inlinePairsFromValue(sample[field.key]).map((pair) => ({
-          key: pair.key,
-          value: inlinePairValueText(pair.value, false),
-        }));
-        drafts.splice(0, drafts.length, ...latest);
-        renderRows();
-      };
-      renderRows();
-      addPair.addEventListener('click', () => {
-        drafts.push({ key: '', value: '' });
-        renderRows({ index: drafts.length - 1, control: 'key' });
-      });
-
       const persist = (): Promise<boolean> => {
         if (inFlight) return inFlight;
         let nextValue: Array<Record<string, number | string>> | undefined;
@@ -6049,6 +6060,22 @@ function createInlinePairsFieldValue(
         return inFlight;
       };
 
+      renderRows();
+      addPair.addEventListener('click', () => {
+        drafts.push({ key: '', value: '' });
+        renderRows({ index: drafts.length - 1, control: 'key' });
+      });
+      refreshEditor = () => {
+        if (!rowsRoot.isConnected || runtime.isSaving) return;
+        const latest = inlinePairsFromValue(sample[field.key]).map((pair) => ({
+          key: pair.key,
+          value: inlinePairValueText(pair.value, false),
+        }));
+        if (latest.length === 0) latest.push({ key: '', value: '' });
+        drafts.splice(0, drafts.length, ...latest);
+        renderRows();
+      };
+
       layer.addEventListener('keydown', (event) => {
         if (!(event instanceof KeyboardEvent) || event.key !== 'Tab') return;
         const controls = Array.from(layer.querySelectorAll<HTMLElement>(
@@ -6062,13 +6089,26 @@ function createInlinePairsFieldValue(
         void runtime.navigate(field.key, event.shiftKey ? -1 : 1);
       });
 
+      // The editor can extend beyond the block's allocated Grid tracks. Raise
+      // the owning Grid item while editing so later siblings cannot paint over
+      // the inline editor as it grows or wraps.
+      owningBlock?.classList.add('is-inline-pairs-editing');
+      slot.open(layer, display);
       return {
         fieldKey: field.key,
         control: primaryControl ?? addPair,
+        eventRoot: layer,
+        containsFocusTarget: (target) => {
+          if (layer.contains(target)) return true;
+          const elementTarget = target instanceof Element ? target : null;
+          const relatedPicker = elementTarget?.closest<HTMLElement>('.statblock-forge__compendium-picker-popover');
+          return relatedPicker?.dataset.forgeFocusOwner === field.key;
+        },
         commit: persist,
         close: () => {
           refreshEditor = null;
           slot.close(layer, display);
+          owningBlock?.classList.remove('is-inline-pairs-editing');
           redraw();
         },
         handleKeyDown: (event) => event.key === 'Tab',
@@ -7735,25 +7775,38 @@ function collectOmittedBlockIds(
         markTotalHiddenTree(block);
         continue;
       }
+      const children = nestedBlocks(block);
+      if (block.type === 'tabs') {
+        const tabSections = children.filter((child) => child.type === 'section');
+        for (const tab of tabSections) {
+          if (options.hideTotalHiddenBlocks === true && isTotalHiddenBlock(layout, tab)) {
+            markTotalHiddenTree(tab);
+            continue;
+          }
+          const tabFoldable = options.foldSectionsIntoFooter === true
+            && (tab.collapsible === 'open' || tab.collapsible === 'closed');
+          if (tabFoldable && !isFoldedSectionExpanded(tab.id, tab.collapsible === 'open', {
+            expanded: expandedSectionIds,
+            collapsed: collapsedSectionIds,
+          })) omittedIds.add(tab.id);
+          // Descendant Sections retain their own footer actions. Selecting one
+          // can reveal this tab first, then open the nested Section.
+          visit(nestedBlocks(tab));
+        }
+        // If every direct tab is collapsed/hidden, omit the Tabs block itself
+        // so its reserved Grid area is released as well.
+        if (tabSections.length > 0 && tabSections.every((tab) => omittedIds.has(tab.id))) {
+          omittedIds.add(block.id);
+        }
+        continue;
+      }
       const foldable = options.foldSectionsIntoFooter === true && block.type === 'section'
         && (block.collapsible === 'open' || block.collapsible === 'closed');
       if (foldable && !isFoldedSectionExpanded(block.id, block.collapsible === 'open', {
         expanded: expandedSectionIds,
         collapsed: collapsedSectionIds,
       })) omittedIds.add(block.id);
-      const children = nestedBlocks(block);
-      if (block.type === 'tabs') {
-        // A Section directly under Tabs is a tab panel, not a footer-folded Section.
-        for (const tab of children) {
-          if (options.hideTotalHiddenBlocks === true && isTotalHiddenBlock(layout, tab)) {
-            markTotalHiddenTree(tab);
-            continue;
-          }
-          visit(nestedBlocks(tab));
-        }
-      } else if (children.length > 0) {
-        visit(children);
-      }
+      if (children.length > 0) visit(children);
     }
   };
   visit(blocks);
@@ -7765,6 +7818,7 @@ function registerFoldableSection(
   block: ForgeBlock,
   sample: JsonRecord,
   options: StatblockRenderOptions,
+  kind: 'section' | 'tab' = 'section',
 ): void {
   if (!uiState || block.type !== 'section' || options.foldSectionsIntoFooter !== true
     || (block.collapsible !== 'open' && block.collapsible !== 'closed')
@@ -7782,6 +7836,7 @@ function registerFoldableSection(
   const initiallyExpanded = block.collapsible === 'open';
   uiState.foldableSections.push({
     id: block.id,
+    kind,
     // The footer needs a distinct target even when the actual Section label is intentionally hidden.
     label,
     initiallyExpanded,
@@ -8429,7 +8484,7 @@ function renderSection(
   uiState?: StatblockLayoutUiState,
   nestingDepth = 0,
 ): HTMLElement {
-  const heading = isBlockLabelHidden(block) && !inTab ? '' : sectionHeading(block, sample);
+  const heading = isBlockLabelHidden(block) ? '' : sectionHeading(block, sample);
   const wrapper = element(
     'section',
     `atlas-sb-section statblock-forge__preview-section${inTab ? ' is-tab-panel' : ''}${heading && !inTab ? ' has-heading' : ''}`,
@@ -8438,16 +8493,35 @@ function renderSection(
   // The nested Grid needs to identify its owning Section when a user drops a
   // block into empty space rather than onto one of its existing children.
   children.dataset.parentId = block.id;
-  if (!inTab && options.foldSectionsIntoFooter !== true
-    && (block.collapsible === 'open' || block.collapsible === 'closed')) {
-    const details = element('details', 'statblock-forge__preview-collapsible');
-    details.open = block.collapsible === 'open';
-    const summary = heading
-      ? element('summary', 'atlas-sb-section-heading statblock-forge__preview-section-heading', heading)
-      : isBlockLabelHidden(block)
-        ? element('summary', 'atlas-sb-section-heading statblock-forge__preview-section-heading')
-        : markForgeUiText(element('summary', 'atlas-sb-section-heading statblock-forge__preview-section-heading', 'Section'), 'Section');
-    if (!heading) summary.setAttribute('aria-label', 'Section');
+  const isCollapsible = block.collapsible === 'open' || block.collapsible === 'closed';
+  // When footer folding is enabled, a direct Tabs Section is folded as a whole
+  // from the shared footer action, hiding its tab button and panel together.
+  // Keep the inline disclosure only for renderers that do not provide that footer.
+  const useInlineDisclosure = isCollapsible && options.foldSectionsIntoFooter !== true;
+  if (useInlineDisclosure) {
+    const details = element(
+      'details',
+      `statblock-forge__preview-collapsible${inTab ? ' is-tab-panel-collapsible' : ''}`,
+    );
+    const initiallyExpanded = block.collapsible === 'open';
+    const expansionState = uiState
+      ? { expanded: uiState.expandedSectionIds, collapsed: uiState.collapsedSectionIds }
+      : { expanded: new Set<string>(), collapsed: new Set<string>() };
+    details.open = isFoldedSectionExpanded(block.id, initiallyExpanded, expansionState);
+    details.addEventListener('toggle', () => {
+      if (inTab) setFoldedSectionExpanded(block.id, details.open, initiallyExpanded, expansionState);
+    });
+    const summary = inTab
+      ? markForgeUiText(
+        element('summary', 'atlas-sb-section-heading statblock-forge__preview-section-heading', 'Section content'),
+        'Section content',
+      )
+      : heading
+        ? element('summary', 'atlas-sb-section-heading statblock-forge__preview-section-heading', heading)
+        : isBlockLabelHidden(block)
+          ? element('summary', 'atlas-sb-section-heading statblock-forge__preview-section-heading')
+          : markForgeUiText(element('summary', 'atlas-sb-section-heading statblock-forge__preview-section-heading', 'Section'), 'Section');
+    if (!heading) summary.setAttribute('aria-label', inTab ? 'Section content' : 'Section');
     details.append(summary, children);
     wrapper.append(details);
   } else {
@@ -8555,11 +8629,12 @@ function renderTabs(
     'div',
     `atlas-sb-tabs statblock-forge__preview-tabs${hasHeading ? ' has-heading' : ''}`,
   );
+  wrapper.dataset.tabsBlockId = block.id;
   if (isAbilitiesTabs(template, block)) wrapper.dataset.forgeAbilitiesTabs = 'true';
   if (hasHeading) {
     wrapper.append(element('strong', 'statblock-forge__preview-block-heading', block.heading as string));
   }
-  const children = list(block.blocks).filter((child) => !uiState?.omittedIds.has(child.id));
+  const children = list(block.blocks).filter((child) => !uiState?.totalHiddenIds.has(child.id));
   const sections = children.filter((child) => child.type === 'section');
   const invalidChildren = children.filter((child) => child.type !== 'section');
   if (sections.length === 0) {
@@ -8570,18 +8645,25 @@ function renderTabs(
     const panels = element('div', 'statblock-forge__preview-tab-panels');
     const buttons: HTMLButtonElement[] = [];
     const panelNodes: HTMLElement[] = [];
+    sections.forEach((section) => registerFoldableSection(uiState, section, sample, options, 'tab'));
+    const initiallyVisible = sections.filter((section) => !uiState?.omittedIds.has(section.id));
+    const initialActiveId = initiallyVisible[0]?.id ?? null;
+    wrapper.hidden = initiallyVisible.length === 0;
     sections.forEach((section, index) => {
+      const collapsed = uiState?.omittedIds.has(section.id) === true;
+      const isInitiallyActive = !collapsed && section.id === initialActiveId;
       const hideTabLabel = isBlockLabelHidden(section);
       const heading = hideTabLabel ? '' : sectionHeading(section, sample);
       const fallbackTabLabel = `Aba ${index + 1}`;
-      const tab = element('button', `statblock-forge__preview-tab${index === 0 ? ' is-active' : ''}`, hideTabLabel ? '' : heading || fallbackTabLabel);
+      const tab = element('button', `statblock-forge__preview-tab${isInitiallyActive ? ' is-active' : ''}`, hideTabLabel ? '' : heading || fallbackTabLabel);
       if (!heading && !hideTabLabel) tab.dataset.forgeUiText = fallbackTabLabel;
       tab.setAttribute('aria-label', heading || fallbackTabLabel);
       tab.type = 'button';
       tab.dataset.tabBlockId = section.id;
       tab.dataset.tabsBlockId = block.id;
+      tab.hidden = collapsed;
       tab.setAttribute('role', 'tab');
-      tab.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
+      tab.setAttribute('aria-selected', isInitiallyActive ? 'true' : 'false');
       // A tab panel is an independent Grid, just like a normal Section.
       // Giving it the same tracks makes the tab's Section block itself
       // selectable/resizable, while its own children continue using the
@@ -8596,7 +8678,7 @@ function renderTabs(
       panel.dataset.tabPanelId = section.id;
       panel.dataset.tabsBlockId = block.id;
       panel.setAttribute('role', 'tabpanel');
-      panel.hidden = index !== 0;
+      panel.hidden = collapsed || !isInitiallyActive;
       const sectionNode = element('div', 'atlas-sb-item statblock-forge__preview-block is-section');
       applyAtlasBlockFrame(sectionNode, section);
       sectionNode.dataset.blockType = 'section';
@@ -8616,16 +8698,20 @@ function renderTabs(
       }
       panel.append(sectionNode);
       tab.addEventListener('click', (event) => {
+        if (uiState?.omittedIds.has(section.id)) return;
         if (tab.dataset.forgeDragActivate === 'true') {
           delete tab.dataset.forgeDragActivate;
           event.stopPropagation();
         }
         buttons.forEach((button) => {
-          const active = button === tab;
+          const active = button === tab && !uiState?.omittedIds.has(button.dataset.tabBlockId ?? '');
           button.classList.toggle('is-active', active);
           button.setAttribute('aria-selected', active ? 'true' : 'false');
         });
-        panelNodes.forEach((panelNode) => { panelNode.hidden = panelNode === panel ? false : true; });
+        panelNodes.forEach((panelNode) => {
+          const tabId = panelNode.dataset.tabPanelId ?? '';
+          panelNode.hidden = uiState?.omittedIds.has(tabId) === true || panelNode !== panel;
+        });
       });
       buttons.push(tab);
       panelNodes.push(panel);
@@ -8639,6 +8725,31 @@ function renderTabs(
     wrapper.append(note);
   }
   return wrapper;
+}
+
+/** Keep tab navigation and panels synchronized with footer-folded Sections. */
+function syncTabNavigationVisibility(root: HTMLElement, omittedIds: ReadonlySet<string>): void {
+  const wrappers = root.querySelectorAll<HTMLElement>('.statblock-forge__preview-tabs[data-tabs-block-id]');
+  wrappers.forEach((wrapper) => {
+    const buttons = Array.from(wrapper.querySelectorAll<HTMLButtonElement>(':scope > .statblock-forge__preview-tab-strip > .statblock-forge__preview-tab'));
+    const panels = Array.from(wrapper.querySelectorAll<HTMLElement>(':scope > .statblock-forge__preview-tab-panels > .statblock-forge__preview-tab-panel'));
+    const visibleButtons = buttons.filter((button) => !omittedIds.has(button.dataset.tabBlockId ?? ''));
+    const activeButton = visibleButtons.find((button) => button.classList.contains('is-active')) ?? visibleButtons[0] ?? null;
+    let activeId = activeButton?.dataset.tabBlockId ?? null;
+    for (const button of buttons) {
+      const collapsed = omittedIds.has(button.dataset.tabBlockId ?? '');
+      button.hidden = collapsed;
+      const active = !collapsed && button === activeButton;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-selected', String(active));
+    }
+    if (!activeId && visibleButtons.length > 0) activeId = visibleButtons[0]?.dataset.tabBlockId ?? null;
+    for (const panel of panels) {
+      const tabId = panel.dataset.tabPanelId ?? '';
+      panel.hidden = omittedIds.has(tabId) || tabId !== activeId;
+    }
+    wrapper.hidden = visibleButtons.length === 0;
+  });
 }
 
 interface PreviewAncestorScrollPosition {
@@ -8910,8 +9021,8 @@ export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
       action.classList.toggle('is-expanded', section.expanded);
       action.setAttribute('aria-expanded', String(section.expanded));
       const actionLabel = (expanded: boolean): string => options.language === 'pt-BR'
-        ? `${expanded ? 'Recolher' : 'Mostrar'} seção: ${section.label}`
-        : `${expanded ? 'Collapse' : 'Show'} section: ${section.label}`;
+        ? `${expanded ? 'Recolher' : 'Mostrar'} ${section.kind === 'tab' ? 'aba' : 'seção'}: ${section.label}`
+        : `${expanded ? 'Collapse' : 'Show'} ${section.kind}: ${section.label}`;
       action.setAttribute('aria-label', actionLabel(section.expanded));
       // Capture before native focus can scroll the Obsidian leaf. The button's
       // own WeakMap entry survives pointerup until this click consumes it.
@@ -8960,7 +9071,7 @@ export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
           ancestor = ancestor.parentElement;
         }
         const targetPanel = targetNode?.closest<HTMLElement>('.statblock-forge__preview-tab-panel');
-        if (targetPanel?.hidden) mustRevealContainer = true;
+        const targetPanelWasHidden = targetPanel?.hidden === true;
         // If this nested action is currently behind a folded parent or an
         // inactive tab, reveal the container first and keep the target open.
         setFoldedSectionExpanded(section.id, !wasExpanded || mustRevealContainer, section.initiallyExpanded, expansionState);
@@ -8969,10 +9080,15 @@ export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
         );
         uiState.omittedIds = nextOmissions.omittedIds;
         uiState.totalHiddenIds = nextOmissions.totalHiddenIds;
+        syncTabNavigationVisibility(card, uiState.omittedIds);
         for (const update of uiState.gridUpdates) update();
-        // A nested Section may live in an inactive Tabs panel; activate its
-        // tab after reflow so the footer action never appears to do nothing.
-        if (targetPanel?.hidden) {
+        // A nested Section may live in an inactive/collapsed Tabs panel;
+        // activate its tab after reflow. A footer action that just collapsed
+        // the tab itself must not reactivate that hidden tab.
+        const clickedTabItself = section.kind === 'tab' && section.id === targetPanel?.dataset.tabPanelId;
+        const shouldActivateTargetPanel = targetPanelWasHidden && targetPanel
+          && (!clickedTabItself || !wasExpanded);
+        if (shouldActivateTargetPanel) {
           const tabButton = Array.from(card.querySelectorAll<HTMLButtonElement>('.statblock-forge__preview-tab'))
             .find((candidate) => candidate.dataset.tabBlockId === targetPanel.dataset.tabPanelId);
           tabButton?.click();
@@ -9049,9 +9165,10 @@ export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
           button.classList.toggle('is-expanded', expanded);
           button.setAttribute('aria-expanded', String(expanded));
           const label = foldable?.label ?? 'Section';
+          const kind = foldable?.kind ?? 'section';
           button.setAttribute('aria-label', options.language === 'pt-BR'
-            ? `${expanded ? 'Recolher' : 'Mostrar'} seção: ${label}`
-            : `${expanded ? 'Collapse' : 'Show'} section: ${label}`);
+            ? `${expanded ? 'Recolher' : 'Mostrar'} ${kind === 'tab' ? 'aba' : 'seção'}: ${label}`
+            : `${expanded ? 'Collapse' : 'Show'} ${kind}: ${label}`);
         }
       });
       footerButtons.set(section.id, action);
