@@ -54,7 +54,8 @@ test('Automatic Tags are measured through their rendered content observer', asyn
   const helperEnd = renderer.indexOf('/** Adds a note-local vertical resize grip.', helperStart);
   const helper = renderer.slice(helperStart, helperEnd);
   assert.ok(helperStart >= 0 && helperEnd > helperStart);
-  assert.match(helper, /for \(const source of intrinsicSources\) observer\.observe\(source\)/);
+  assert.match(helper, /for \(const source of sources\)/);
+  assert.match(helper, /observeIntrinsicSources\(sources\)/);
   assert.doesNotMatch(helper, /block\.type === 'tags'/);
 });
 

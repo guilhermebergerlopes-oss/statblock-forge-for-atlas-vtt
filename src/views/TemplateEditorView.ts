@@ -1004,19 +1004,31 @@ export class TemplateEditorView extends FileView {
       form.append(labeledControl(pt ? 'Nome' : 'Name', pairKey), labeledControl(pt ? 'Valor' : 'Value', pairValue));
     } else if (field.type === 'spells') {
       spellGroupsRoot = el('div', 'statblock-forge__compendium-spell-groups');
-      const renderSpellGroups = (): void => {
+      let addSpellGroupButton: HTMLButtonElement | null = null;
+      const renderSpellGroups = (focus?: { group: number; line?: number; control: 'heading' | 'level' | 'spells' }): void => {
         if (!spellGroupsRoot) return;
         spellGroupsRoot.replaceChildren();
+        if (spellGroups.length === 0) {
+          spellGroupsRoot.append(el('p', 'statblock-forge__compendium-spell-empty', pt
+            ? 'Nenhum grupo. Adicione um grupo para começar.'
+            : 'No groups yet. Add a group to get started.'));
+        }
         spellGroups.forEach((group, groupIndex) => {
           const groupCard = el('section', 'statblock-forge__compendium-spell-group');
           const groupHeading = el('div', 'statblock-forge__compendium-spell-group-heading');
           groupHeading.append(el('strong', '', `${pt ? 'Grupo' : 'Group'} ${groupIndex + 1}`));
           groupHeading.append(button(pt ? 'Remover grupo' : 'Remove group', () => {
             spellGroups = spellGroups.filter((_item, index) => index !== groupIndex);
-            renderSpellGroups();
+            if (spellGroups.length > 0) renderSpellGroups({ group: Math.min(groupIndex, spellGroups.length - 1), control: 'heading' });
+            else {
+              renderSpellGroups();
+              addSpellGroupButton?.focus();
+            }
           }, true));
           groupCard.append(groupHeading);
           const headingInput = inputText(group.heading, pt ? 'Ex.: Habilidades ofensivas' : 'e.g. Offensive abilities');
+          headingInput.dataset.spellGroupIndex = String(groupIndex);
+          headingInput.dataset.spellControl = 'heading';
           headingInput.addEventListener('input', () => { group.heading = headingInput.value; });
           groupCard.append(labeledControl(pt ? 'Nome do grupo' : 'Group name', headingInput));
           const linesRoot = el('div', 'statblock-forge__compendium-spell-lines');
@@ -1026,12 +1038,18 @@ export class TemplateEditorView extends FileView {
             lineHeading.append(el('span', '', `${pt ? 'Categoria / uso' : 'Category / use'} ${lineIndex + 1}`));
             lineHeading.append(button(pt ? 'Remover' : 'Remove', () => {
               group.lines = group.lines.filter((_item, index) => index !== lineIndex);
-              if (group.lines.length === 0) group.lines.push({ level: pt ? 'Geral' : 'General', spells: '' });
-              renderSpellGroups();
+              if (group.lines.length > 0) renderSpellGroups({ group: groupIndex, line: Math.min(lineIndex, group.lines.length - 1), control: 'spells' });
+              else renderSpellGroups({ group: groupIndex, control: 'heading' });
             }, true));
             const levelInput = inputText(line.level, pt ? 'Ex.: 3 usos/dia, Fase 1, Recarga 5–6' : 'e.g. 3 uses/day, Phase 1, Recharge 5–6');
+            levelInput.dataset.spellGroupIndex = String(groupIndex);
+            levelInput.dataset.spellLineIndex = String(lineIndex);
+            levelInput.dataset.spellControl = 'level';
             levelInput.addEventListener('input', () => { line.level = levelInput.value; });
-            const spellsInput = textareaInput(line.spells, pt ? 'Valores separados por vírgula' : 'Comma-separated values', 2);
+            const spellsInput = textareaInput(line.spells, pt ? 'Um valor por linha ou separados por vírgulas' : 'One value per line or comma-separated', 2);
+            spellsInput.dataset.spellGroupIndex = String(groupIndex);
+            spellsInput.dataset.spellLineIndex = String(lineIndex);
+            spellsInput.dataset.spellControl = 'spells';
             spellsInput.addEventListener('input', () => { line.spells = spellsInput.value; });
             lineCard.append(lineHeading,
               labeledControl(pt ? 'Categoria / uso' : 'Category / use', levelInput),
@@ -1041,17 +1059,22 @@ export class TemplateEditorView extends FileView {
           groupCard.append(linesRoot);
           groupCard.append(button(pt ? '+ Adicionar categoria / uso' : '+ Add category / use', () => {
             group.lines.push({ level: pt ? 'Geral' : 'General', spells: '' });
-            renderSpellGroups();
+            renderSpellGroups({ group: groupIndex, line: group.lines.length - 1, control: 'spells' });
           }, true));
           spellGroupsRoot?.append(groupCard);
         });
+        if (focus) {
+          const selector = `[data-spell-group-index="${focus.group}"]${focus.line === undefined ? '' : `[data-spell-line-index="${focus.line}"]`}[data-spell-control="${focus.control}"]`;
+          spellGroupsRoot.querySelector<HTMLElement>(selector)?.focus();
+        }
       };
       renderSpellGroups();
       form.append(spellGroupsRoot);
-      form.append(button(pt ? '+ Adicionar grupo' : '+ Add group', () => {
+      addSpellGroupButton = button(pt ? '+ Adicionar grupo' : '+ Add group', () => {
         spellGroups.push({ heading: '', lines: [{ level: pt ? 'Geral' : 'General', spells: '' }] });
-        renderSpellGroups();
-      }, true));
+        renderSpellGroups({ group: spellGroups.length - 1, control: 'heading' });
+      }, true);
+      form.append(addSpellGroupButton);
     }
 
     const error = el('p', 'statblock-forge__inline-field-editor-error');

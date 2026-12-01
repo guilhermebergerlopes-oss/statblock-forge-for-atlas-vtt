@@ -1962,6 +1962,8 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__spell-editor-groups { display: grid; gap: 0.65rem; min-width: 0; }
 .statblock-forge__spell-editor-group {
   display: grid;
+  align-content: start;
+  grid-auto-rows: max-content;
   gap: 0.55rem;
   min-width: 0;
   padding: 0.6rem;
@@ -1973,16 +1975,16 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.45rem;
-  align-items: end;
+  align-items: start;
   min-width: 0;
 }
-.statblock-forge__spell-editor-control { display: grid; gap: 0.2rem; min-width: 0; }
+.statblock-forge__spell-editor-control { display: grid; align-content: start; align-self: start; gap: 0.2rem; min-width: 0; }
 .statblock-forge__spell-editor-label { color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .statblock-forge__spell-editor-line {
   display: grid;
-  grid-template-columns: minmax(7rem, 0.42fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(7rem, 0.38fr) minmax(0, 1fr) auto;
   gap: 0.45rem;
-  align-items: end;
+  align-items: start;
   min-width: 0;
 }
 .statblock-forge__spell-editor .atlas-sb-pane-input {
@@ -1990,6 +1992,29 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   width: 100%;
   min-width: 0;
   max-width: 100%;
+}
+.statblock-forge__spell-editor :is(.statblock-forge__spell-editor-heading-input, .statblock-forge__spell-editor-level-input) {
+  display: block;
+  height: 2rem;
+  min-height: 2rem;
+  max-height: 2rem;
+  line-height: 1.25;
+  align-self: start;
+}
+.statblock-forge__spell-editor-line > .statblock-forge__spell-editor-remove { align-self: end; }
+.statblock-forge__spell-editor-values {
+  display: block;
+  min-height: 3.2rem;
+  resize: vertical;
+  white-space: pre-wrap;
+}
+.statblock-forge__spell-editor-empty {
+  margin: 0;
+  padding: 0.7rem;
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
 }
 .statblock-forge__spell-editor-remove {
   min-width: 2rem;
@@ -2408,6 +2433,31 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__statblock:not(.statblock-forge__help-example)
 .statblock-forge__preview-block.is-statblock-height-auto:not(.is-image)
 > :not(.statblock-forge__custom-border-frame):not(.statblock-forge__resize-handle):not(.statblock-forge__statblock-height-handle):not(.statblock-forge__section-select-handle):not(.statblock-forge__row-select-handle) {
+  align-self: start !important;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+/* Entries, Scores and Spells normally grow to fill a manually sized scroll
+   viewport. In Auto mode that flex growth feeds the existing Grid allocation
+   back into the intrinsic measurement and can prevent the block from shrinking. */
+.statblock-forge__statblock:not(.statblock-forge__help-example)
+.statblock-forge__preview-block.is-statblock-height-auto.is-forge-row-count-editable
+> :is(.statblock-forge__preview-entries, .statblock-forge__preview-scores, .statblock-forge__preview-spells) {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+/* Groups is wrapped by an inline-edit slot whose wrappers use display:contents,
+   so its rendered collection is a descendant rather than the block's direct
+   child. Reset its scroll/flex viewport in Auto mode as well. */
+.statblock-forge__statblock:not(.statblock-forge__help-example)
+.statblock-forge__preview-block.is-statblock-height-auto.is-forge-row-count-editable
+.statblock-forge__preview-spells {
+  display: grid;
+  flex: 0 0 auto !important;
   align-self: start !important;
   height: auto !important;
   max-height: none !important;
@@ -5044,6 +5094,14 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   display: grid;
   gap: 0.55rem;
   min-width: 0;
+}
+.statblock-forge__compendium-spell-empty {
+  margin: 0;
+  padding: 0.65rem;
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
 }
 .statblock-forge__compendium-spell-group {
   display: grid;
@@ -11054,4 +11112,29 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   background-color: color-mix(in srgb, var(--forge-postroll-classification-color, var(--interactive-accent)) 18%, var(--background-secondary));
   outline: 2px solid var(--forge-postroll-classification-color, var(--interactive-accent));
   outline-offset: 1px;
+}
+
+
+/* Groups editor: keep single-line fields at a stable height and align their tops. */
+.statblock-forge__statblock .statblock-forge__spell-editor .statblock-forge__spell-editor-group {
+  align-content: start;
+  grid-auto-rows: max-content;
+}
+.statblock-forge__statblock .statblock-forge__spell-editor .statblock-forge__spell-editor-group-heading {
+  align-items: start;
+}
+.statblock-forge__statblock .statblock-forge__spell-editor .statblock-forge__spell-editor-control {
+  align-content: start;
+  align-self: start;
+}
+.statblock-forge__statblock .statblock-forge__spell-editor :is(.statblock-forge__spell-editor-heading-input, .statblock-forge__spell-editor-level-input) {
+  height: 2rem;
+  min-height: 2rem;
+  max-height: 2rem;
+}
+.statblock-forge__statblock .statblock-forge__spell-editor .statblock-forge__spell-editor-line {
+  align-items: start;
+}
+.statblock-forge__statblock .statblock-forge__spell-editor .statblock-forge__spell-editor-line > .statblock-forge__spell-editor-remove {
+  align-self: end;
 }

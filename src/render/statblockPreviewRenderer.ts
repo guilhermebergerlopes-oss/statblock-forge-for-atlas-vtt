@@ -7187,6 +7187,11 @@ function renderGroups(
     const renderGroups = (focus?: { group: number; line?: number; control: 'heading' | 'level' | 'spells' }): void => {
       groupsRoot.replaceChildren();
 
+      if (groups.length === 0) {
+        const empty = pt ? 'Nenhum grupo. Adicione um grupo para começar.' : 'No groups yet. Add a group to get started.';
+        groupsRoot.append(markForgeUiText(element('p', 'statblock-forge__spell-editor-empty', empty), empty));
+      }
+
       groups.forEach((group, groupIndex) => {
         const card = element('section', 'statblock-forge__spell-editor-group');
         const groupHead = element('div', 'statblock-forge__spell-editor-group-heading');
@@ -7194,7 +7199,7 @@ function renderGroups(
         headingLabel.append(makeEditorLabel(pt ? 'Nome do grupo' : 'Group name'));
         const headingInput = groupIndex === 0 && primaryControl
           ? primaryControl
-          : element('input', 'atlas-sb-pane-input');
+          : element('input', 'atlas-sb-pane-input statblock-forge__spell-editor-heading-input');
         headingInput.type = 'text';
         headingInput.value = group.heading;
         headingInput.placeholder = pt ? 'Ex.: Habilidades ofensivas' : 'e.g. Offensive abilities';
@@ -7213,8 +7218,8 @@ function renderGroups(
         removeGroup.title = removeGroup.getAttribute('aria-label') ?? '';
         removeGroup.addEventListener('click', () => {
           groups.splice(groupIndex, 1);
-          if (groups.length === 0) groups.push({ heading: '', lines: [{ level: defaultLevel, spells: '' }] });
-          renderGroups({ group: Math.max(0, groupIndex - 1), control: 'heading' });
+          if (groups.length > 0) renderGroups({ group: Math.min(groupIndex, groups.length - 1), control: 'heading' });
+          else renderGroups();
         });
         groupHead.append(headingLabel, removeGroup);
         card.append(groupHead);
@@ -7223,7 +7228,7 @@ function renderGroups(
           const row = element('div', 'statblock-forge__spell-editor-line');
           const levelLabel = element('label', 'statblock-forge__spell-editor-control statblock-forge__spell-editor-level-control');
           levelLabel.append(makeEditorLabel(pt ? 'Uso / categoria' : 'Use / category'));
-          const levelInput = element('input', 'atlas-sb-pane-input');
+          const levelInput = element('input', 'atlas-sb-pane-input statblock-forge__spell-editor-level-input');
           levelInput.type = 'text';
           levelInput.value = line.level;
           levelInput.placeholder = pt ? 'Ex.: 3 usos/dia, Fase 1, Recarga 5–6' : 'e.g. 3 uses/day, Phase 1, Recharge 5–6';
@@ -7236,11 +7241,11 @@ function renderGroups(
 
           const valuesLabel = element('label', 'statblock-forge__spell-editor-control statblock-forge__spell-editor-names-control');
           valuesLabel.append(makeEditorLabel(pt ? 'Valores' : 'Values'));
-          const valuesInput = element('input', 'atlas-sb-pane-input');
-          valuesInput.type = 'text';
+          const valuesInput = element('textarea', 'atlas-sb-pane-input atlas-sb-pane-textarea statblock-forge__spell-editor-values');
+          valuesInput.rows = 2;
           valuesInput.value = line.spells;
-          valuesInput.placeholder = pt ? 'Ex.: Furtividade, Escalada, Natação' : 'e.g. Stealth, Climbing, Swimming';
-          valuesInput.setAttribute('aria-label', pt ? 'Nomes dos valores, separados por vírgula' : 'Value names, separated by commas');
+          valuesInput.placeholder = pt ? 'Um valor por linha ou separados por vírgulas' : 'One value per line or comma-separated';
+          valuesInput.setAttribute('aria-label', pt ? 'Valores do grupo, um por linha ou separados por vírgulas' : 'Group values, one per line or comma-separated');
           valuesInput.dataset.spellGroupIndex = String(groupIndex);
           valuesInput.dataset.spellLineIndex = String(lineIndex);
           valuesInput.dataset.spellControl = 'spells';
@@ -7269,7 +7274,11 @@ function renderGroups(
 
       if (focus) {
         const selector = `[data-spell-group-index="${focus.group}"]${focus.line === undefined ? '' : `[data-spell-line-index="${focus.line}"]`}[data-spell-control="${focus.control}"]`;
-        groupsRoot.querySelector<HTMLInputElement>(selector)?.focus();
+        const target = groupsRoot.querySelector<HTMLElement>(selector);
+        if (target) target.focus();
+        else if (groups.length === 0) addGroup.focus();
+      } else if (groups.length === 0) {
+        addGroup.focus();
       }
     };
 
@@ -7285,7 +7294,7 @@ function renderGroups(
     });
     addGroup.addEventListener('click', () => {
       groups.push({
-        heading: pt ? 'Grupo adicional' : 'Additional group',
+        heading: '',
         lines: [{ level: defaultLevel, spells: '' }],
       });
       renderGroups({ group: groups.length - 1, control: 'heading' });
@@ -7293,7 +7302,21 @@ function renderGroups(
 
     const persist = (): Promise<boolean> => {
       if (inFlight) return inFlight.then((saved) => saved ? persist() : false);
-      const nextValue = serializeInlineSpellGroups(groups, defaultLevel);
+      const nextValue = groups.length > 0 ? serializeInlineSpellGroups(groups, defaultLevel) : [];
+      if (groups.length === 0) {
+        const serialized = JSON.stringify(nextValue);
+        if (serialized === lastCommitted) return Promise.resolve(true);
+        error.hidden = true;
+        inFlight = runtime.setBaseValue(field.key, nextValue).then(() => {
+          lastCommitted = serialized;
+          return true;
+        }).catch((caught: unknown) => {
+          error.textContent = caught instanceof Error ? caught.message : String(caught);
+          error.hidden = false;
+          return false;
+        }).finally(() => { inFlight = null; });
+        return inFlight;
+      }
       if (!groups.some((group) => group.lines.some((line) => line.spells.trim().length > 0))) {
         if (!requireGroupValue) return Promise.resolve(true);
         error.textContent = pt ? 'Adicione pelo menos um valor antes de concluir.' : 'Add at least one value before finishing.';
@@ -7864,12 +7887,61 @@ function attachStatblockBlockAutoHeight(
   let pendingFrame = 0;
   let disposed = false;
   let observer: ResizeObserver | undefined;
+  let mutationObserver: MutationObserver | undefined;
+
+  // Collection renderers can contain their own scrollable descendants. Their
+  // scrollHeight may describe the entire overflow area rather than the height
+  // that the outer Field should occupy. Auto mode removes the outer collection
+  // viewport, so the rendered box is the reliable intrinsic measurement.
+  const measuresRenderedBoxOnly = ['entries', 'scores', 'spells', 'tags', 'pairs'].includes(block.type);
+
+  // Collection controls are not laid out consistently across renderers:
+  // Entries appends its Custom/Compendium row to the collection wrapper;
+  // Groups keeps that row beside a display:contents slot; List/Tags and Pairs
+  // mount it inside their inline editor; Scores/Tables has a separate Add row
+  // control and per-row action cells. Observe each action-bearing element
+  // directly so wrapped controls and editor transitions contribute to Auto
+  // height even when an intermediate slot has no measurable box.
+  const collectionActionSelector = [
+    '.statblock-forge__entry-actions',
+    '.statblock-forge__table-row-actions',
+    '.statblock-forge__preview-table-row-actions-cell',
+    '.statblock-forge__spell-editor-actions',
+  ].join(', ');
+  const currentIntrinsicSources = (): HTMLElement[] => {
+    const primarySources = block.type === 'spells'
+      ? [contentNode.querySelector<HTMLElement>('.statblock-forge__spell-editor')
+        ?? contentNode.querySelector<HTMLElement>('.statblock-forge__preview-spells')]
+        .filter((source): source is HTMLElement => Boolean(source))
+      : intrinsicSources;
+    const actionSources = measuresRenderedBoxOnly
+      ? Array.from(contentNode.querySelectorAll<HTMLElement>(collectionActionSelector))
+      : [];
+    return [...new Set([...primarySources, ...actionSources])];
+  };
+
+  const observeIntrinsicSources = (sources: readonly HTMLElement[]): void => {
+    if (!observer) return;
+    const activeSources = new Set(sources);
+    for (const previous of observedSources) {
+      if (activeSources.has(previous)) continue;
+      observer.unobserve(previous);
+      observedSources.delete(previous);
+    }
+    for (const source of sources) {
+      if (observedSources.has(source)) continue;
+      observedSources.add(source);
+      observer.observe(source);
+    }
+  };
+  const observedSources = new Set<HTMLElement>();
 
   const measure = (): void => {
     if (disposed) return;
     if (!node.isConnected) {
       disposed = true;
       observer?.disconnect();
+      mutationObserver?.disconnect();
       return;
     }
     const rootGrid = node.closest<HTMLElement>('.statblock-forge__statblock')
@@ -7877,11 +7949,25 @@ function attachStatblockBlockAutoHeight(
       ?? node.closest<HTMLElement>('.statblock-forge__preview-grid');
     if (!rootGrid) return;
     const geometry = readTemplateGridGeometry(rootGrid);
-    const intrinsicHeight = intrinsicSources.reduce((height, source) => {
-      if (source.hidden) return height;
-      const rectHeight = source.getBoundingClientRect().height;
-      return Math.max(height, rectHeight, source.scrollHeight || 0);
-    }, 0);
+    const sources = currentIntrinsicSources();
+    observeIntrinsicSources(sources);
+    const visibleRects = sources
+      .filter((source) => !source.hidden)
+      .map((source) => source.getBoundingClientRect())
+      .filter((rect) => rect.height > 0);
+    const maxRenderedHeight = visibleRects.reduce((height, rect) => Math.max(height, rect.height), 0);
+    // Collection controls can be siblings or descendants of the main content.
+    // Use their combined vertical extent rather than only the tallest element:
+    // this includes action rows below the content and controls that wrap onto
+    // another line, while never measuring the allocated Grid item itself.
+    const renderedVerticalExtent = measuresRenderedBoxOnly && visibleRects.length > 0
+      ? Math.max(...visibleRects.map((rect) => rect.bottom)) - Math.min(...visibleRects.map((rect) => rect.top))
+      : 0;
+    const intrinsicHeight = Math.max(
+      maxRenderedHeight,
+      renderedVerticalExtent,
+      measuresRenderedBoxOnly ? 0 : sources.reduce((height, source) => Math.max(height, source.hidden ? 0 : source.scrollHeight || 0), 0),
+    );
     const nextRows = rowsForIntrinsicContentHeight(
       intrinsicHeight,
       geometry.rowHeight,
@@ -7910,8 +7996,20 @@ function attachStatblockBlockAutoHeight(
 
   if (typeof ResizeObserver !== 'undefined') {
     observer = new ResizeObserver(scheduleMeasure);
-    for (const source of intrinsicSources) observer.observe(source);
+    observeIntrinsicSources(currentIntrinsicSources());
     observer.observe(node);
+  }
+  if (measuresRenderedBoxOnly && typeof MutationObserver !== 'undefined') {
+    // Collection editors and action rows are mounted on demand. Observe every
+    // Collection root so opening/closing editors, adding/removing rows, and
+    // changing visibility refreshes the measured source set for all types.
+    mutationObserver = new MutationObserver(scheduleMeasure);
+    mutationObserver.observe(contentNode, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'hidden'],
+    });
   }
   scheduleMeasure();
 }

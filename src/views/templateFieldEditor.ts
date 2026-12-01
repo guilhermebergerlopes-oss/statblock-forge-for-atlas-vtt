@@ -673,8 +673,7 @@ async function copyPostRollReferenceId(
       const temporaryInput = document.createElement('textarea');
       temporaryInput.value = id;
       temporaryInput.setAttribute('readonly', '');
-      temporaryInput.style.position = 'fixed';
-      temporaryInput.style.opacity = '0';
+      temporaryInput.setCssProps({ position: 'fixed', opacity: '0' });
       document.body.append(temporaryInput);
       temporaryInput.select();
       const copied = document.execCommand('copy');
@@ -983,7 +982,7 @@ function renderPostRollRulesEditor(
   }
   if (!groupsList.childElementCount) groupsList.append(el('small', 'statblock-forge__detail', translateForgeText('No named groups yet. Rules currently target the whole pool unless a group is selected.', language)));
   groupContent.append(groupsList);
-  groupContent.querySelectorAll('input').forEach((input) => { input.style.minWidth = '0'; });
+  groupContent.querySelectorAll('input').forEach((input) => input.setCssProps({ minWidth: '0' }));
   section.append(groupPanel);
 
   const rulesPanel = el('div', 'statblock-forge__post-roll-rule-section');
