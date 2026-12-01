@@ -1,4 +1,4 @@
-import { Menu, Notice, type App } from 'obsidian';
+import { Menu, Notice, TFile, type App } from 'obsidian';
 import type { ForgeTemplate } from '../templates/forgeTemplate.ts';
 import { loadForgeRestDiceSet, type ForgeRestDiceSet } from '../statblocks/restDiceRoller.ts';
 import { loadForgeAtlasCollectionDiceSet } from '../atlas/atlasCollectionDiceSet.ts';
@@ -15,6 +15,14 @@ import { combineWrittenAdvantage, withWrittenAdvantage, writtenAdvantage } from 
 import { FORGE_STATBLOCK_DICE_LINK_CLASS } from './statblockDiceLinkElement.ts';
 import { forgeFieldKeyForRollLink, GENERIC_FORGE_ROLL_LINK_FIELD_KEY } from './forgeRollLinkFieldKey.ts';
 import { dispatchDiceRollTogetherForgeRoll } from '../integration/diceRollTogetherRollBridge.ts';
+import { evaluatePostRollRules, isPostRollDieGroups, isPostRollRules, type PostRollRule, type PostRollRuleResult } from '../statblocks/postRollRules.ts';
+import { loadStatblockSource } from '../statblocks/statblockDataSources.ts';
+import { resolveDisplayedNumericFieldValues } from './previewValueModel.ts';
+import { resolveWhenEmptyNumericFieldValues } from '../templates/whenEmptyFallbackModel.ts';
+import { checkboxFieldsToUncheckAfterRoll, FORGE_DICE_ROLL_EXECUTED_EVENT } from '../statblocks/checkboxRollReset.ts';
+import { tableCellReferenceIndex } from '../statblocks/tableFormulaModel.ts';
+import type { ForgePostRollPresentation } from '../statblocks/atlasOffMapDiceRoller.ts';
+import type { RolledDie } from '../statblocks/atlasDiceEngine/diceFormula.ts';
 export { forgeFieldKeyForRollLink } from './forgeRollLinkFieldKey.ts';
 
 const LINK_CLASS = FORGE_STATBLOCK_DICE_LINK_CLASS;
@@ -295,6 +303,94 @@ function addStatblockRollHistoryItem(
     .onClick(() => showStatblockRollHistory(app, statblockPath, at, language)));
 }
 
+function postRollPresentationFromResults(
+  evaluation: ReturnType<typeof evaluatePostRollRules>,
+): ForgePostRollPresentation {
+  return {
+    successes: evaluation.successes,
+    netSuccesses: evaluation.netSuccesses,
+    diceCount: evaluation.diceCount,
+    remainingDice: evaluation.remainingDice,
+    consumedDice: evaluation.consumedDice,
+    rules: evaluation.rules.map((rule: PostRollRuleResult) => ({
+      id: rule.id,
+      type: rule.type,
+      successes: rule.successes,
+      detail: rule.detail,
+      ...(rule.groupName ? { groupName: rule.groupName } : {}),
+      ...(rule.visualClassification ? { visualClassification: { ...rule.visualClassification } } : {}),
+      ...(rule.cancelled ? { cancelled: true } : {}),
+      selectedDiceIndices: [...rule.selectedDiceIndices],
+      ...(rule.groups.length ? { groups: rule.groups.map((group) => [...group]) } : {}),
+      consumedDiceIndices: [...rule.consumedDiceIndices],
+      ...(rule.criticalSuccessDice !== undefined ? { criticalSuccessDice: rule.criticalSuccessDice } : {}),
+      ...(rule.normalSuccessDice !== undefined ? { normalSuccessDice: rule.normalSuccessDice } : {}),
+      ...(rule.failureDice !== undefined ? { failureDice: rule.failureDice } : {}),
+      ...(rule.criticalFailureDice !== undefined ? { criticalFailureDice: rule.criticalFailureDice } : {}),
+      ...(rule.modifications?.length ? { modifications: rule.modifications.map((item) => ({
+        ruleId: item.ruleId, operation: item.operation, before: item.before, after: item.after, detail: item.detail,
+      })) } : {}),
+      dieTrace: rule.dieTrace.map((item) => ({
+        dieIndex: item.dieIndex,
+        outcome: item.outcome,
+        reason: item.reason,
+        consumed: item.consumed,
+        ...(item.groupIndex !== undefined ? { groupIndex: item.groupIndex } : {}),
+        ...(item.classificationProtected ? { classificationProtected: true } : {}),
+        ...(item.classificationPriority !== undefined ? { classificationPriority: item.classificationPriority } : {}),
+      })),
+    })),
+  };
+}
+
+/** Evaluate the selected Dice Field's rules against the exact native result and current sheet Values. */
+async function evaluateNativePostRoll(
+  app: App,
+  template: ForgeTemplate,
+  statblockPath: string,
+  fieldKey: string | null,
+  rolls: readonly RolledDie[],
+): Promise<ForgePostRollPresentation | null> {
+  if (!fieldKey || !statblockPath) return null;
+  const field = template.fields.find((candidate) => candidate.key === fieldKey && candidate.type === 'dice');
+  if (!field || !Array.isArray(field.postRollRules) || field.postRollRules.length === 0) return null;
+  const rawGroups: unknown = field.postRollGroups ?? [];
+  if (!isPostRollDieGroups(rawGroups)) throw new Error(`Post-Roll Groups for ${field.label || field.key} are invalid.`);
+  const groups = rawGroups;
+  if (!isPostRollRules(field.postRollRules, groups)) {
+    throw new Error(`Post-Roll Rules for ${field.label || field.key} are invalid.`);
+  }
+  const file = app.vault.getAbstractFileByPath(statblockPath);
+  if (!(file instanceof TFile)) throw new Error('The statblock file is not available for native Post-Roll evaluation.');
+  const loaded = await loadStatblockSource(app, file, template);
+  const tableReferences = tableCellReferenceIndex(template.layout.blocks ?? []);
+  const numericValues = resolveDisplayedNumericFieldValues(
+    template.fields,
+    loaded.binding.data,
+    tableReferences,
+    loaded.binding.data,
+  );
+  // When Empty fallbacks are rendered as the visible value for an empty block,
+  // expose a numeric fallback to Post-Roll fieldValue() when that block has one
+  // unambiguous Number/Rating source. Keep the original statblock data untouched.
+  Object.assign(numericValues, resolveWhenEmptyNumericFieldValues(
+    template.layout.blocks ?? [],
+    template.fields,
+    loaded.binding.data,
+    template.lookups,
+  ));
+  const fieldValues: Record<string, number> = {};
+  for (const [key, value] of Object.entries(numericValues)) {
+    if (typeof value === 'number' && Number.isFinite(value)) fieldValues[key] = value;
+  }
+  return postRollPresentationFromResults(evaluatePostRollRules(
+    rolls,
+    field.postRollRules as PostRollRule[],
+    groups,
+    fieldValues,
+  ));
+}
+
 /**
  * Wires the Forge statblock's roll links to the Dice Tool exposed by an open
  * Atlas map. Atlas owns the roll history and visual event; Forge only supplies
@@ -349,6 +445,16 @@ export function attachForgeStatblockDiceRolling(
     const queued = takeNextRollModifiers(options.app, statblockKey);
     const forgeFieldKey = forgeFieldKeyForRollLink(link, options.template);
     const isLiveCharacterSheet = !options.templatePreview && !options.statblockPath.startsWith('template-preview:');
+    const notifyCheckboxesAfterRoll = (): void => {
+      if (!isLiveCharacterSheet) return;
+      const fieldKeys = checkboxFieldsToUncheckAfterRoll(formula, options.template.fields, forgeFieldKey);
+      if (fieldKeys.length === 0) return;
+      const EventConstructor = ownerWindow?.CustomEvent ?? CustomEvent;
+      root.dispatchEvent(new EventConstructor(FORGE_DICE_ROLL_EXECUTED_EVENT, {
+        bubbles: true,
+        detail: { fieldKeys },
+      }));
+    };
     if (queued.length === 0 && isLiveCharacterSheet) {
       // Set Dice bonuses (for example +5) are ordinary roll links, not Dice
       // Fields. Route them as a Template-bound generic link if the renderer did
@@ -359,7 +465,10 @@ export function attachForgeStatblockDiceRolling(
         ? options.template.fields.find((field) => field.key === forgeFieldKey)?.label
         : undefined) || (options.language === 'pt-BR' ? 'Rolagem da ficha' : 'Statblock roll');
       try {
-        if (await requestDiceRollTogetherFieldRoll(options.app, options.statblockPath, rollFieldKey, formula, fieldLabel, false, false, side ?? undefined)) return;
+        if (await requestDiceRollTogetherFieldRoll(options.app, options.statblockPath, rollFieldKey, formula, fieldLabel, false, false, side ?? undefined)) {
+          notifyCheckboxesAfterRoll();
+          return;
+        }
       } catch (error) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
         new Notice(options.language === 'pt-BR'
@@ -393,7 +502,10 @@ export function attachForgeStatblockDiceRolling(
         if (await requestDiceRollTogetherFieldRoll(
           options.app, options.statblockPath, forgeRollFieldKey, sharedFormula, fieldLabel,
           true, composition.prependTemplateDefaultDice,
-        )) return;
+        )) {
+          notifyCheckboxesAfterRoll();
+          return;
+        }
       } catch (error) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
         new Notice(options.language === 'pt-BR'
@@ -426,8 +538,30 @@ export function attachForgeStatblockDiceRolling(
         tokenName: options.statblockName,
         abilityName: abilityNameFor(link),
       }, set, side, collectionSet);
-      if (attempt.engine === 'forge' && attempt.details) {
-        new ForgeDiceRollResultModal(options.app, attempt.details, options.language).open();
+      if (attempt.details) {
+        let details = attempt.details;
+        try {
+          const postRoll = await evaluateNativePostRoll(
+            options.app, options.template, options.statblockPath, forgeFieldKey, details.rolls,
+          );
+          if (postRoll) details = { ...details, postRoll };
+        } catch (error) {
+          new Notice(options.language === 'pt-BR'
+            ? `A rolagem foi realizada, mas as regras pós-rolagem não puderam ser avaliadas: ${error instanceof Error ? error.message : String(error)}`
+            : `The roll succeeded, but Post-Roll rules could not be evaluated: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (attempt.engine === 'forge' || details.postRoll) {
+          const summaryOnly = attempt.engine === 'atlas';
+          new ForgeDiceRollResultModal(
+            options.app,
+            details,
+            options.language,
+            summaryOnly
+              ? (options.language === 'pt-BR' ? 'Resultados pós-rolagem calculados pelo Statblock Forge' : 'Post-Roll results calculated by Statblock Forge')
+              : undefined,
+            summaryOnly,
+          ).open();
+        }
       }
       if (!attempt.available) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
@@ -446,6 +580,8 @@ export function attachForgeStatblockDiceRolling(
         new Notice(options.language === 'pt-BR'
           ? (detail ? `A rolagem não foi executada: ${detail}` : (localRoll ? 'O Forge não conseguiu executar esta fórmula de dados.' : 'O Atlas não conseguiu executar esta fórmula de dados.'))
           : (detail || (localRoll ? 'Forge could not roll this dice formula.' : 'Atlas could not roll this dice formula.')));
+      } else {
+        notifyCheckboxesAfterRoll();
       }
     } catch (error) {
       restoreNextRollModifiers(options.app, statblockKey, queued);

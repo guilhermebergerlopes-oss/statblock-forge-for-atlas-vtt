@@ -213,10 +213,13 @@ function normalizeBlockAppearance(value) {
   const typographyNumeric = [
     ["fontSize", 8, 48],
     ["letterSpacing", -1, 8],
+    ["lineHeight", 0.8, 3],
     ["labelFontSize", 8, 48],
     ["labelLetterSpacing", -1, 8],
+    ["labelLineHeight", 0.8, 3],
     ["valueFontSize", 8, 48],
-    ["valueLetterSpacing", -1, 8]
+    ["valueLetterSpacing", -1, 8],
+    ["valueLineHeight", 0.8, 3]
   ];
   for (const [key, min, max] of [...numeric2, ...typographyNumeric]) {
     const parsed = clamp(record2[key], min, max);
@@ -311,16 +314,19 @@ function buildBlockAppearanceCss(appearance) {
     ["fontStyle", "--forge-block-font-style", String],
     ["textDecoration", "--forge-block-text-decoration", String],
     ["letterSpacing", "--forge-block-letter-spacing", (value) => `${value}px`],
+    ["lineHeight", "--forge-block-line-height", String],
     ["labelFontSize", "--forge-block-label-font-size", (value) => `${value}px`],
     ["labelFontWeight", "--forge-block-label-font-weight", String],
     ["labelFontStyle", "--forge-block-label-font-style", String],
     ["labelTextDecoration", "--forge-block-label-text-decoration", String],
     ["labelLetterSpacing", "--forge-block-label-letter-spacing", (value) => `${value}px`],
+    ["labelLineHeight", "--forge-block-label-line-height", String],
     ["valueFontSize", "--forge-block-value-font-size", (value) => `${value}px`],
     ["valueFontWeight", "--forge-block-value-font-weight", String],
     ["valueFontStyle", "--forge-block-value-font-style", String],
     ["valueTextDecoration", "--forge-block-value-text-decoration", String],
-    ["valueLetterSpacing", "--forge-block-value-letter-spacing", (value) => `${value}px`]
+    ["valueLetterSpacing", "--forge-block-value-letter-spacing", (value) => `${value}px`],
+    ["valueLineHeight", "--forge-block-value-line-height", String]
   ];
   for (const [key, variable, format] of typographyVariables) {
     const value = appearance[key];
@@ -901,6 +907,1561 @@ function setCountersPerRow(layout, blockId, value) {
   return true;
 }
 
+// src/statblocks/postRollRules.ts
+var MAX_POST_ROLL_GROUP_SOURCE_DEPTH = 4;
+var MAX_POST_ROLL_GROUP_SOURCE_NODES = 32;
+function postRollDieGroupSourceGroupIds(source) {
+  if (!source) return [];
+  if ("groupId" in source) return [source.groupId];
+  if ("ruleId" in source) return [];
+  return source.clauses.flatMap((clause) => postRollDieGroupSourceGroupIds(clause));
+}
+function postRollDieGroupSourceRuleClauses(source, groups, visited = /* @__PURE__ */ new Set()) {
+  if (!source) return [];
+  if ("ruleId" in source) return [source];
+  if ("groupId" in source) {
+    if (visited.has(source.groupId)) return [];
+    const nextVisited = new Set(visited);
+    nextVisited.add(source.groupId);
+    const referenced = groups.find((group) => group.id === source.groupId);
+    return referenced ? postRollDieGroupSourceRuleClauses(referenced.source, groups, nextVisited) : [];
+  }
+  return source.clauses.flatMap((clause) => postRollDieGroupSourceRuleClauses(clause, groups, visited));
+}
+function resolvePostRollVisualClassificationForDie(rules, dieIndex) {
+  if (!Number.isSafeInteger(dieIndex) || dieIndex < 0) return void 0;
+  let winner;
+  let winnerPriority = Number.NEGATIVE_INFINITY;
+  for (const rule of rules) {
+    const classification = rule.visualClassification;
+    if (!classification) continue;
+    const matches = classification.outcomes?.length ? (rule.dieTrace ?? []).some((trace) => trace.dieIndex === dieIndex && classification.outcomes.includes(trace.outcome)) : (rule.selectedDiceIndices ?? []).includes(dieIndex);
+    if (!matches) continue;
+    const priority = classification.priority ?? 0;
+    if (priority > winnerPriority) {
+      winner = { label: classification.label, color: classification.color, ...classification.priority !== void 0 ? { priority: classification.priority } : {} };
+      winnerPriority = priority;
+    }
+  }
+  return winner;
+}
+var DEFAULT_POST_ROLL_OUTCOME_PRIORITY = Object.freeze([
+  "critical-success",
+  "critical-failure",
+  "success",
+  "failure"
+]);
+function createDefaultPostRollRule(type, id, targetRuleId = "") {
+  switch (type) {
+    case "success-count":
+      return { id, type, consumeDice: false, when: { operator: ">=", value: 6 }, successesPerDie: 1 };
+    case "cancel-successes":
+      return { id, type, consumeDice: false, successWhen: { operator: ">=", value: 6 }, failureWhen: { operator: "=", value: 1 }, successesPerSuccess: 1, cancelsPerFailure: 1 };
+    case "matching-sets":
+      return { id, type, consumeDice: false, matchSize: 2, face: null, successesPerSet: 1 };
+    case "sum-combination":
+      return { id, type, consumeDice: false, target: 10, successesPerGroup: 1, searchBudget: DEFAULT_SUM_SEARCH_BUDGET };
+    case "total-threshold":
+      return { id, type, consumeDice: false, target: 10, step: 4, successesPerStep: 1 };
+    case "highest-lowest":
+      return { id, type, consumeDice: false, pick: "highest", when: { operator: ">=", value: 6 }, successes: 1 };
+    case "sequence":
+      return { id, type, consumeDice: false, length: 3, direction: "ascending", successesPerSequence: 1, selection: "first-rolled" };
+    case "critical-outcomes":
+      return {
+        id,
+        type,
+        consumeDice: false,
+        criticalSuccessWhen: { operator: ">=", value: 10 },
+        successWhen: { operator: ">=", value: 8 },
+        failureWhen: { operator: "<=", value: 2 },
+        criticalFailureWhen: { operator: "<=", value: 1 },
+        criticalSuccessesPerDie: 2,
+        successesPerDie: 1,
+        failurePenaltyPerDie: 1,
+        criticalFailurePenaltyPerDie: 2
+      };
+    case "result-modifier":
+      return { id, type, consumeDice: false, targetRuleId, operation: "add", value: 1 };
+  }
+}
+var MAX_RULES = 12;
+var MAX_TARGET = 1e5;
+var MAX_SUCCESS_VALUE = 1e3;
+var DEFAULT_SUM_SEARCH_BUDGET = 5e4;
+var MIN_SUM_SEARCH_BUDGET = 100;
+var MAX_SUM_SEARCH_BUDGET = 5e5;
+var RULE_ID_PATTERN = /^[A-Za-z0-9_-]{1,40}$/;
+function isRecord2(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function isPostRollVisualClassification(value) {
+  return isRecord2(value) && Object.keys(value).every((key) => key === "label" || key === "color" || key === "priority" || key === "outcomes") && typeof value.label === "string" && value.label.trim().length > 0 && value.label.trim().length <= 40 && typeof value.color === "string" && /^#[0-9a-fA-F]{6}$/.test(value.color) && (value.priority === void 0 || isInt(value.priority, -100, 100)) && (value.outcomes === void 0 || Array.isArray(value.outcomes) && value.outcomes.length > 0 && value.outcomes.every((outcome) => DEFAULT_POST_ROLL_OUTCOME_PRIORITY.includes(outcome)) && new Set(value.outcomes).size === value.outcomes.length);
+}
+function legacyVisualClassification(value) {
+  if (!value) return void 0;
+  const legacy = {
+    messy: { label: "Messy critical", color: "#D97706", outcomes: ["critical-success"] },
+    clean: { label: "Clean critical", color: "#16A34A", outcomes: ["critical-success"] },
+    bestial: { label: "Bestial failure", color: "#DC2626", outcomes: ["critical-failure"] }
+  };
+  return legacy[value];
+}
+function isInt(value, min, max) {
+  return Number.isSafeInteger(value) && Number(value) >= min && Number(value) <= max;
+}
+function isNumericInput(value, previousIds, min, max, groups = [], integer = false, previousRules) {
+  if (typeof value === "number") return Number.isFinite(value) && value >= min && value <= max && (!integer || Number.isSafeInteger(value));
+  if (!isRecord2(value) || Object.keys(value).length !== 1) return false;
+  if (typeof value.ruleResult === "string") {
+    return RULE_ID_PATTERN.test(value.ruleResult) && previousIds.has(value.ruleResult);
+  }
+  if (typeof value.expression !== "string" || !value.expression.trim() || value.expression.length > POST_ROLL_EXPRESSION_MAX_LENGTH) return false;
+  return isValidPostRollNumericExpression(value.expression, previousIds, groups, integer, previousRules);
+}
+function isComparison(value, previousIds, groups = [], previousRules) {
+  return isRecord2(value) && Object.keys(value).length === 2 && ["=", "<", "<=", ">", ">="].includes(String(value.operator)) && isNumericInput(value.value, previousIds, -MAX_TARGET, MAX_TARGET, groups, false, previousRules);
+}
+function isConditionInput(value, previousIds, groups = [], previousRules) {
+  if (isComparison(value, previousIds, groups, previousRules)) return true;
+  if (!isRecord2(value) || Object.keys(value).some((key) => !["join", "conditions"].includes(key)) || value.join !== "all" && value.join !== "any" || !Array.isArray(value.conditions) || value.conditions.length < 2 || value.conditions.length > 8) return false;
+  return value.conditions.every((condition) => isComparison(condition, previousIds, groups, previousRules));
+}
+function isValidOutcomePriority(value) {
+  return Array.isArray(value) && value.length === DEFAULT_POST_ROLL_OUTCOME_PRIORITY.length && value.every((item) => DEFAULT_POST_ROLL_OUTCOME_PRIORITY.includes(item)) && new Set(value).size === DEFAULT_POST_ROLL_OUTCOME_PRIORITY.length;
+}
+function isPostRollDieFilter(value) {
+  if (!isRecord2(value)) return false;
+  const keys = Object.keys(value);
+  if (keys.some((key) => !["minValue", "maxValue", "dieSides", "dieNames", "dieLabels"].includes(key))) return false;
+  if (value.minValue !== void 0 && !isInt(value.minValue, -MAX_TARGET, MAX_TARGET)) return false;
+  if (value.maxValue !== void 0 && !isInt(value.maxValue, -MAX_TARGET, MAX_TARGET)) return false;
+  if (typeof value.minValue === "number" && typeof value.maxValue === "number" && value.minValue > value.maxValue) return false;
+  if (value.dieSides !== void 0 && (!Array.isArray(value.dieSides) || value.dieSides.length < 1 || value.dieSides.length > 16 || value.dieSides.some((side) => !isInt(side, 2, 1e3)) || new Set(value.dieSides).size !== value.dieSides.length)) return false;
+  for (const key of ["dieNames", "dieLabels"]) {
+    const list2 = value[key];
+    if (list2 !== void 0 && (!Array.isArray(list2) || list2.length < 1 || list2.length > 16 || list2.some((entry) => typeof entry !== "string" || !entry.trim() || entry.length > 40 || /[\u0000-\u001f\u007f]/.test(entry)) || new Set(list2.map((entry) => entry.toLocaleLowerCase())).size !== list2.length)) return false;
+  }
+  return true;
+}
+var MAX_POST_ROLL_GROUPS = 8;
+var POST_ROLL_DIE_OUTCOMES = [
+  "filtered-out",
+  "neutral",
+  "matched",
+  "not-matched",
+  "success",
+  "failure",
+  "success-and-failure",
+  "grouped",
+  "not-grouped",
+  "not-selected",
+  "selected",
+  "below-threshold",
+  "critical-success",
+  "critical-failure",
+  "group-excluded",
+  "group-condition-excluded",
+  "group-source-excluded",
+  "group-expression-excluded"
+];
+var POST_ROLL_EXPRESSION_MAX_LENGTH = 500;
+var POST_ROLL_EXPRESSION_MAX_TOKENS = 256;
+var POST_ROLL_EXPRESSION_MAX_VALUE = 1e9;
+function postRollExpressionFieldIds(expression) {
+  if (!expression) return [];
+  const ids = /* @__PURE__ */ new Set();
+  const pattern = /\bfieldValue\s*\(\s*["']([A-Za-z0-9_-]{1,100})["']\s*\)/gi;
+  for (const match of expression.matchAll(pattern)) ids.add(match[1]);
+  return [...ids];
+}
+function postRollDieGroupExpressionRuleIds(expression) {
+  if (!expression) return [];
+  const ids = /* @__PURE__ */ new Set();
+  const pattern = /\b(?:ruleResult|ruleSelected|ruleConsumed|ruleOutcome|ruleSelectedCount|ruleConsumedCount|ruleRemainingCount|ruleInputCount|ruleGroupCount)\s*\(\s*["']([A-Za-z0-9_-]{1,40})["']/g;
+  for (const match of expression.matchAll(pattern)) ids.add(match[1]);
+  const outcomePattern = /\b(?:groupOutcomeCount|groupOutcomeScore)\s*\(\s*["'][A-Za-z0-9_-]{1,40}["']\s*,\s*["']([A-Za-z0-9_-]{1,40})["']/g;
+  for (const match of expression.matchAll(outcomePattern)) ids.add(match[1]);
+  return [...ids];
+}
+function postRollDieGroupExpressionMatchingSetRuleIds(expression) {
+  if (!expression) return [];
+  const ids = /* @__PURE__ */ new Set();
+  const pattern = /\bruleGroupCount\s*\(\s*["']([A-Za-z0-9_-]{1,40})["']/g;
+  for (const match of expression.matchAll(pattern)) ids.add(match[1]);
+  return [...ids];
+}
+function postRollDieGroupExpressionOutcomeRuleIds(expression) {
+  if (!expression) return [];
+  const ids = /* @__PURE__ */ new Set();
+  const pattern = /\b(?:groupOutcomeCount|groupOutcomeScore)\s*\(\s*["'][A-Za-z0-9_-]{1,40}["']\s*,\s*["']([A-Za-z0-9_-]{1,40})["']/g;
+  for (const match of expression.matchAll(pattern)) ids.add(match[1]);
+  return [...ids];
+}
+function postRollDieGroupExpressionGroupIds(expression) {
+  if (!expression) return [];
+  const ids = /* @__PURE__ */ new Set();
+  const single = /\b(?:groupCount|groupSum|groupAvg|groupAverage|groupMin|groupMax|groupMedian|groupContains|groupOutcomeCount|groupOutcomeScore)\s*\(\s*["']([A-Za-z0-9_-]{1,40})["']/g;
+  const pairs = /\b(?:groupIntersectionCount|groupUnionCount|groupDifferenceCount|groupSymmetricDifferenceCount|groupIntersectionSum|groupUnionSum|groupDifferenceSum)\s*\(\s*["']([A-Za-z0-9_-]{1,40})["']\s*,\s*["']([A-Za-z0-9_-]{1,40})["']/g;
+  for (const match of expression.matchAll(single)) ids.add(match[1]);
+  for (const match of expression.matchAll(pairs)) {
+    ids.add(match[1]);
+    ids.add(match[2]);
+  }
+  return [...ids];
+}
+function isValidPostRollNumericExpression(expression, previousIds, groups, integer = false, previousRules) {
+  if (!expression.trim() || expression.length > POST_ROLL_EXPRESSION_MAX_LENGTH || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(expression)) return false;
+  const directRuleIds = postRollDieGroupExpressionRuleIds(expression);
+  if (directRuleIds.some((id) => !previousIds.has(id))) return false;
+  const outcomeRuleIds = postRollDieGroupExpressionOutcomeRuleIds(expression);
+  if (outcomeRuleIds.some((id) => previousRules?.get(id)?.type !== "critical-outcomes")) return false;
+  const matchingSetRuleIds = postRollDieGroupExpressionMatchingSetRuleIds(expression);
+  if (matchingSetRuleIds.some((id) => previousRules?.get(id)?.type !== "matching-sets")) return false;
+  const groupIds = postRollDieGroupExpressionGroupIds(expression);
+  const groupById = new Map(groups.map((group) => [group.id, group]));
+  if (groupIds.some((id) => !groupById.has(id))) return false;
+  const dependencies = [...new Set(groupIds.flatMap((id) => postRollDieGroupDependencyRuleIds(id, groups)))];
+  if (dependencies.some((id) => !previousIds.has(id))) return false;
+  const fakeResults = /* @__PURE__ */ new Map();
+  for (const id of [.../* @__PURE__ */ new Set([...directRuleIds, ...dependencies])]) fakeResults.set(id, {
+    id,
+    type: outcomeRuleIds.includes(id) ? "critical-outcomes" : matchingSetRuleIds.includes(id) ? "matching-sets" : "success-count",
+    successes: 2,
+    detail: "",
+    consumedDice: 0,
+    scopeDiceIndices: [],
+    inputDice: 2,
+    remainingDice: 2,
+    selectedDiceIndices: matchingSetRuleIds.includes(id) ? [0, 1] : [],
+    consumedDiceIndices: [],
+    groups: matchingSetRuleIds.includes(id) ? [[0, 1]] : [],
+    consideredDice: 2,
+    filteredOutDiceIndices: [],
+    dieTrace: outcomeRuleIds.includes(id) ? [
+      { dieIndex: 0, outcome: "success", reason: "validation", consumed: false },
+      { dieIndex: 1, outcome: "failure", reason: "validation", consumed: false }
+    ] : [],
+    ...outcomeRuleIds.includes(id) ? { outcomeValues: { "critical-success": 2, success: 1, failure: -1, "critical-failure": -2 } } : {}
+  });
+  const result = evaluatePostRollExpression(expression, {
+    ruleResults: fakeResults,
+    fieldValues: new Map(postRollExpressionFieldIds(expression).map((id) => [id, 1])),
+    groupValues: (id) => groupById.has(id) ? { indices: [0, 1], values: [3, 4] } : null,
+    allowPerDie: false
+  });
+  return typeof result === "number" && Number.isFinite(result) && Math.abs(result) <= POST_ROLL_EXPRESSION_MAX_VALUE && result >= -MAX_TARGET && result <= MAX_TARGET && (!integer || Number.isSafeInteger(result));
+}
+function evaluatePostRollExpression(source, context) {
+  const text4 = source.trim();
+  if (!text4 || text4.length > POST_ROLL_EXPRESSION_MAX_LENGTH) return null;
+  const tokens = [];
+  const pattern = /\s*(?:(\d+(?:\.\d+)?|\.\d+)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(true|false)\b|([A-Za-z_][A-Za-z0-9_.]*)|(>=|<=|==|!=|&&|\|\||[,()?+:\-*/%<>!]))/gyi;
+  let offset = 0;
+  while (offset < text4.length) {
+    pattern.lastIndex = offset;
+    const match = pattern.exec(text4);
+    if (!match || match.index !== offset) return null;
+    if (match[1] !== void 0) tokens.push({ type: "number", value: Number(match[1]) });
+    else if (match[2] !== void 0) {
+      let value = match[2];
+      if (value.startsWith('"')) {
+        try {
+          value = JSON.parse(value);
+        } catch {
+          return null;
+        }
+      } else {
+        value = value.slice(1, -1).replace(/\\([\\'])/g, "$1").replace(/\\n/g, "\n");
+      }
+      tokens.push({ type: "string", value });
+    } else if (match[3] !== void 0) tokens.push({ type: "boolean", value: match[3].toLowerCase() === "true" });
+    else if (match[4] !== void 0) tokens.push({ type: "name", value: match[4] });
+    else if (match[5] !== void 0) tokens.push({ type: "operator", value: match[5] });
+    offset = pattern.lastIndex;
+    if (tokens.length > POST_ROLL_EXPRESSION_MAX_TOKENS) return null;
+  }
+  tokens.push({ type: "end", value: "" });
+  let cursor = 0;
+  const peek = () => tokens[cursor] ?? { type: "end", value: "" };
+  const take = () => tokens[cursor++] ?? { type: "end", value: "" };
+  const operator = () => peek().type === "operator" ? String(peek().value) : "";
+  const consume = (expected) => {
+    if (operator() !== expected) return false;
+    take();
+    return true;
+  };
+  const bounded = (value) => Number.isFinite(value) && Math.abs(value) <= POST_ROLL_EXPRESSION_MAX_VALUE ? value : null;
+  const truthy = (value) => typeof value === "boolean" ? value : typeof value === "number" && value !== 0;
+  const readRule = (id) => context.ruleResults.get(id);
+  const logicalOr = () => {
+    let value = logicalAnd();
+    while (value !== null && consume("||")) {
+      const right = logicalAnd();
+      if (right === null) return null;
+      value = truthy(value) || truthy(right);
+    }
+    return value;
+  };
+  const conditional = () => {
+    const condition = logicalOr();
+    if (condition === null || !consume("?")) return condition;
+    const whenTrue = conditional();
+    if (whenTrue === null || !consume(":")) return null;
+    const whenFalse = conditional();
+    return whenFalse === null ? null : truthy(condition) ? whenTrue : whenFalse;
+  };
+  const parseStringArgs = (count) => {
+    const args = [];
+    if (operator() !== ")") {
+      for (; ; ) {
+        const value = conditional();
+        if (value === null) return null;
+        args.push(value);
+        if (!consume(",")) break;
+      }
+    }
+    if (!consume(")") || args.length !== count || args.some((value) => typeof value !== "string")) return null;
+    return args;
+  };
+  const callRuleFunction = (name) => {
+    if (name === "ruleresult" || name === "ruleselected" || name === "ruleconsumed" || name === "ruleselectedcount" || name === "ruleconsumedcount" || name === "ruleremainingcount" || name === "ruleinputcount") {
+      const args = parseStringArgs(1);
+      if (!args) return null;
+      const result2 = readRule(args[0]);
+      if (!result2) return null;
+      if (name === "ruleresult") return bounded(result2.successes);
+      if (name === "ruleselected") return context.allowPerDie === false || context.dieIndex === void 0 ? null : result2.selectedDiceIndices.includes(context.dieIndex);
+      if (name === "ruleconsumed") return context.allowPerDie === false || context.dieIndex === void 0 ? null : result2.consumedDiceIndices.includes(context.dieIndex);
+      if (name === "ruleselectedcount") return bounded(result2.selectedDiceIndices.length);
+      if (name === "ruleconsumedcount") return bounded(result2.consumedDice);
+      if (name === "ruleremainingcount") return bounded(result2.remainingDice);
+      return bounded(result2.inputDice);
+    }
+    if (name === "rulegroupcount") {
+      const args = parseStringArgs(2);
+      if (!args || context.allowPerDie === false || context.dieIndex === void 0) return null;
+      const result2 = readRule(args[0]);
+      if (!result2 || result2.type !== "matching-sets") return null;
+      const matchingSet = result2.groups.find((indices) => indices.includes(context.dieIndex));
+      if (!matchingSet) return 0;
+      const label = args[1].toLocaleLowerCase();
+      return bounded(matchingSet.filter((index) => context.dieByIndex?.(index)?.label?.toLocaleLowerCase() === label).length);
+    }
+    if (name === "fieldvalue") {
+      const args = parseStringArgs(1);
+      if (!args) return null;
+      const value = context.fieldValues?.get(args[0]);
+      return typeof value === "number" && Number.isFinite(value) ? bounded(value) : null;
+    }
+    if (name === "ruleoutcome") {
+      const args = parseStringArgs(2);
+      if (!args || !POST_ROLL_DIE_OUTCOMES.includes(args[1])) return null;
+      if (context.allowPerDie === false || context.dieIndex === void 0) return null;
+      const trace = readRule(args[0])?.dieTrace.find((item) => item.dieIndex === context.dieIndex);
+      return trace ? trace.outcome === args[1] : false;
+    }
+    const singleGroupFunctions = /* @__PURE__ */ new Set(["groupcount", "groupsum", "groupavg", "groupaverage", "groupmin", "groupmax", "groupmedian", "groupcontains"]);
+    if (singleGroupFunctions.has(name)) {
+      const args = parseStringArgs(1);
+      if (!args) return null;
+      const group = context.groupValues?.(args[0]);
+      if (!group || group.indices.length !== group.values.length) return null;
+      if (name === "groupcontains") return context.allowPerDie === false || context.dieIndex === void 0 ? null : group.indices.includes(context.dieIndex);
+      if (name === "groupcount") return bounded(group.indices.length);
+      const sum2 = group.values.reduce((total, value) => total + value, 0);
+      if (name === "groupsum") return bounded(sum2);
+      if (group.values.length === 0) return null;
+      const values = [...group.values].sort((left, right) => left - right);
+      if (name === "groupavg" || name === "groupaverage") return bounded(sum2 / values.length);
+      if (name === "groupmin") return bounded(values[0]);
+      if (name === "groupmax") return bounded(values[values.length - 1]);
+      const middle = Math.floor(values.length / 2);
+      return bounded(values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2);
+    }
+    if (name === "groupoutcomecount" || name === "groupoutcomescore") {
+      const args = parseStringArgs(name === "groupoutcomecount" ? 3 : 2);
+      if (!args) return null;
+      const group = context.groupValues?.(args[0]);
+      const result2 = readRule(args[1]);
+      if (!group || !result2 || result2.type !== "critical-outcomes" || !result2.outcomeValues) return null;
+      const members = new Set(group.indices);
+      if (name === "groupoutcomecount") {
+        const outcome = args[2];
+        if (!DEFAULT_POST_ROLL_OUTCOME_PRIORITY.includes(outcome)) return null;
+        return bounded(result2.dieTrace.filter((trace) => members.has(trace.dieIndex) && trace.outcome === outcome).length);
+      }
+      const scoreByOutcome = result2.outcomeValues;
+      const total = result2.dieTrace.reduce((sum2, trace) => {
+        return members.has(trace.dieIndex) && trace.outcome in scoreByOutcome ? sum2 + scoreByOutcome[trace.outcome] : sum2;
+      }, 0);
+      return bounded(total);
+    }
+    const setGroupFunctions = /* @__PURE__ */ new Set([
+      "groupintersectioncount",
+      "groupunioncount",
+      "groupdifferencecount",
+      "groupsymmetricdifferencecount",
+      "groupintersectionsum",
+      "groupunionsum",
+      "groupdifferencesum"
+    ]);
+    if (setGroupFunctions.has(name)) {
+      const args = parseStringArgs(2);
+      if (!args) return null;
+      const left = context.groupValues?.(args[0]);
+      const right = context.groupValues?.(args[1]);
+      if (!left || !right || left.indices.length !== left.values.length || right.indices.length !== right.values.length) return null;
+      const leftValues = new Map(left.indices.map((index, position) => [index, left.values[position]]));
+      const rightValues = new Map(right.indices.map((index, position) => [index, right.values[position]]));
+      const leftIds = new Set(left.indices);
+      const rightIds = new Set(right.indices);
+      let selected;
+      if (name.startsWith("groupintersection")) selected = [...leftIds].filter((index) => rightIds.has(index));
+      else if (name.startsWith("groupunion")) selected = [.../* @__PURE__ */ new Set([...leftIds, ...rightIds])];
+      else if (name.startsWith("groupsymmetric")) selected = [.../* @__PURE__ */ new Set([...leftIds, ...rightIds])].filter((index) => leftIds.has(index) !== rightIds.has(index));
+      else selected = [...leftIds].filter((index) => !rightIds.has(index));
+      selected.sort((a, b) => a - b);
+      if (name.endsWith("count")) return bounded(selected.length);
+      const valueByIndex = new Map([...rightValues, ...leftValues]);
+      return bounded(selected.reduce((total, index) => total + (valueByIndex.get(index) ?? 0), 0));
+    }
+    return null;
+  };
+  const primary = () => {
+    const token = take();
+    if (token.type === "number") return bounded(Number(token.value));
+    if (token.type === "boolean" || token.type === "string") return token.value;
+    if (token.type === "name") {
+      const rawName = String(token.value);
+      const name = rawName.toLowerCase();
+      if (consume("(")) {
+        if (["floor", "ceil", "round", "abs", "min", "max"].includes(name)) {
+          const args = [];
+          if (operator() !== ")") {
+            for (; ; ) {
+              const argument = conditional();
+              if (argument === null) return null;
+              args.push(argument);
+              if (!consume(",")) break;
+            }
+          }
+          if (!consume(")") || args.length === 0 || args.some((value2) => typeof value2 !== "number")) return null;
+          const numbers = args;
+          if (name !== "min" && name !== "max" && numbers.length !== 1) return null;
+          const value = name === "floor" ? Math.floor(numbers[0]) : name === "ceil" ? Math.ceil(numbers[0]) : name === "round" ? Math.round(numbers[0]) : name === "abs" ? Math.abs(numbers[0]) : name === "min" ? Math.min(...numbers) : Math.max(...numbers);
+          return bounded(value);
+        }
+        return callRuleFunction(name);
+      }
+      if (name.startsWith("die.")) {
+        if (context.allowPerDie === false || !context.die || context.dieIndex === void 0) return null;
+        if (name === "die.value") return bounded(context.die.value);
+        if (name === "die.index") return bounded(context.dieIndex);
+        if (name === "die.sides" || name === "die.max") return bounded(context.die.max);
+        if (name === "die.min") return bounded(context.die.min ?? 1);
+        if (name === "die.label") return context.die.label ?? "";
+        if (name === "die.name") return context.die.name ?? context.die.die;
+      }
+      return null;
+    }
+    if (token.type === "operator" && token.value === "(") {
+      const value = conditional();
+      return value !== null && consume(")") ? value : null;
+    }
+    return null;
+  };
+  const unary = () => {
+    const op = operator();
+    if (op === "+" || op === "-" || op === "!") {
+      take();
+      const value = unary();
+      if (value === null) return null;
+      if (op === "!") return !truthy(value);
+      if (typeof value !== "number") return null;
+      return bounded(op === "-" ? -value : value);
+    }
+    return primary();
+  };
+  const product = () => {
+    let value = unary();
+    while (value !== null && ["*", "/", "%"].includes(operator())) {
+      const op = String(take().value);
+      const right = unary();
+      if (typeof value !== "number" || typeof right !== "number" || (op === "/" || op === "%") && right === 0) return null;
+      value = bounded(op === "*" ? value * right : op === "/" ? value / right : value % right);
+    }
+    return value;
+  };
+  const sum = () => {
+    let value = product();
+    while (value !== null && (operator() === "+" || operator() === "-")) {
+      const op = String(take().value);
+      const right = product();
+      if (typeof value !== "number" || typeof right !== "number") return null;
+      value = bounded(op === "+" ? value + right : value - right);
+    }
+    return value;
+  };
+  const comparison = () => {
+    let value = sum();
+    while (value !== null && [">", ">=", "<", "<="].includes(operator())) {
+      const op = String(take().value);
+      const right = sum();
+      if (typeof value !== "number" || typeof right !== "number") return null;
+      value = op === ">" ? value > right : op === ">=" ? value >= right : op === "<" ? value < right : value <= right;
+    }
+    return value;
+  };
+  const equality = () => {
+    let value = comparison();
+    while (value !== null && (operator() === "==" || operator() === "!=")) {
+      const op = String(take().value);
+      const right = comparison();
+      if (right === null || typeof value !== typeof right) return null;
+      value = op === "==" ? value === right : value !== right;
+    }
+    return value;
+  };
+  function logicalAnd() {
+    let value = equality();
+    while (value !== null && consume("&&")) {
+      const right = equality();
+      if (right === null) return null;
+      value = truthy(value) && truthy(right);
+    }
+    return value;
+  }
+  const result = conditional();
+  return result !== null && peek().type === "end" ? result : null;
+}
+function isValidPostRollDieGroupExpression(expression) {
+  if (typeof expression !== "string" || !expression.trim() || expression.length > POST_ROLL_EXPRESSION_MAX_LENGTH || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(expression) || postRollDieGroupExpressionOutcomeRuleIds(expression).length > 0) return false;
+  const ruleIds = postRollDieGroupExpressionRuleIds(expression);
+  const matchingSetRuleIds = postRollDieGroupExpressionMatchingSetRuleIds(expression);
+  const fakeResults = /* @__PURE__ */ new Map();
+  for (const id of ruleIds) fakeResults.set(id, {
+    id,
+    type: matchingSetRuleIds.includes(id) ? "matching-sets" : "success-count",
+    successes: 1,
+    detail: "",
+    consumedDice: 0,
+    scopeDiceIndices: [0, 1],
+    inputDice: 2,
+    remainingDice: 2,
+    selectedDiceIndices: matchingSetRuleIds.includes(id) ? [0, 1] : [0],
+    consumedDiceIndices: [],
+    groups: matchingSetRuleIds.includes(id) ? [[0, 1]] : [],
+    consideredDice: 2,
+    filteredOutDiceIndices: [],
+    dieTrace: [{ dieIndex: 0, outcome: "success", reason: "validation", consumed: false }]
+  });
+  const result = evaluatePostRollExpression(expression, {
+    die: { die: "d10", value: 10, max: 10, label: "hunger" },
+    dieIndex: 0,
+    ruleResults: fakeResults,
+    fieldValues: new Map(postRollExpressionFieldIds(expression).map((id) => [id, 1])),
+    groupValues: () => ({ indices: [0, 1], values: [10, 10] }),
+    dieByIndex: (index) => index === 0 ? { die: "d10", value: 10, max: 10, label: "hunger" } : { die: "d10", value: 10, max: 10, label: "normal" },
+    allowPerDie: true
+  });
+  return typeof result === "boolean";
+}
+function postRollDieGroupDependencyRuleIds(groupId, groups, visited = /* @__PURE__ */ new Set()) {
+  if (visited.has(groupId)) return [];
+  const group = groups.find((item) => item.id === groupId);
+  if (!group) return [];
+  const nextVisited = new Set(visited);
+  nextVisited.add(groupId);
+  const ids = [
+    ...postRollDieGroupExpressionRuleIds(group.expression),
+    ...postRollDieGroupSourceRuleClauses(group.source, groups).map((clause) => clause.ruleId),
+    ...postRollDieGroupSourceGroupIds(group.source).flatMap((id) => postRollDieGroupDependencyRuleIds(id, groups, nextVisited)),
+    ...postRollDieGroupExpressionGroupIds(group.expression).flatMap((id) => postRollDieGroupDependencyRuleIds(id, groups, nextVisited))
+  ];
+  return [...new Set(ids)];
+}
+function isPostRollDieGroupSourceClause(value) {
+  if (!isRecord2(value) || Object.keys(value).some((key) => !["ruleId", "mode", "outcomes", "condition"].includes(key)) || typeof value.ruleId !== "string" || !RULE_ID_PATTERN.test(value.ruleId)) return false;
+  if (value.mode === "die-outcome") {
+    return Array.isArray(value.outcomes) && value.outcomes.length >= 1 && value.outcomes.length <= POST_ROLL_DIE_OUTCOMES.length && value.outcomes.every((outcome) => POST_ROLL_DIE_OUTCOMES.includes(outcome)) && new Set(value.outcomes).size === value.outcomes.length && value.condition === void 0;
+  }
+  if (value.mode === "rule-result") {
+    const condition = value.condition;
+    if (!isRecord2(condition) || Object.keys(condition).length !== 2 || !["=", "<", "<=", ">", ">="].includes(String(condition.operator))) return false;
+    const input = condition.value;
+    const validInput = isInt(input, -MAX_TARGET, MAX_TARGET) || isRecord2(input) && typeof input.ruleResult === "string" && RULE_ID_PATTERN.test(input.ruleResult) && Object.keys(input).length === 1;
+    return validInput && value.outcomes === void 0;
+  }
+  return ["selected", "not-selected"].includes(String(value.mode)) && value.outcomes === void 0 && value.condition === void 0;
+}
+function isPostRollDieGroupSource(value, depth = 0, state = { nodes: 0 }) {
+  if (!isRecord2(value) || depth > MAX_POST_ROLL_GROUP_SOURCE_DEPTH || ++state.nodes > MAX_POST_ROLL_GROUP_SOURCE_NODES) return false;
+  if ("ruleId" in value) return isPostRollDieGroupSourceClause(value);
+  if ("groupId" in value) return Object.keys(value).length === 1 && typeof value.groupId === "string" && RULE_ID_PATTERN.test(value.groupId);
+  if (Object.keys(value).some((key) => !["join", "clauses"].includes(key)) || value.join !== "all" && value.join !== "any" || !Array.isArray(value.clauses) || value.clauses.length < 2 || value.clauses.length > 8 || !value.clauses.every((clause) => isPostRollDieGroupSource(clause, depth + 1, state))) return false;
+  const signatures = value.clauses.map((clause) => JSON.stringify(clause));
+  return new Set(signatures).size === signatures.length;
+}
+function isPostRollDieGroups(value) {
+  if (!Array.isArray(value) || value.length > MAX_POST_ROLL_GROUPS) return false;
+  const ids = /* @__PURE__ */ new Set();
+  const names = /* @__PURE__ */ new Set();
+  for (const group of value) {
+    if (!isRecord2(group) || Object.keys(group).some((key) => !["id", "name", "filter", "resultCondition", "source", "expression"].includes(key)) || typeof group.id !== "string" || !RULE_ID_PATTERN.test(group.id) || typeof group.name !== "string" || !group.name.trim() || group.name.length > 40 || /[\u0000-\u001f\u007f]/.test(group.name) || ids.has(group.id) || names.has(group.name.trim().toLocaleLowerCase()) || !isPostRollDieFilter(group.filter) || Object.keys(group.filter).length === 0 && group.resultCondition === void 0 && group.source === void 0 && group.expression === void 0 || group.resultCondition !== void 0 && !isConditionInput(group.resultCondition, /* @__PURE__ */ new Set()) || group.source !== void 0 && !isPostRollDieGroupSource(group.source) || group.expression !== void 0 && !isValidPostRollDieGroupExpression(group.expression)) return false;
+    ids.add(group.id);
+    names.add(group.name.trim().toLocaleLowerCase());
+  }
+  const byId = new Map(value.map((group) => [group.id, group]));
+  for (const group of value) {
+    if (postRollDieGroupSourceGroupIds(group.source).some((id) => !byId.has(id)) || postRollDieGroupExpressionGroupIds(group.expression).some((id) => !byId.has(id))) return false;
+  }
+  const visiting = /* @__PURE__ */ new Set();
+  const visited = /* @__PURE__ */ new Set();
+  const visit = (id) => {
+    if (visiting.has(id)) return false;
+    if (visited.has(id)) return true;
+    visiting.add(id);
+    const group = byId.get(id);
+    const dependencies = [
+      ...postRollDieGroupSourceGroupIds(group?.source),
+      ...postRollDieGroupExpressionGroupIds(group?.expression)
+    ];
+    for (const dependency of dependencies) {
+      if (!visit(dependency)) return false;
+    }
+    visiting.delete(id);
+    visited.add(id);
+    return true;
+  };
+  return [...byId.keys()].every(visit);
+}
+function clonePostRollDieGroups(groups) {
+  if (!isPostRollDieGroups(groups)) throw new Error("The post-roll dice groups are invalid.");
+  return JSON.parse(JSON.stringify(groups));
+}
+function isPostRollRules(value, groups = []) {
+  if (!Array.isArray(value) || value.length > MAX_RULES || !isPostRollDieGroups(groups)) return false;
+  const groupIds = new Set(groups.map((group) => group.id));
+  const allRuleIds = new Set(value.filter((item) => isRecord2(item)).map((item) => typeof item.id === "string" ? item.id : "").filter(Boolean));
+  if (groups.some((group) => postRollDieGroupExpressionRuleIds(group.expression).some((dependencyId) => !allRuleIds.has(dependencyId)))) return false;
+  const ids = /* @__PURE__ */ new Set();
+  const previousRules = /* @__PURE__ */ new Map();
+  for (const raw of value) {
+    if (!isRecord2(raw) || typeof raw.id !== "string" || !RULE_ID_PATTERN.test(raw.id) || ids.has(raw.id) || raw.consumeDice !== void 0 && typeof raw.consumeDice !== "boolean" || raw.groupId !== void 0 && (typeof raw.groupId !== "string" || !groupIds.has(raw.groupId)) || raw.dieFilter !== void 0 && !isPostRollDieFilter(raw.dieFilter) || raw.visualClassification !== void 0 && (raw.type === "result-modifier" || !isPostRollVisualClassification(raw.visualClassification))) return false;
+    if (raw.groupId !== void 0) {
+      const selectedGroup = groups.find((group) => group.id === raw.groupId);
+      const dependencies = selectedGroup ? postRollDieGroupDependencyRuleIds(selectedGroup.id, groups) : [];
+      const sourceClauses = postRollDieGroupSourceRuleClauses(selectedGroup?.source, groups);
+      const matchingSetReferences = groups.flatMap((candidate) => postRollDieGroupExpressionMatchingSetRuleIds(candidate.expression)).filter((dependencyId) => dependencies.includes(dependencyId));
+      if (dependencies.some((dependencyId) => !ids.has(dependencyId)) || matchingSetReferences.some((dependencyId) => previousRules.get(dependencyId)?.type !== "matching-sets") || sourceClauses.some((clause) => clause.mode === "rule-result" && typeof clause.condition?.value === "object" && "ruleResult" in clause.condition.value && !ids.has(clause.condition.value.ruleResult))) return false;
+    }
+    let valid = false;
+    switch (raw.type) {
+      case "success-count":
+        valid = isConditionInput(raw.when, ids, groups, previousRules) && isNumericInput(raw.successesPerDie, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules);
+        break;
+      case "cancel-successes":
+        valid = isConditionInput(raw.successWhen, ids, groups, previousRules) && isConditionInput(raw.failureWhen, ids, groups, previousRules) && isNumericInput(raw.successesPerSuccess, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules) && isNumericInput(raw.cancelsPerFailure, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules);
+        break;
+      case "matching-sets":
+        valid = isNumericInput(raw.matchSize, ids, 2, 20, groups, true, previousRules) && (raw.face === null || isNumericInput(raw.face, ids, 1, MAX_TARGET, groups, true, previousRules)) && isNumericInput(raw.successesPerSet, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules) && (raw.selection === void 0 || raw.selection === "first-rolled" || raw.selection === "last-rolled") && (raw.maxGroups === void 0 || isNumericInput(raw.maxGroups, ids, 1, 500, groups, true, previousRules)) && (raw.groupOrder === void 0 || ["first-rolled", "last-rolled", "highest-value", "lowest-value"].includes(String(raw.groupOrder)));
+        break;
+      case "sum-combination":
+        valid = isNumericInput(raw.target, ids, 1, MAX_TARGET, groups, false, previousRules) && isNumericInput(raw.successesPerGroup, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules) && (raw.selection === void 0 || ["max-groups", "fewest-dice", "most-dice", "highest-values", "lowest-values"].includes(String(raw.selection))) && (raw.maxGroups === void 0 || isNumericInput(raw.maxGroups, ids, 1, 500, groups, true, previousRules)) && (raw.groupOrder === void 0 || ["first-rolled", "last-rolled", "highest-value", "lowest-value"].includes(String(raw.groupOrder))) && (raw.searchBudget === void 0 || isInt(raw.searchBudget, MIN_SUM_SEARCH_BUDGET, MAX_SUM_SEARCH_BUDGET));
+        break;
+      case "total-threshold":
+        valid = isNumericInput(raw.target, ids, 0, MAX_TARGET, groups, false, previousRules) && isNumericInput(raw.step, ids, 1, MAX_TARGET, groups, false, previousRules) && isNumericInput(raw.successesPerStep, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules);
+        break;
+      case "highest-lowest":
+        valid = (raw.pick === "highest" || raw.pick === "lowest") && isConditionInput(raw.when, ids, groups, previousRules) && isNumericInput(raw.successes, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules);
+        break;
+      case "sequence":
+        valid = isNumericInput(raw.length, ids, 2, 20, groups, true, previousRules) && (raw.direction === "ascending" || raw.direction === "descending") && isNumericInput(raw.successesPerSequence, ids, 1, MAX_SUCCESS_VALUE, groups, false, previousRules) && (raw.selection === void 0 || raw.selection === "first-rolled" || raw.selection === "last-rolled") && (raw.maxGroups === void 0 || isNumericInput(raw.maxGroups, ids, 1, 500, groups, true, previousRules)) && (raw.groupOrder === void 0 || ["first-rolled", "last-rolled", "highest-value", "lowest-value"].includes(String(raw.groupOrder)));
+        break;
+      case "critical-outcomes":
+        valid = isConditionInput(raw.criticalSuccessWhen, ids, groups, previousRules) && isConditionInput(raw.successWhen, ids, groups, previousRules) && isConditionInput(raw.failureWhen, ids, groups, previousRules) && isConditionInput(raw.criticalFailureWhen, ids, groups, previousRules) && isNumericInput(raw.criticalSuccessesPerDie, ids, 0, MAX_SUCCESS_VALUE, groups, false, previousRules) && isNumericInput(raw.successesPerDie, ids, 0, MAX_SUCCESS_VALUE, groups, false, previousRules) && isNumericInput(raw.failurePenaltyPerDie, ids, 0, MAX_SUCCESS_VALUE, groups, false, previousRules) && isNumericInput(raw.criticalFailurePenaltyPerDie, ids, 0, MAX_SUCCESS_VALUE, groups, false, previousRules) && (raw.priority === void 0 || isValidOutcomePriority(raw.priority)) && (raw.visualOutcome === void 0 || raw.visualOutcome === "messy" || raw.visualOutcome === "clean" || raw.visualOutcome === "bestial");
+        break;
+      case "result-modifier": {
+        const target = typeof raw.targetRuleId === "string" ? previousRules.get(raw.targetRuleId) : void 0;
+        const noDiceScope = raw.consumeDice !== true && raw.groupId === void 0 && raw.dieFilter === void 0;
+        const common = noDiceScope && typeof raw.targetRuleId === "string" && RULE_ID_PATTERN.test(raw.targetRuleId) && Boolean(target) && target?.type !== "result-modifier";
+        if (!common) {
+          valid = false;
+          break;
+        }
+        const validWhen = raw.when === void 0 || isConditionInput(raw.when, ids, groups, previousRules);
+        if (raw.operation === "add" || raw.operation === "subtract" || raw.operation === "multiply" || raw.operation === "divide" || raw.operation === "set" || raw.operation === "minimum" || raw.operation === "maximum") {
+          valid = validWhen && isNumericInput(raw.value, ids, -MAX_TARGET, MAX_TARGET, groups, false, previousRules);
+        } else if (raw.operation === "convert-outcomes" || raw.operation === "replace-outcomes") {
+          valid = validWhen && target?.type === "critical-outcomes" && DEFAULT_POST_ROLL_OUTCOME_PRIORITY.includes(raw.fromOutcome) && DEFAULT_POST_ROLL_OUTCOME_PRIORITY.includes(raw.toOutcome) && raw.fromOutcome !== raw.toOutcome && (raw.operation === "convert-outcomes" ? isNumericInput(raw.count, ids, 1, 500, groups, true, previousRules) : raw.count === void 0 || isNumericInput(raw.count, ids, 1, 500, groups, true, previousRules)) && (raw.dieWhen === void 0 || isConditionInput(raw.dieWhen, ids, groups, previousRules)) && (raw.selection === void 0 || ["first-rolled", "last-rolled", "highest-value", "lowest-value"].includes(String(raw.selection))) && (raw.priority === void 0 || isInt(raw.priority, -100, 100));
+        } else if (raw.operation === "protect-outcomes") {
+          valid = validWhen && target?.type === "critical-outcomes" && Array.isArray(raw.outcomes) && raw.outcomes.length >= 1 && raw.outcomes.length <= 4 && raw.outcomes.every((outcome) => DEFAULT_POST_ROLL_OUTCOME_PRIORITY.includes(outcome)) && new Set(raw.outcomes).size === raw.outcomes.length && (raw.dieWhen === void 0 || isConditionInput(raw.dieWhen, ids, groups, previousRules));
+        } else if (raw.operation === "cancel-result") {
+          valid = validWhen;
+        }
+        break;
+      }
+      default:
+        return false;
+    }
+    if (!valid) return false;
+    ids.add(raw.id);
+    previousRules.set(raw.id, raw);
+  }
+  return true;
+}
+var MAX_POST_ROLL_PRESETS = 30;
+var POST_ROLL_PRESET_ID = /^[A-Za-z0-9_-]{1,40}$/;
+function normalizePostRollRulePresets(value) {
+  if (!Array.isArray(value)) return [];
+  const result = [];
+  const ids = /* @__PURE__ */ new Set();
+  const names = /* @__PURE__ */ new Set();
+  for (const raw of value) {
+    if (result.length >= MAX_POST_ROLL_PRESETS || !isRecord2(raw)) continue;
+    const id = typeof raw.id === "string" ? raw.id.trim() : "";
+    const name = typeof raw.name === "string" ? raw.name.trim().slice(0, 48) : "";
+    const normalizedName3 = name.toLocaleLowerCase();
+    const groups = raw.groups === void 0 ? [] : raw.groups;
+    if (!POST_ROLL_PRESET_ID.test(id) || ids.has(id) || !name || names.has(normalizedName3) || !isPostRollDieGroups(groups) || !isPostRollRules(raw.rules, groups) || raw.rules.length === 0) continue;
+    ids.add(id);
+    names.add(normalizedName3);
+    result.push({ id, name, rules: JSON.parse(JSON.stringify(raw.rules)), ...groups.length ? { groups: JSON.parse(JSON.stringify(groups)) } : {} });
+  }
+  return result;
+}
+function clonePostRollRules(rules, groups = []) {
+  if (!isPostRollRules(rules, groups)) throw new Error("The post-roll rules are invalid.");
+  return JSON.parse(JSON.stringify(rules));
+}
+function getBuiltInPostRollRulePresets() {
+  const presets = [
+    {
+      id: "builtin-success-pool",
+      name: "Success Pool",
+      category: "pools",
+      description: "Count each die that meets the success threshold. Adjust the threshold for the dice used by this Field.",
+      rules: [{ id: "success-pool", type: "success-count", consumeDice: false, when: { operator: ">=", value: 6 }, successesPerDie: 1 }]
+    },
+    {
+      id: "builtin-success-cancellation",
+      name: "Successes with Failure Cancellation",
+      category: "pools",
+      description: "Count successes, then subtract one success for each die matching the failure condition.",
+      rules: [{
+        id: "success-cancellation",
+        type: "cancel-successes",
+        consumeDice: false,
+        successWhen: { operator: ">=", value: 6 },
+        failureWhen: { operator: "=", value: 1 },
+        successesPerSuccess: 1,
+        cancelsPerFailure: 1
+      }]
+    },
+    {
+      id: "builtin-critical-bands",
+      name: "Critical Outcome Bands",
+      category: "pools",
+      description: "Classify each die once as critical success, success, failure, critical failure, or neutral.",
+      rules: [{
+        id: "critical-bands",
+        type: "critical-outcomes",
+        consumeDice: false,
+        criticalSuccessWhen: { operator: ">=", value: 10 },
+        successWhen: { operator: ">=", value: 8 },
+        failureWhen: { operator: "<=", value: 2 },
+        criticalFailureWhen: { operator: "<=", value: 1 },
+        criticalSuccessesPerDie: 2,
+        successesPerDie: 1,
+        failurePenaltyPerDie: 1,
+        criticalFailurePenaltyPerDie: 2
+      }]
+    },
+    {
+      id: "builtin-matching-pairs",
+      name: "Matching Pairs",
+      category: "groups",
+      description: "Create one group for each pair of dice showing the same face.",
+      rules: [{ id: "matching-pairs", type: "matching-sets", consumeDice: false, matchSize: 2, face: null, successesPerSet: 1 }]
+    },
+    {
+      id: "builtin-matching-triples",
+      name: "Matching Triples",
+      category: "groups",
+      description: "Create one group for each three dice showing the same face.",
+      rules: [{ id: "matching-triples", type: "matching-sets", consumeDice: false, matchSize: 3, face: null, successesPerSet: 1 }]
+    },
+    {
+      id: "builtin-sum-target-groups",
+      name: "Sum-to-Target Groups",
+      category: "groups",
+      description: "Find non-overlapping groups of dice whose values add up to the target.",
+      rules: [{ id: "sum-target-groups", type: "sum-combination", consumeDice: false, target: 10, successesPerGroup: 1, selection: "max-groups" }]
+    },
+    {
+      id: "builtin-total-steps",
+      name: "Threshold Steps",
+      category: "totals",
+      description: "Award successes for each full step by which the dice total reaches or exceeds the target.",
+      rules: [{ id: "threshold-steps", type: "total-threshold", consumeDice: false, target: 10, step: 4, successesPerStep: 1 }]
+    },
+    {
+      id: "builtin-highest-result",
+      name: "Highest Result",
+      category: "totals",
+      description: "Check only the highest available die against the configured condition.",
+      rules: [{ id: "highest-result", type: "highest-lowest", consumeDice: false, pick: "highest", when: { operator: ">=", value: 6 }, successes: 1 }]
+    },
+    {
+      id: "builtin-lowest-result",
+      name: "Lowest Result",
+      category: "totals",
+      description: "Check only the lowest available die against the configured condition.",
+      rules: [{ id: "lowest-result", type: "highest-lowest", consumeDice: false, pick: "lowest", when: { operator: "<=", value: 1 }, successes: 1 }]
+    },
+    {
+      id: "builtin-ascending-sequence",
+      name: "Ascending Sequence",
+      category: "sequences",
+      description: "Find non-overlapping ascending sequences of three consecutive values.",
+      rules: [{ id: "ascending-sequence", type: "sequence", consumeDice: false, length: 3, direction: "ascending", successesPerSequence: 1, selection: "first-rolled" }]
+    },
+    {
+      id: "builtin-descending-sequence",
+      name: "Descending Sequence",
+      category: "sequences",
+      description: "Find non-overlapping descending sequences of three consecutive values.",
+      rules: [{ id: "descending-sequence", type: "sequence", consumeDice: false, length: 3, direction: "descending", successesPerSequence: 1, selection: "first-rolled" }]
+    },
+    {
+      id: "builtin-two-stage-pool",
+      name: "Two-stage Success Pool",
+      category: "pools",
+      description: "Consume dice meeting the first threshold, then count successes among the remaining dice using a second threshold.",
+      rules: [
+        { id: "first-stage", type: "success-count", consumeDice: true, when: { operator: ">=", value: 6 }, successesPerDie: 1 },
+        { id: "second-stage", type: "success-count", consumeDice: false, when: { operator: ">=", value: 4 }, successesPerDie: 1 }
+      ]
+    }
+  ];
+  return presets.map((preset) => ({ ...preset, rules: clonePostRollRules(preset.rules) }));
+}
+function resolveNumericInput(input, previousResults, min, max, resolveExpression) {
+  const value = typeof input === "number" ? input : "ruleResult" in input ? previousResults.get(input.ruleResult) : resolveExpression?.(input.expression) ?? null;
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max && Math.abs(value) <= POST_ROLL_EXPRESSION_MAX_VALUE ? value : null;
+}
+function meetsComparison(value, condition, previousResults, resolveExpression) {
+  const target = resolveNumericInput(condition.value, previousResults, -MAX_TARGET, MAX_TARGET, resolveExpression);
+  if (target === null) return false;
+  switch (condition.operator) {
+    case "=":
+      return value === target;
+    case "<":
+      return value < target;
+    case "<=":
+      return value <= target;
+    case ">":
+      return value > target;
+    case ">=":
+      return value >= target;
+  }
+}
+function meets(value, condition, previousResults, resolveExpression) {
+  if ("operator" in condition) return meetsComparison(value, condition, previousResults, resolveExpression);
+  const tests = condition.conditions.map((comparison) => meetsComparison(value, comparison, previousResults, resolveExpression));
+  return condition.join === "all" ? tests.every(Boolean) : tests.some(Boolean);
+}
+function eligibleDice(rolls) {
+  return rolls.flatMap((die, index) => Number.isFinite(die.value) && die.rerolled !== true && die.dropped !== true && die.negative !== true ? [{ die, index }] : []);
+}
+function applyPostRollDieFilter(dice, filter) {
+  if (!filter) return [...dice];
+  const matchesText = (list2, candidates) => list2 === void 0 || list2.some((entry) => candidates.some((candidate) => candidate?.toLocaleLowerCase() === entry.toLocaleLowerCase()));
+  return dice.filter(({ die }) => (filter.minValue === void 0 || die.value >= filter.minValue) && (filter.maxValue === void 0 || die.value <= filter.maxValue) && (filter.dieSides === void 0 || filter.dieSides.includes(die.max)) && matchesText(filter.dieNames, [die.name, die.die]) && matchesText(filter.dieLabels, [die.label]));
+}
+function findSumCombinationGroups(dice, target, selection = "max-groups", searchBudget = DEFAULT_SUM_SEARCH_BUDGET) {
+  const memo = /* @__PURE__ */ new Map();
+  let visited = 0;
+  let limitReached = false;
+  const tick = () => {
+    if (visited >= searchBudget) {
+      limitReached = true;
+      return false;
+    }
+    visited += 1;
+    return true;
+  };
+  const usesGroupCountOnly = selection === "max-groups";
+  const solve = (input) => {
+    if (limitReached) return [];
+    const items = input.filter((item) => Number.isFinite(item.die.value) && item.die.value > 0 && item.die.value <= target).slice().sort((a, b) => b.die.value - a.die.value || a.index - b.index);
+    const values = items.map((item) => item.die.value);
+    const suffixSums = new Array(values.length + 1).fill(0);
+    for (let index = values.length - 1; index >= 0; index -= 1) suffixSums[index] = suffixSums[index + 1] + values[index];
+    const total = suffixSums[0];
+    const upperBound = Math.floor(total / target);
+    if (upperBound === 0 || items.length < 2 && items[0]?.die.value !== target) return [];
+    const key = values.join(",");
+    const cached = memo.get(key);
+    if (cached) return cached.map((group) => [...group]);
+    if (!tick()) return [];
+    let best = solve(items.slice(1)).map((group) => group.map((position) => position + 1));
+    if (!(usesGroupCountOnly && best.length >= upperBound) && !limitReached) {
+      const selected = [0];
+      const enumerate = (start, remaining) => {
+        if (limitReached || suffixSums[start] < remaining) return;
+        if (remaining === 0) {
+          const selectedSet = new Set(selected);
+          const leftoverPositions = items.map((_, index) => index).filter((index) => !selectedSet.has(index));
+          const tail = solve(leftoverPositions.map((position) => items[position]));
+          const candidate = [selected.slice(), ...tail.map((group) => group.map((position) => leftoverPositions[position]))];
+          const usedPositions = (groups2) => [...new Set(groups2.flat())].sort((a, b) => a - b);
+          const candidatePositions = usedPositions(candidate);
+          const bestPositions = usedPositions(best);
+          let better = candidate.length > best.length;
+          if (candidate.length === best.length) {
+            if (selection === "fewest-dice" && candidatePositions.length !== bestPositions.length) better = candidatePositions.length < bestPositions.length;
+            else if (selection === "most-dice" && candidatePositions.length !== bestPositions.length) better = candidatePositions.length > bestPositions.length;
+            else if (selection === "highest-values" || selection === "lowest-values") {
+              const direction = selection === "highest-values" ? -1 : 1;
+              const a = candidatePositions.map((position) => values[position]).sort((left, right) => direction * (left - right));
+              const b = bestPositions.map((position) => values[position]).sort((left, right) => direction * (left - right));
+              for (let compareIndex = 0; compareIndex < Math.min(a.length, b.length); compareIndex += 1) {
+                if (a[compareIndex] !== b[compareIndex]) {
+                  better = selection === "highest-values" ? a[compareIndex] > b[compareIndex] : a[compareIndex] < b[compareIndex];
+                  break;
+                }
+              }
+            }
+          }
+          if (better) best = candidate;
+          return;
+        }
+        let previousValue = -1;
+        for (let index = start; index < items.length; index += 1) {
+          if (limitReached) return;
+          if (suffixSums[index] < remaining) break;
+          const value = values[index];
+          if (value === previousValue || value > remaining) continue;
+          previousValue = value;
+          if (!tick()) return;
+          selected.push(index);
+          enumerate(index + 1, remaining - value);
+          selected.pop();
+          if (usesGroupCountOnly && best.length >= upperBound) return;
+        }
+      };
+      if (values.length && values[0] <= target) enumerate(1, target - values[0]);
+    }
+    if (!limitReached || usesGroupCountOnly && best.length >= upperBound) {
+      memo.set(key, best.map((group) => [...group]));
+    }
+    return best;
+  };
+  const sorted = dice.filter((item) => item.die.value > 0 && item.die.value <= target).slice().sort((a, b) => b.die.value - a.die.value || a.index - b.index);
+  const groups = solve(sorted).map((group) => group.map((position) => sorted[position].index));
+  const maximumGroups = Math.floor(sorted.reduce((sum, item) => sum + item.die.value, 0) / target);
+  const optimal = !limitReached || usesGroupCountOnly && groups.length >= maximumGroups;
+  return { groups, searchStats: { nodes: visited, budget: searchBudget, optimal } };
+}
+function findSequenceGroups(dice, length, direction, selection = "first-rolled") {
+  const buckets = /* @__PURE__ */ new Map();
+  for (const item of dice) {
+    const bucket = buckets.get(item.die.value) ?? [];
+    bucket.push(item.index);
+    buckets.set(item.die.value, bucket);
+  }
+  for (const indexes of buckets.values()) indexes.sort((a, b) => selection === "first-rolled" ? a - b : b - a);
+  const keys = [...buckets.keys()].sort((a, b) => direction === "ascending" ? a - b : b - a);
+  const groups = [];
+  for (const start of keys) {
+    const firstBucket = buckets.get(start);
+    while (firstBucket.length > 0) {
+      const sequenceValues = Array.from({ length }, (_, index) => start + (direction === "ascending" ? index : -index));
+      if (!sequenceValues.every((value) => (buckets.get(value)?.length ?? 0) > 0)) {
+        firstBucket.length = 0;
+        break;
+      }
+      groups.push(sequenceValues.map((value) => buckets.get(value).shift()));
+    }
+  }
+  return groups;
+}
+function orderPostRollGroups(groups, dice, order = "first-rolled") {
+  const byIndex = new Map(dice.map((item) => [item.index, item]));
+  const metric = (group) => group.map((index) => byIndex.get(index)?.die.value).filter((value) => typeof value === "number" && Number.isFinite(value));
+  return groups.map((group) => [...group]).sort((left, right) => {
+    const leftValues = metric(left);
+    const rightValues = metric(right);
+    const leftFirst = Math.min(...left);
+    const rightFirst = Math.min(...right);
+    const leftLast = Math.max(...left);
+    const rightLast = Math.max(...right);
+    if (order === "last-rolled") return rightLast - leftLast || rightFirst - leftFirst;
+    if (order === "highest-value") return Math.max(...rightValues) - Math.max(...leftValues) || leftFirst - rightFirst;
+    if (order === "lowest-value") return Math.min(...leftValues) - Math.min(...rightValues) || leftFirst - rightFirst;
+    return leftFirst - rightFirst || leftLast - rightLast;
+  });
+}
+function limitPostRollGroups(groups, maxGroups) {
+  return groups.slice(0, maxGroups === void 0 ? groups.length : Math.max(0, maxGroups)).map((group) => [...group]);
+}
+function evaluatePostRollRules(rolls, rules, groups = [], fieldValues = {}) {
+  if (rules.length > MAX_RULES || !isPostRollDieGroups(groups) || !isPostRollRules(rules, groups)) throw new Error("The post-roll rules or dice groups are invalid.");
+  const groupById = new Map(groups.map((group) => [group.id, group]));
+  const fieldValueMap = new Map(Object.entries(fieldValues).filter((entry) => typeof entry[1] === "number" && Number.isFinite(entry[1])));
+  let available = eligibleDice(rolls);
+  const diceCount = available.length;
+  const details = [];
+  const previousResults = /* @__PURE__ */ new Map();
+  let netSuccesses = 0;
+  let totalConsumed = 0;
+  for (const rule of rules) {
+    let evaluateSourceExpression2 = function(expression, index) {
+      if ("ruleId" in expression) return sourceClauseMatches(expression, index);
+      if ("groupId" in expression) return evaluateGroupMembership(expression.groupId).memberIds.has(index);
+      const matches = expression.clauses.map((clause) => evaluateSourceExpression2(clause, index));
+      return expression.join === "any" ? matches.some(Boolean) : matches.every(Boolean);
+    };
+    var evaluateSourceExpression = evaluateSourceExpression2;
+    const inputDice = available.length;
+    const group = rule.groupId ? groupById.get(rule.groupId) : void 0;
+    const groupEvaluationCache = /* @__PURE__ */ new Map();
+    const detailById = new Map(details.map((detail2) => [detail2.id, detail2]));
+    let resolveNumericExpression = () => null;
+    const sourceClauseMatches = (clause, index) => {
+      const sourceRuleResult = detailById.get(clause.ruleId);
+      if (!sourceRuleResult) return false;
+      const selected = new Set(sourceRuleResult.selectedDiceIndices ?? []);
+      const scoped = new Set(sourceRuleResult.scopeDiceIndices ?? []);
+      switch (clause.mode) {
+        case "selected":
+          return selected.has(index);
+        case "not-selected":
+          return scoped.has(index) && !selected.has(index);
+        case "die-outcome": {
+          const trace = sourceRuleResult.dieTrace?.find((item) => item.dieIndex === index);
+          return trace !== void 0 && clause.outcomes.includes(trace.outcome);
+        }
+        case "rule-result":
+          return scoped.has(index) && clause.condition !== void 0 && meetsComparison(sourceRuleResult.successes, clause.condition, previousResults, resolveNumericExpression);
+      }
+    };
+    const evaluateGroupMembership = (groupId) => {
+      const cached = groupEvaluationCache.get(groupId);
+      if (cached) return cached;
+      const targetGroup = groupById.get(groupId);
+      if (!targetGroup) {
+        const empty = { filterIds: /* @__PURE__ */ new Set(), sourceIds: /* @__PURE__ */ new Set(), conditionIds: /* @__PURE__ */ new Set(), expressionIds: /* @__PURE__ */ new Set(), memberIds: /* @__PURE__ */ new Set() };
+        groupEvaluationCache.set(groupId, empty);
+        return empty;
+      }
+      const filtered = applyPostRollDieFilter(available, targetGroup.filter);
+      const filterIds = new Set(filtered.map((item) => item.index));
+      const sourced = targetGroup.source ? filtered.filter((item) => evaluateSourceExpression2(targetGroup.source, item.index)) : filtered;
+      const sourceIds = new Set(sourced.map((item) => item.index));
+      const conditionDice = targetGroup.resultCondition === void 0 ? sourced : sourced.filter((item) => meets(item.die.value, targetGroup.resultCondition, previousResults, resolveNumericExpression));
+      const conditionIds = new Set(conditionDice.map((item) => item.index));
+      const expressionDice = targetGroup.expression === void 0 ? conditionDice : conditionDice.filter((item) => evaluatePostRollExpression(targetGroup.expression, {
+        die: item.die,
+        dieIndex: item.index,
+        ruleResults: detailById,
+        fieldValues: fieldValueMap,
+        allowPerDie: true,
+        dieByIndex: (index) => available.find((candidate) => candidate.index === index)?.die,
+        groupValues: (referencedGroupId) => {
+          const referenced = evaluateGroupMembership(referencedGroupId);
+          const members = available.filter((candidate) => referenced.memberIds.has(candidate.index));
+          return { indices: members.map((candidate) => candidate.index), values: members.map((candidate) => candidate.die.value) };
+        }
+      }) === true);
+      const expressionIds = new Set(expressionDice.map((item) => item.index));
+      const result = { filterIds, sourceIds, conditionIds, expressionIds, memberIds: new Set(expressionDice.map((item) => item.index)) };
+      groupEvaluationCache.set(groupId, result);
+      return result;
+    };
+    resolveNumericExpression = (expression) => {
+      const result = evaluatePostRollExpression(expression, {
+        ruleResults: detailById,
+        fieldValues: fieldValueMap,
+        allowPerDie: false,
+        groupValues: (referencedGroupId) => {
+          const referenced = evaluateGroupMembership(referencedGroupId);
+          const members = available.filter((candidate) => referenced.memberIds.has(candidate.index));
+          return { indices: members.map((candidate) => candidate.index), values: members.map((candidate) => candidate.die.value) };
+        }
+      });
+      return typeof result === "number" && Number.isFinite(result) ? result : null;
+    };
+    const groupEvaluation = group ? evaluateGroupMembership(group.id) : void 0;
+    const groupFilterDice = group ? available.filter((item) => groupEvaluation.filterIds.has(item.index)) : [...available];
+    const groupFilterIndexSet = new Set(groupFilterDice.map((item) => item.index));
+    const groupSourceDice = group ? groupFilterDice.filter((item) => groupEvaluation.sourceIds.has(item.index)) : groupFilterDice;
+    const groupSourceIndexSet = new Set(groupSourceDice.map((item) => item.index));
+    const groupConditionIndexSet = new Set((group ? available.filter((item) => groupEvaluation.conditionIds.has(item.index)) : groupSourceDice).map((item) => item.index));
+    const groupExpressionIndexSet = new Set((group ? available.filter((item) => groupEvaluation.expressionIds.has(item.index)) : groupSourceDice).map((item) => item.index));
+    const groupDice = group ? groupSourceDice.filter((item) => groupEvaluation.memberIds.has(item.index)) : groupSourceDice;
+    const groupIndexSet = new Set(groupDice.map((item) => item.index));
+    const ruleDice = applyPostRollDieFilter(groupDice, rule.dieFilter);
+    const filteredOutDiceIndices = available.filter((item) => !ruleDice.some((candidate) => candidate.index === item.index)).map((item) => item.index);
+    const filteredIndexSet = new Set(filteredOutDiceIndices);
+    const dieTraceByIndex = /* @__PURE__ */ new Map();
+    for (const item of available) {
+      const filtered = filteredIndexSet.has(item.index);
+      dieTraceByIndex.set(item.index, {
+        dieIndex: item.index,
+        outcome: filtered ? group && !groupFilterIndexSet.has(item.index) ? "group-excluded" : group?.source && !groupSourceIndexSet.has(item.index) ? "group-source-excluded" : group?.resultCondition && !groupConditionIndexSet.has(item.index) ? "group-condition-excluded" : group?.expression && !groupExpressionIndexSet.has(item.index) ? "group-expression-excluded" : "filtered-out" : "not-selected",
+        reason: filtered ? group && !groupFilterIndexSet.has(item.index) ? `Not a member of group ${group.name}` : group?.source && !groupSourceIndexSet.has(item.index) ? `Did not match the group's ${"clauses" in group.source ? group.source.join.toUpperCase() : "AND"} membership sources` : group?.resultCondition && !groupConditionIndexSet.has(item.index) ? `Die result ${item.die.value} did not match the group's dynamic result condition` : group?.expression && !groupExpressionIndexSet.has(item.index) ? "Did not satisfy the group membership expression" : "Excluded by this rule filter" : "Not selected by this rule",
+        consumed: false
+      });
+    }
+    const setTrace = (index, outcome, reason, groupIndex) => {
+      const previous = dieTraceByIndex.get(index);
+      if (!previous) return;
+      dieTraceByIndex.set(index, {
+        ...previous,
+        outcome,
+        reason: reason.slice(0, 160),
+        ...groupIndex === void 0 ? {} : { groupIndex }
+      });
+    };
+    const values = ruleDice.map((item) => item.die.value);
+    const consumedIndexes = /* @__PURE__ */ new Set();
+    const selectedIndexes = /* @__PURE__ */ new Set();
+    const groups2 = [];
+    let successes = 0;
+    let detail = "";
+    let criticalOutcomeCounts;
+    let criticalOutcomeValues;
+    let skipReason = null;
+    let searchStats;
+    const read = (input, min, max, label, integer = false) => {
+      const value = resolveNumericInput(input, previousResults, min, max, resolveNumericExpression);
+      if (value === null || integer && !Number.isSafeInteger(value)) {
+        skipReason = `${label} could not resolve to a ${integer ? "whole number" : "number"} between ${min} and ${max}`;
+        return null;
+      }
+      return value;
+    };
+    switch (rule.type) {
+      case "result-modifier": {
+        const target = detailById.get(rule.targetRuleId);
+        if (!target) {
+          skipReason = "Target rule is not available";
+          break;
+        }
+        const before = target.successes;
+        let after = null;
+        let changeDetail = "";
+        if (target.cancelled) {
+          skipReason = "Target result was already cancelled";
+          break;
+        }
+        if (rule.when && !meets(before, rule.when, previousResults, resolveNumericExpression)) {
+          skipReason = `Condition not met for target result ${before}`;
+          break;
+        }
+        if (rule.operation === "cancel-result") {
+          after = 0;
+          changeDetail = "Cancelled the target result";
+        } else if (rule.operation === "protect-outcomes") {
+          if (target.type !== "critical-outcomes" || !target.outcomeValues) {
+            skipReason = "Outcome protection requires a critical-outcomes target";
+            break;
+          }
+          const rollByIndex = new Map(rolls.map((die, index) => [index, die]));
+          const protectedTraces = target.dieTrace.filter((trace) => rule.outcomes.includes(trace.outcome) && (!rule.dieWhen || meets(rollByIndex.get(trace.dieIndex)?.value ?? Number.NaN, rule.dieWhen, previousResults, resolveNumericExpression)) && !trace.classificationProtected);
+          if (!protectedTraces.length) {
+            skipReason = "No matching unprotected classifications were found";
+            break;
+          }
+          const protectedIndexes = new Set(protectedTraces.map((trace) => trace.dieIndex));
+          target.dieTrace = target.dieTrace.map((trace) => protectedIndexes.has(trace.dieIndex) ? { ...trace, classificationProtected: true, reason: `Protected from later classification changes by ${rule.id}`.slice(0, 160) } : trace);
+          after = before;
+          changeDetail = `Protected ${protectedTraces.length} ${protectedTraces.length === 1 ? "die" : "dice"} from later classification changes`;
+        } else if (rule.operation === "convert-outcomes" || rule.operation === "replace-outcomes") {
+          if (target.type !== "critical-outcomes" || !target.outcomeValues) {
+            skipReason = "Outcome replacement requires a critical-outcomes target";
+            break;
+          }
+          const count = rule.operation === "convert-outcomes" ? read(rule.count, 1, 500, "Conversion count", true) : rule.count === void 0 ? null : read(rule.count, 1, 500, "Replacement count", true);
+          if (rule.operation === "convert-outcomes" && count === null) break;
+          if (rule.operation === "replace-outcomes" && rule.count !== void 0 && count === null) break;
+          const rollByIndex = new Map(rolls.map((die, index) => [index, die]));
+          const priority = rule.priority ?? 0;
+          const matching = target.dieTrace.filter((trace) => {
+            const currentlyMatches = trace.outcome === rule.fromOutcome;
+            const originalMatchesForOverride = (trace.baseOutcome ?? trace.outcome) === rule.fromOutcome;
+            return (currentlyMatches || originalMatchesForOverride) && (!rule.dieWhen || meets(rollByIndex.get(trace.dieIndex)?.value ?? Number.NaN, rule.dieWhen, previousResults, resolveNumericExpression));
+          });
+          const eligible = matching.filter((trace) => !trace.classificationProtected && (trace.outcome === rule.fromOutcome ? priority >= (trace.classificationPriority ?? -101) : priority > (trace.classificationPriority ?? -101)));
+          const orderedCandidates = [...eligible].sort((left, right) => {
+            if (rule.selection === "last-rolled") return right.dieIndex - left.dieIndex;
+            if (rule.selection === "highest-value") return (rollByIndex.get(right.dieIndex)?.value ?? -Infinity) - (rollByIndex.get(left.dieIndex)?.value ?? -Infinity) || left.dieIndex - right.dieIndex;
+            if (rule.selection === "lowest-value") return (rollByIndex.get(left.dieIndex)?.value ?? Infinity) - (rollByIndex.get(right.dieIndex)?.value ?? Infinity) || left.dieIndex - right.dieIndex;
+            return left.dieIndex - right.dieIndex;
+          });
+          const limit = count ?? orderedCandidates.length;
+          const selected = orderedCandidates.slice(0, limit);
+          if (!selected.length) {
+            if (!matching.length) skipReason = `No dice currently classified as ${rule.fromOutcome}`;
+            else if (matching.every((trace) => trace.classificationProtected)) skipReason = `All matching ${rule.fromOutcome} dice are protected`;
+            else skipReason = `A higher or equal classification priority already changed every matching die`;
+          } else {
+            const selectedIndexesForChange = new Set(selected.map((trace) => trace.dieIndex));
+            target.dieTrace = target.dieTrace.map((trace) => {
+              if (!selectedIndexesForChange.has(trace.dieIndex)) return trace;
+              const message = `Changed from ${rule.fromOutcome} to ${rule.toOutcome} by ${rule.id} (priority ${priority})`;
+              return { ...trace, outcome: rule.toOutcome, classificationPriority: priority, reason: message.slice(0, 160) };
+            });
+            const counts2 = {
+              "critical-success": 0,
+              "critical-failure": 0,
+              success: 0,
+              failure: 0
+            };
+            for (const trace of target.dieTrace) {
+              if (trace.outcome in counts2) counts2[trace.outcome] += 1;
+            }
+            target.criticalSuccessDice = counts2["critical-success"];
+            target.normalSuccessDice = counts2.success;
+            target.failureDice = counts2.failure;
+            target.criticalFailureDice = counts2["critical-failure"];
+            const categoryOrder = ["critical-success", "success", "failure", "critical-failure"];
+            target.groups = categoryOrder.map((category) => target.dieTrace.filter((trace) => trace.outcome === category).map((trace) => trace.dieIndex)).filter((indices) => indices.length > 0);
+            after = categoryOrder.reduce((total, category) => total + counts2[category] * target.outcomeValues[category], 0);
+            target.detail = `${counts2["critical-success"]} critical successes, ${counts2.success} successes, ${counts2.failure} failures, ${counts2["critical-failure"]} critical failures`;
+            const verb = rule.operation === "replace-outcomes" ? "Replaced" : "Converted";
+            changeDetail = `${verb} ${selected.length} ${rule.fromOutcome} ${selected.length === 1 ? "die" : "dice"} with ${rule.toOutcome}` + (count !== null && selected.length < count ? ` (${count - selected.length} unavailable or blocked)` : "") + ` at priority ${priority}`;
+          }
+        } else {
+          if (!("value" in rule)) {
+            skipReason = "Unsupported result modifier operation";
+            break;
+          }
+          const operand = read(rule.value, -MAX_TARGET, MAX_TARGET, "Modifier value");
+          if (operand !== null) {
+            if (rule.operation === "divide" && operand === 0) skipReason = "Division by zero is not allowed";
+            else {
+              const calculated = rule.operation === "add" ? before + operand : rule.operation === "subtract" ? before - operand : rule.operation === "multiply" ? before * operand : rule.operation === "divide" ? before / operand : rule.operation === "minimum" ? Math.max(before, operand) : rule.operation === "maximum" ? Math.min(before, operand) : operand;
+              after = Number.isFinite(calculated) && Math.abs(calculated) <= 1e7 ? Math.round(calculated * 1e6) / 1e6 : null;
+              if (after === null) skipReason = "Modified result is outside the supported range";
+              else changeDetail = rule.operation === "minimum" ? `minimum ${operand}` : rule.operation === "maximum" ? `maximum ${operand}` : `${rule.operation} ${operand}`;
+            }
+          }
+        }
+        if (after !== null && !skipReason) {
+          const delta = Math.round((after - before) * 1e6) / 1e6;
+          target.baseSuccesses ?? (target.baseSuccesses = before);
+          const targetDetail = `${target.id}: ${before} \u2192 ${after}; ${changeDetail} (${rule.id})`;
+          target.modifications = [...target.modifications ?? [], {
+            ruleId: rule.id,
+            operation: rule.operation,
+            before,
+            after,
+            detail: targetDetail.slice(0, 160)
+          }];
+          target.successes = after;
+          if (rule.operation === "cancel-result") target.cancelled = true;
+          if (rule.operation === "cancel-result") target.detail = "Result cancelled";
+          previousResults.set(target.id, after);
+          successes = delta;
+          detail = `Modified rule ${target.id}: ${before} \u2192 ${after}; ${changeDetail}`;
+        }
+        break;
+      }
+      case "success-count": {
+        const perDie = read(rule.successesPerDie, 1, MAX_SUCCESS_VALUE, "Successes per die");
+        if (perDie !== null) {
+          const matched = ruleDice.filter((item) => meets(item.die.value, rule.when, previousResults, resolveNumericExpression));
+          const matchedSet = new Set(matched.map((item) => item.index));
+          successes = matched.length * perDie;
+          if (matched.length) groups2.push(matched.map((item) => item.index));
+          for (const item of ruleDice) {
+            const didMatch = matchedSet.has(item.index);
+            setTrace(item.index, didMatch ? "matched" : "not-matched", didMatch ? "Matched the success condition" : "Did not match the success condition");
+          }
+          for (const item of matched) {
+            selectedIndexes.add(item.index);
+            if (rule.consumeDice) consumedIndexes.add(item.index);
+          }
+          detail = `${matched.length} dice matched the configured condition`;
+        }
+        break;
+      }
+      case "cancel-successes": {
+        const perSuccess = read(rule.successesPerSuccess, 1, MAX_SUCCESS_VALUE, "Successes per success die");
+        const perFailure = read(rule.cancelsPerFailure, 1, MAX_SUCCESS_VALUE, "Cancellation per failure die");
+        if (perSuccess !== null && perFailure !== null) {
+          const successDice = ruleDice.filter((item) => meets(item.die.value, rule.successWhen, previousResults, resolveNumericExpression));
+          const failureDice = ruleDice.filter((item) => meets(item.die.value, rule.failureWhen, previousResults, resolveNumericExpression));
+          const successSet = new Set(successDice.map((item) => item.index));
+          const failureSet = new Set(failureDice.map((item) => item.index));
+          successes = successDice.length * perSuccess - failureDice.length * perFailure;
+          if (successDice.length) groups2.push(successDice.map((item) => item.index));
+          if (failureDice.length) groups2.push(failureDice.map((item) => item.index));
+          for (const item of ruleDice) {
+            const isSuccess = successSet.has(item.index);
+            const isFailure = failureSet.has(item.index);
+            setTrace(
+              item.index,
+              isSuccess && isFailure ? "success-and-failure" : isSuccess ? "success" : isFailure ? "failure" : "neutral",
+              isSuccess && isFailure ? "Matched both success and failure conditions" : isSuccess ? "Matched the success condition" : isFailure ? "Matched the failure condition" : "Matched neither condition"
+            );
+          }
+          for (const item of [...successDice, ...failureDice]) {
+            selectedIndexes.add(item.index);
+            if (rule.consumeDice) consumedIndexes.add(item.index);
+          }
+          detail = `${successDice.length} successes, ${failureDice.length} failures`;
+        }
+        break;
+      }
+      case "matching-sets": {
+        const matchSize = read(rule.matchSize, 2, 20, "Dice per set", true);
+        const face = rule.face === null ? null : read(rule.face, 1, MAX_TARGET, "Matching face", true);
+        const perSet = read(rule.successesPerSet, 1, MAX_SUCCESS_VALUE, "Successes per set");
+        if (matchSize !== null && (rule.face === null || face !== null) && perSet !== null) {
+          const buckets = /* @__PURE__ */ new Map();
+          for (const item of ruleDice) {
+            const value = item.die.value;
+            if (face !== null && value !== face) continue;
+            const bucket = buckets.get(value) ?? [];
+            bucket.push(item);
+            buckets.set(value, bucket);
+          }
+          const candidateGroups = [];
+          for (const bucket of buckets.values()) {
+            bucket.sort((a, b) => rule.selection === "last-rolled" ? b.index - a.index : a.index - b.index);
+            const completeSets = Math.floor(bucket.length / matchSize);
+            for (let setIndex = 0; setIndex < completeSets; setIndex += 1) {
+              candidateGroups.push(bucket.slice(setIndex * matchSize, (setIndex + 1) * matchSize).map((item) => item.index));
+            }
+          }
+          const orderedGroups = orderPostRollGroups(candidateGroups, ruleDice, rule.groupOrder ?? "first-rolled");
+          const maxGroups = rule.maxGroups === void 0 ? void 0 : read(rule.maxGroups, 1, 500, "Maximum groups", true);
+          const selectedGroups = maxGroups === null ? [] : limitPostRollGroups(orderedGroups, maxGroups);
+          const selectedGroupIndexes = new Set(selectedGroups.flat());
+          for (const item of ruleDice) setTrace(item.index, selectedGroupIndexes.has(item.index) ? "grouped" : "not-grouped", selectedGroupIndexes.has(item.index) ? "Placed in a selected matching set" : "Not part of a selected matching set");
+          for (let groupIndex = 0; groupIndex < selectedGroups.length; groupIndex += 1) {
+            const indexes = selectedGroups[groupIndex];
+            groups2.push(indexes);
+            for (const index of indexes) {
+              selectedIndexes.add(index);
+              setTrace(index, "grouped", "Placed in a selected matching set", groupIndex + 1);
+              if (rule.consumeDice) consumedIndexes.add(index);
+            }
+          }
+          successes = selectedGroups.length * perSet;
+          detail = face === null ? `${selectedGroups.length} matching set(s) of ${matchSize}` : `${selectedGroups.length} set(s) of ${matchSize} matching ${face}`;
+        }
+        break;
+      }
+      case "sum-combination": {
+        const target = read(rule.target, 1, MAX_TARGET, "Target sum");
+        const perGroup = read(rule.successesPerGroup, 1, MAX_SUCCESS_VALUE, "Successes per combination");
+        if (target !== null && perGroup !== null) {
+          const search = findSumCombinationGroups(
+            ruleDice,
+            target,
+            rule.selection ?? "max-groups",
+            rule.searchBudget ?? DEFAULT_SUM_SEARCH_BUDGET
+          );
+          searchStats = search.searchStats;
+          const candidateGroups = orderPostRollGroups(search.groups, ruleDice, rule.groupOrder ?? "first-rolled");
+          const maxGroups = rule.maxGroups === void 0 ? void 0 : read(rule.maxGroups, 1, 500, "Maximum groups", true);
+          const combinationGroups = maxGroups === null ? [] : limitPostRollGroups(candidateGroups, maxGroups);
+          const selectedGroupIndexes = new Set(combinationGroups.flat());
+          for (const item of ruleDice) setTrace(item.index, selectedGroupIndexes.has(item.index) ? "grouped" : "not-grouped", selectedGroupIndexes.has(item.index) ? "Placed in a selected sum combination" : "Not part of a selected sum combination");
+          successes = combinationGroups.length * perGroup;
+          for (let groupIndex = 0; groupIndex < combinationGroups.length; groupIndex += 1) {
+            const group2 = combinationGroups[groupIndex];
+            groups2.push([...group2]);
+            for (const index of group2) {
+              selectedIndexes.add(index);
+              setTrace(index, "grouped", "Placed in a selected sum combination", groupIndex + 1);
+              if (rule.consumeDice) consumedIndexes.add(index);
+            }
+          }
+          detail = `${combinationGroups.length} disjoint combination(s) summed to ${target}`;
+        }
+        break;
+      }
+      case "total-threshold": {
+        const target = read(rule.target, 0, MAX_TARGET, "Initial threshold");
+        const step = read(rule.step, 1, MAX_TARGET, "Raise step");
+        const perStep = read(rule.successesPerStep, 1, MAX_SUCCESS_VALUE, "Successes per threshold");
+        if (target !== null && step !== null && perStep !== null) {
+          const total = values.reduce((sum, value) => sum + value, 0);
+          const steps = total < target ? 0 : 1 + Math.floor((total - target) / step);
+          successes = steps * perStep;
+          const indexes = ruleDice.map((item) => item.index);
+          if (indexes.length) groups2.push(indexes);
+          for (const item of ruleDice) {
+            setTrace(item.index, steps > 0 ? "selected" : "below-threshold", steps > 0 ? `Contributed to total ${total}, which reached the threshold` : `Contributed to total ${total}, below threshold ${target}`);
+            if (steps > 0) {
+              selectedIndexes.add(item.index);
+              if (rule.consumeDice) consumedIndexes.add(item.index);
+            }
+          }
+          detail = `Dice total ${total}; threshold ${target}, step ${step}`;
+        }
+        break;
+      }
+      case "highest-lowest": {
+        const reward = read(rule.successes, 1, MAX_SUCCESS_VALUE, "Successes");
+        if (reward !== null) {
+          if (ruleDice.length > 0) {
+            const picked = rule.pick === "highest" ? ruleDice.reduce((best, item) => item.die.value > best.die.value ? item : best) : ruleDice.reduce((best, item) => item.die.value < best.die.value ? item : best);
+            const matches = meets(picked.die.value, rule.when, previousResults, resolveNumericExpression);
+            successes = matches ? reward : 0;
+            for (const item of ruleDice) setTrace(
+              item.index,
+              item.index === picked.index && matches ? "selected" : "not-selected",
+              item.index === picked.index ? matches ? `Selected ${rule.pick} die and matched its condition` : `Selected ${rule.pick} die but it did not match` : `Not selected; ${rule.pick} die was ${picked.die.value}`
+            );
+            if (matches) {
+              selectedIndexes.add(picked.index);
+              groups2.push([picked.index]);
+              if (rule.consumeDice) consumedIndexes.add(picked.index);
+            }
+            detail = `${rule.pick} die was ${picked.die.value}`;
+          } else detail = "No eligible dice";
+        }
+        break;
+      }
+      case "sequence": {
+        const length = read(rule.length, 2, 20, "Sequence length", true);
+        const perSequence = read(rule.successesPerSequence, 1, MAX_SUCCESS_VALUE, "Successes per sequence");
+        if (length !== null && perSequence !== null) {
+          const candidateGroups = orderPostRollGroups(
+            findSequenceGroups(ruleDice, length, rule.direction, rule.selection ?? "first-rolled"),
+            ruleDice,
+            rule.groupOrder ?? "first-rolled"
+          );
+          const maxGroups = rule.maxGroups === void 0 ? void 0 : read(rule.maxGroups, 1, 500, "Maximum groups", true);
+          const sequenceGroups = maxGroups === null ? [] : limitPostRollGroups(candidateGroups, maxGroups);
+          const selectedGroupIndexes = new Set(sequenceGroups.flat());
+          for (const item of ruleDice) setTrace(item.index, selectedGroupIndexes.has(item.index) ? "grouped" : "not-grouped", selectedGroupIndexes.has(item.index) ? "Placed in a selected sequence" : "Not part of a selected sequence");
+          successes = sequenceGroups.length * perSequence;
+          for (let groupIndex = 0; groupIndex < sequenceGroups.length; groupIndex += 1) {
+            const group2 = sequenceGroups[groupIndex];
+            groups2.push([...group2]);
+            for (const index of group2) {
+              selectedIndexes.add(index);
+              setTrace(index, "grouped", "Placed in a selected sequence", groupIndex + 1);
+              if (rule.consumeDice) consumedIndexes.add(index);
+            }
+          }
+          detail = `${sequenceGroups.length} ${rule.direction} sequence(s) of ${length}`;
+        }
+        break;
+      }
+      case "critical-outcomes": {
+        const criticalSuccessValue = read(rule.criticalSuccessesPerDie, 0, MAX_SUCCESS_VALUE, "Critical successes per die");
+        const successValue = read(rule.successesPerDie, 0, MAX_SUCCESS_VALUE, "Successes per die");
+        const failurePenalty = read(rule.failurePenaltyPerDie, 0, MAX_SUCCESS_VALUE, "Failure penalty per die");
+        const criticalFailurePenalty = read(rule.criticalFailurePenaltyPerDie, 0, MAX_SUCCESS_VALUE, "Critical failure penalty per die");
+        if ([criticalSuccessValue, successValue, failurePenalty, criticalFailurePenalty].every((value) => value !== null)) {
+          const outcomeDice = {
+            "critical-success": [],
+            "critical-failure": [],
+            success: [],
+            failure: []
+          };
+          const predicates = {
+            "critical-success": (value) => meets(value, rule.criticalSuccessWhen, previousResults, resolveNumericExpression),
+            "critical-failure": (value) => meets(value, rule.criticalFailureWhen, previousResults, resolveNumericExpression),
+            success: (value) => meets(value, rule.successWhen, previousResults, resolveNumericExpression),
+            failure: (value) => meets(value, rule.failureWhen, previousResults, resolveNumericExpression)
+          };
+          const priority = rule.priority ?? [...DEFAULT_POST_ROLL_OUTCOME_PRIORITY];
+          for (const item of ruleDice) {
+            const outcome = priority.find((category) => predicates[category](item.die.value));
+            if (outcome) {
+              outcomeDice[outcome].push(item);
+              const reason = `Classified by the ${outcome.replace("-", " ")} condition (priority ${priority.indexOf(outcome) + 1})`;
+              setTrace(item.index, outcome, reason);
+              const classifiedTrace = dieTraceByIndex.get(item.index);
+              if (classifiedTrace) dieTraceByIndex.set(item.index, { ...classifiedTrace, baseOutcome: outcome, classificationPriority: -101 });
+            } else setTrace(item.index, "neutral", "Did not match any outcome condition");
+          }
+          const criticalSuccessDice = outcomeDice["critical-success"];
+          const criticalFailureDice = outcomeDice["critical-failure"];
+          const normalSuccessDice = outcomeDice.success;
+          const failureDice = outcomeDice.failure;
+          const categoryGroups = [criticalSuccessDice, normalSuccessDice, failureDice, criticalFailureDice];
+          for (const category of categoryGroups) {
+            if (category.length) groups2.push(category.map((item) => item.index));
+            for (const item of category) {
+              selectedIndexes.add(item.index);
+              if (rule.consumeDice) consumedIndexes.add(item.index);
+            }
+          }
+          successes = criticalSuccessDice.length * criticalSuccessValue + normalSuccessDice.length * successValue - failureDice.length * failurePenalty - criticalFailureDice.length * criticalFailurePenalty;
+          criticalOutcomeCounts = {
+            criticalSuccessDice: criticalSuccessDice.length,
+            normalSuccessDice: normalSuccessDice.length,
+            failureDice: failureDice.length,
+            criticalFailureDice: criticalFailureDice.length
+          };
+          criticalOutcomeValues = {
+            "critical-success": criticalSuccessValue,
+            success: successValue,
+            failure: -failurePenalty,
+            "critical-failure": -criticalFailurePenalty
+          };
+          detail = `${criticalSuccessDice.length} critical successes, ${normalSuccessDice.length} successes, ${failureDice.length} failures, ${criticalFailureDice.length} critical failures`;
+        }
+        break;
+      }
+    }
+    if (skipReason) detail = `Skipped: ${skipReason}`;
+    const consumedDice = rule.consumeDice && !skipReason ? consumedIndexes.size : 0;
+    for (const [index, trace] of dieTraceByIndex) {
+      dieTraceByIndex.set(index, { ...trace, consumed: consumedDice > 0 && consumedIndexes.has(index) });
+    }
+    if (consumedDice > 0) {
+      const consumedSet = new Set(consumedIndexes);
+      available = available.filter((item) => !consumedSet.has(item.index));
+      totalConsumed += consumedDice;
+    }
+    netSuccesses += successes;
+    previousResults.set(rule.id, successes);
+    details.push({
+      id: rule.id,
+      type: rule.type,
+      ...group ? { groupId: group.id, groupName: group.name } : {},
+      ...rule.visualClassification ?? (rule.type === "critical-outcomes" ? legacyVisualClassification(rule.visualOutcome) : void 0) ? { visualClassification: rule.visualClassification ?? legacyVisualClassification(rule.type === "critical-outcomes" ? rule.visualOutcome : void 0) } : {},
+      ...rule.type === "result-modifier" ? { targetRuleId: rule.targetRuleId } : {},
+      scopeDiceIndices: rule.type === "result-modifier" ? [] : ruleDice.map((item) => item.index).sort((a, b) => a - b),
+      successes,
+      detail: detail.slice(0, 240),
+      consumedDice,
+      inputDice,
+      remainingDice: available.length,
+      selectedDiceIndices: [...selectedIndexes].sort((a, b) => a - b),
+      consumedDiceIndices: [...consumedIndexes].sort((a, b) => a - b),
+      groups: groups2.map((group2) => [...group2]),
+      consideredDice: rule.type === "result-modifier" ? 0 : ruleDice.length,
+      filteredOutDiceIndices: rule.type === "result-modifier" ? [] : filteredOutDiceIndices,
+      dieTrace: rule.type === "result-modifier" ? [] : [...dieTraceByIndex.values()].sort((a, b) => a.dieIndex - b.dieIndex),
+      ...criticalOutcomeCounts ?? {},
+      ...criticalOutcomeValues ? { outcomeValues: criticalOutcomeValues } : {},
+      ...searchStats ? { searchStats } : {}
+    });
+  }
+  return {
+    successes: Math.max(0, netSuccesses),
+    netSuccesses,
+    rules: details,
+    diceCount,
+    remainingDice: available.length,
+    consumedDice: totalConsumed
+  };
+}
+
 // src/templates/fieldTypeJsonModel.ts
 var FORGE_JSON_FIELD_TYPE_BY_RUNTIME = {
   text: "inline",
@@ -911,36 +2472,36 @@ var FORGE_JSON_FIELD_TYPE_BY_RUNTIME = {
 var RUNTIME_FIELD_TYPE_BY_FORGE_JSON = Object.fromEntries(
   Object.entries(FORGE_JSON_FIELD_TYPE_BY_RUNTIME).map(([runtime, stored]) => [stored, runtime])
 );
-function isRecord2(value) {
+function isRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function mapTemplateFields(value, mapper) {
-  if (!isRecord2(value) || !Array.isArray(value.fields)) return;
+  if (!isRecord3(value) || !Array.isArray(value.fields)) return;
   for (const field of value.fields) {
-    if (!isRecord2(field) || typeof field.type !== "string") continue;
+    if (!isRecord3(field) || typeof field.type !== "string") continue;
     field.type = mapper(field.type);
   }
 }
 function mapCompendiumFieldTypes(value, mapper) {
-  if (!isRecord2(value)) return;
+  if (!isRecord3(value)) return;
   const metadata = value.statblockForge;
-  if (!isRecord2(metadata) || !isRecord2(metadata.layout)) return;
+  if (!isRecord3(metadata) || !isRecord3(metadata.layout)) return;
   const compendium = metadata.layout.compendiumByFieldId;
-  if (!isRecord2(compendium)) return;
+  if (!isRecord3(compendium)) return;
   for (const items of Object.values(compendium)) {
     if (!Array.isArray(items)) continue;
     for (const item of items) {
-      if (!isRecord2(item) || typeof item.fieldType !== "string") continue;
+      if (!isRecord3(item) || typeof item.fieldType !== "string") continue;
       item.fieldType = mapper(item.fieldType);
     }
   }
 }
 function mapLayoutCompendiumFieldTypes(value, mapper) {
-  if (!isRecord2(value) || !isRecord2(value.compendiumByFieldId)) return;
+  if (!isRecord3(value) || !isRecord3(value.compendiumByFieldId)) return;
   for (const items of Object.values(value.compendiumByFieldId)) {
     if (!Array.isArray(items)) continue;
     for (const item of items) {
-      if (!isRecord2(item) || typeof item.fieldType !== "string") continue;
+      if (!isRecord3(item) || typeof item.fieldType !== "string") continue;
       item.fieldType = mapper(item.fieldType);
     }
   }
@@ -1111,6 +2672,10 @@ function estimateTagLines(items, look, width) {
   return lines;
 }
 function requiredRowsForTags(block, layout, metadataRows, sample) {
+  const blockMetadata = layout.blocks[block.id];
+  if (blockMetadata?.adjustableHeight === true && blockMetadata.heightMode === "auto") {
+    return metadataRows;
+  }
   const fieldKey = typeof block.field === "string" ? block.field : "";
   if (!fieldKey || !sample) return metadataRows;
   const items = inlineListItems(sample[fieldKey]);
@@ -1490,11 +3055,11 @@ var DEFAULT_SAMPLES = {
   counters: [],
   checkboxes: {}
 };
-function isRecord3(value) {
+function isRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isForgeField(value) {
-  return isRecord3(value) && typeof value.key === "string" && typeof value.label === "string" && typeof value.type === "string";
+  return isRecord4(value) && typeof value.key === "string" && typeof value.label === "string" && typeof value.type === "string";
 }
 function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));
@@ -1541,14 +3106,14 @@ function collectTemplateKeyWarnings(fields, blocks) {
   const formerKeyOwners = /* @__PURE__ */ new Map();
   const seenCurrentKeys = /* @__PURE__ */ new Set();
   for (const rawField of fields) {
-    if (!isRecord3(rawField) || typeof rawField.key !== "string") continue;
+    if (!isRecord4(rawField) || typeof rawField.key !== "string") continue;
     const fieldLabel3 = typeof rawField.label === "string" ? rawField.label : rawField.key;
     if (!currentFieldOwners.has(rawField.key.toLowerCase())) {
       currentFieldOwners.set(rawField.key.toLowerCase(), fieldLabel3);
     }
   }
   for (const rawField of fields) {
-    if (!isRecord3(rawField) || typeof rawField.key !== "string") continue;
+    if (!isRecord4(rawField) || typeof rawField.key !== "string") continue;
     const fieldLabel3 = typeof rawField.label === "string" ? rawField.label : rawField.key;
     if (rawField.formerKeys !== void 0 && !Array.isArray(rawField.formerKeys)) {
       warnings.push(`Field "${fieldLabel3}": formerKeys n\xE3o est\xE1 em uma lista v\xE1lida.`);
@@ -1574,7 +3139,7 @@ function collectTemplateKeyWarnings(fields, blocks) {
       else formerKeyOwners.set(normalized, fieldLabel3);
     }
     if (rawField.type === "entries") {
-      const entry = isRecord3(rawField.entry) ? rawField.entry : {};
+      const entry = isRecord4(rawField.entry) ? rawField.entry : {};
       const nameKey = typeof entry.nameKey === "string" && entry.nameKey.trim() ? entry.nameKey.trim() : "name";
       const textKey = typeof entry.textKey === "string" && entry.textKey.trim() ? entry.textKey.trim() : "desc";
       const entryOwners = /* @__PURE__ */ new Map();
@@ -1591,7 +3156,7 @@ function collectTemplateKeyWarnings(fields, blocks) {
         else entryOwners.set(normalized, entryLabel);
       }
       for (const [partIndex, rawPart] of (Array.isArray(entry.extras) ? entry.extras : []).entries()) {
-        if (!isRecord3(rawPart) || typeof rawPart.key !== "string") continue;
+        if (!isRecord4(rawPart) || typeof rawPart.key !== "string") continue;
         const partKey = rawPart.key.trim();
         const normalized = partKey.toLowerCase();
         const previous = entryOwners.get(normalized);
@@ -1627,7 +3192,7 @@ function collectTemplateKeyWarnings(fields, blocks) {
     if (rawField.type === "checkboxes" && Array.isArray(rawField.options)) {
       const tokens = /* @__PURE__ */ new Map();
       rawField.options.forEach((rawOption, index) => {
-        if (!isRecord3(rawOption)) {
+        if (!isRecord4(rawOption)) {
           warnings.push(`Checkboxes Field "${fieldLabel3}": op\xE7\xE3o ${index + 1} possui estrutura inv\xE1lida.`);
           return;
         }
@@ -1658,7 +3223,7 @@ function collectTemplateKeyWarnings(fields, blocks) {
   }
   const visit = (items) => {
     for (const rawBlock of items) {
-      if (!isRecord3(rawBlock)) continue;
+      if (!isRecord4(rawBlock)) continue;
       if ((rawBlock.type === "metric" || rawBlock.type === "line") && Array.isArray(rawBlock.fields)) {
         const seen = /* @__PURE__ */ new Set();
         for (const rawKey of rawBlock.fields) {
@@ -1676,14 +3241,14 @@ function collectTemplateKeyWarnings(fields, blocks) {
 }
 function parseTemplateForEditing(text4) {
   const parsed = JSON.parse(text4);
-  if (!isRecord3(parsed)) throw new Error("A raiz do arquivo precisa ser um objeto JSON.");
+  if (!isRecord4(parsed)) throw new Error("A raiz do arquivo precisa ser um objeto JSON.");
   if (parsed.format !== "atlas-statblock-template") throw new Error("Este arquivo n\xE3o \xE9 um template de statblock do Atlas.");
   if (!Number.isInteger(parsed.version) || Number(parsed.version) < 1) throw new Error("A vers\xE3o do template \xE9 inv\xE1lida.");
   if (typeof parsed.id !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*-[a-z0-9]{6}$/.test(parsed.id)) {
     throw new Error("O ID do template n\xE3o segue o formato esperado pelo Atlas.");
   }
   if (!Array.isArray(parsed.fields)) throw new Error("O template n\xE3o cont\xE9m uma lista v\xE1lida de fields.");
-  if (!isRecord3(parsed.layout) || !Array.isArray(parsed.layout.blocks)) throw new Error("O template n\xE3o cont\xE9m layout.blocks v\xE1lido.");
+  if (!isRecord4(parsed.layout) || !Array.isArray(parsed.layout.blocks)) throw new Error("O template n\xE3o cont\xE9m layout.blocks v\xE1lido.");
   let parsedFields = parsed.fields;
   const emptyFieldSlots = parsedFields.filter((field) => field === null).length;
   if (emptyFieldSlots > 0) parsedFields = parsedFields.filter((field) => field !== null);
@@ -1693,7 +3258,7 @@ function parseTemplateForEditing(text4) {
   if (Number(parsed.version) > 1) warnings.push(`Este template usa a vers\xE3o ${String(parsed.version)}. Propriedades desconhecidas ser\xE3o preservadas, mas a edi\xE7\xE3o de recursos novos pode ser limitada.`);
   const blockIds = /* @__PURE__ */ new Set();
   const hasValidBlockTree = (blocks) => blocks.every((block) => {
-    if (!isRecord3(block) || typeof block.id !== "string" || !block.id.trim() || typeof block.type !== "string") return false;
+    if (!isRecord4(block) || typeof block.id !== "string" || !block.id.trim() || typeof block.type !== "string") return false;
     if (blockIds.has(block.id)) return false;
     blockIds.add(block.id);
     return block.blocks === void 0 || Array.isArray(block.blocks) && hasValidBlockTree(block.blocks);
@@ -1730,7 +3295,7 @@ function createForgeLayout(template) {
         ...block.type === "counters" ? { countersPerRow: DEFAULT_COUNTERS_PER_ROW } : {}
       };
       if (Array.isArray(block.blocks)) {
-        addBlockMetadata(block.blocks.filter(isRecord3), block.type);
+        addBlockMetadata(block.blocks.filter(isRecord4), block.type);
       }
     }
   };
@@ -1744,7 +3309,7 @@ function createForgeLayout(template) {
         kind: "table",
         ...typeof block.field === "string" && block.field ? { dataFieldKey: block.field } : {}
       });
-      if (Array.isArray(block.blocks)) addContainerMetadata(block.blocks.filter(isRecord3));
+      if (Array.isArray(block.blocks)) addContainerMetadata(block.blocks.filter(isRecord4));
     }
   };
   addContainerMetadata(template.layout.blocks);
@@ -1765,6 +3330,7 @@ function createForgeLayout(template) {
     pinnedImageFields: [],
     fieldIds: normalizeFieldIds({}, template.fields),
     forgeLookups: {},
+    postRollPresets: [],
     compendiumByFieldId: {},
     compendiumSourceByFieldId: {}
   };
@@ -1776,14 +3342,14 @@ function blockById(blocks, id) {
   for (const block of blocks) {
     if (block.id === id) return block;
     if (Array.isArray(block.blocks)) {
-      const found = blockById(block.blocks.filter(isRecord3), id);
+      const found = blockById(block.blocks.filter(isRecord4), id);
       if (found) return found;
     }
   }
   return void 0;
 }
 function hasLegacyCustomAppearance(rawAppearance, block) {
-  if (!isRecord3(rawAppearance)) return false;
+  if (!isRecord4(rawAppearance)) return false;
   const entries = Object.entries(rawAppearance);
   const wrapper = block?.type === "section" || block?.type === "row" || block?.type === "tabs";
   const meaningful = entries.some(([key, value]) => {
@@ -1794,7 +3360,7 @@ function hasLegacyCustomAppearance(rawAppearance, block) {
   return meaningful;
 }
 function normalizeTokenFrameAppearance(value) {
-  if (!isRecord3(value)) return { enabled: false };
+  if (!isRecord4(value)) return { enabled: false };
   const result = { enabled: value.enabled === true };
   const preset = value.borderPreset;
   if (preset === "default" || preset === "double" || preset === "oval" || preset === "diamond" || preset === "regular-hexagon" || preset === "triangle-up" || preset === "triangle-right" || preset === "triangle-down" || preset === "triangle-left" || preset === "pointed" || preset === "angular" || preset === "hexagonal" || preset === "shield") result.borderPreset = preset;
@@ -1810,10 +3376,10 @@ function normalizeTokenFrameAppearance(value) {
 function parseForgeLayout(text4, template) {
   try {
     const parsed = JSON.parse(text4);
-    if (!isRecord3(parsed) || parsed.format !== "statblock-forge-layout" || parsed.version !== 1 || parsed.templateId !== template.id || !isRecord3(parsed.blocks)) return createForgeLayout(template);
+    if (!isRecord4(parsed) || parsed.format !== "statblock-forge-layout" || parsed.version !== 1 || parsed.templateId !== template.id || !isRecord4(parsed.blocks)) return createForgeLayout(template);
     normalizeForgeJsonFieldTypes(parsed);
     const defaults = createForgeLayout(template);
-    const knownRootKeys = /* @__PURE__ */ new Set(["format", "version", "templateId", "columns", "dense", "sheetWidth", "themeId", "themeOverrides", "customTheme", "frame", "tokenAppearance", "blocks", "containers", "abilityParts", "fieldTypography", "fieldKinds", "pinnedImageFields", "fieldIds", "forgeLookups", "compendiumByFieldId", "compendiumSourceByFieldId"]);
+    const knownRootKeys = /* @__PURE__ */ new Set(["format", "version", "templateId", "columns", "dense", "sheetWidth", "themeId", "themeOverrides", "customTheme", "frame", "tokenAppearance", "blocks", "containers", "abilityParts", "fieldTypography", "fieldKinds", "pinnedImageFields", "fieldIds", "forgeLookups", "postRollPresets", "compendiumByFieldId", "compendiumSourceByFieldId"]);
     const futureRootProperties = Object.fromEntries(Object.entries(parsed).filter(([key]) => !knownRootKeys.has(key)));
     const customTheme = normalizeForgeCustomTheme(parsed.customTheme);
     const frame = normalizeForgeCustomBorder(parsed.frame);
@@ -1828,7 +3394,7 @@ function parseForgeLayout(text4, template) {
       ...customTheme ? { customTheme } : {},
       ...frame ? { frame } : {}
     };
-    const rawContainers = Array.isArray(parsed.containers) ? parsed.containers.filter(isRecord3) : [];
+    const rawContainers = Array.isArray(parsed.containers) ? parsed.containers.filter(isRecord4) : [];
     const rawContainersById = new Map(rawContainers.flatMap(
       (item) => typeof item.blockId === "string" && (item.kind === "metric" || item.kind === "table") ? [[item.blockId, item]] : []
     ));
@@ -1842,18 +3408,19 @@ function parseForgeLayout(text4, template) {
         ...dataFieldKey ? { dataFieldKey } : {}
       };
     });
+    base.postRollPresets = normalizePostRollRulePresets(parsed.postRollPresets);
     base.fieldIds = normalizeFieldIds(parsed.fieldIds, template.fields);
     const validFieldIds = new Set(Object.values(base.fieldIds));
-    const rawForgeLookups = isRecord3(parsed.forgeLookups) ? parsed.forgeLookups : {};
+    const rawForgeLookups = isRecord4(parsed.forgeLookups) ? parsed.forgeLookups : {};
     base.forgeLookups = Object.fromEntries(Object.entries(rawForgeLookups).flatMap(([fieldId, rawDefinition]) => {
-      if (!validFieldIds.has(fieldId) || !isRecord3(rawDefinition)) return [];
+      if (!validFieldIds.has(fieldId) || !isRecord4(rawDefinition)) return [];
       const targetKey = Object.entries(base.fieldIds ?? {}).find(([, id]) => id === fieldId)?.[0];
       const targetField = template.fields.find((field) => field.key === targetKey);
       if (targetField?.type !== "text") return [];
       const sourceField = typeof rawDefinition.sourceField === "string" ? rawDefinition.sourceField.trim() : "";
       if (sourceField && (!template.fields.some((field) => field.key === sourceField) || sourceField === targetKey)) return [];
       const rules = (Array.isArray(rawDefinition.rules) ? rawDefinition.rules : []).slice(0, 100).flatMap((rawRule, index) => {
-        if (!isRecord3(rawRule)) return [];
+        if (!isRecord4(rawRule)) return [];
         const operator = rawRule.operator;
         if (!["equals", "not-equals", "greater-than", "greater-or-equal", "less-than", "less-or-equal", "contains", "is-empty", "is-not-empty"].includes(String(operator))) return [];
         return [{
@@ -1894,11 +3461,11 @@ function parseForgeLayout(text4, template) {
       "visibility"
     ]);
     for (const [id, raw] of Object.entries(parsed.blocks)) {
-      if (!isRecord3(raw)) continue;
+      if (!isRecord4(raw)) continue;
       const futureBlockProperties = Object.fromEntries(
         Object.entries(raw).filter(([key]) => !knownBlockMetadataKeys.has(key))
       );
-      const rawAppearance = isRecord3(raw.appearance) ? raw.appearance : {};
+      const rawAppearance = isRecord4(raw.appearance) ? raw.appearance : {};
       const defaultMetadata = defaults.blocks[id];
       const appearance = normalizeAppearanceSidecar({
         ...defaultMetadata?.appearance ?? {},
@@ -1931,11 +3498,11 @@ function parseForgeLayout(text4, template) {
         ...raw.visibility === "total-hidden" ? { visibility: "total-hidden" } : {}
       };
     }
-    const rawAbilityParts = isRecord3(parsed.abilityParts) ? parsed.abilityParts : {};
+    const rawAbilityParts = isRecord4(parsed.abilityParts) ? parsed.abilityParts : {};
     base.abilityParts = Object.fromEntries(Object.entries(rawAbilityParts).flatMap(([fieldKey, rawParts2]) => {
-      if (!isRecord3(rawParts2)) return [];
-      const parts = Object.fromEntries(Object.entries(rawParts2).filter(([, rawAppearance]) => isRecord3(rawAppearance)).map(([partKey, rawAppearance]) => {
-        const rawRecord = isRecord3(rawAppearance) ? rawAppearance : {};
+      if (!isRecord4(rawParts2)) return [];
+      const parts = Object.fromEntries(Object.entries(rawParts2).filter(([, rawAppearance]) => isRecord4(rawAppearance)).map(([partKey, rawAppearance]) => {
+        const rawRecord = isRecord4(rawAppearance) ? rawAppearance : {};
         const normalized = normalizeAppearanceSidecar(rawRecord);
         const hasColors = Boolean(normalized.trackFillColor || normalized.trackEmptyColor || normalized.trackBorderColor);
         normalized.appearanceMode = rawRecord.appearanceMode === "custom" || rawRecord.appearanceMode === "theme" ? rawRecord.appearanceMode : hasColors ? "custom" : "theme";
@@ -1944,12 +3511,12 @@ function parseForgeLayout(text4, template) {
       return Object.keys(parts).length > 0 ? [[fieldKey, parts]] : [];
     }));
     base.dense = parsed.dense !== false;
-    const rawFieldKinds = isRecord3(parsed.fieldKinds) ? parsed.fieldKinds : {};
+    const rawFieldKinds = isRecord4(parsed.fieldKinds) ? parsed.fieldKinds : {};
     const allowedKinds = /* @__PURE__ */ new Set(["values", "choice", "text", "image", "collections", "value", "metric", "table", "resources", "abilities", "counters", "checkboxes", "tags", "pairs", "spells"]);
     base.fieldKinds = Object.fromEntries(Object.entries(rawFieldKinds).filter(
       ([key, kind]) => template.fields.some((field) => field.key === key) && typeof kind === "string" && allowedKinds.has(kind)
     ));
-    const sample = isRecord3(template.sample) ? template.sample : {};
+    const sample = isRecord4(template.sample) ? template.sample : {};
     base.pinnedImageFields = Array.isArray(parsed.pinnedImageFields) ? [...new Set(parsed.pinnedImageFields.filter((key) => typeof key === "string" && key !== "image" && template.fields.some((field) => field.key === key && field.type === "image") && typeof sample[key] === "string" && sample[key].trim().length > 0))] : [];
     return base;
   } catch {
@@ -2011,8 +3578,8 @@ function registerTemplateField(template, label, type) {
   }
   if (type === "number") field.unit = "";
   template.fields.push(field);
-  const sample = isRecord3(template.sample) ? template.sample : {};
-  const defaultValue = type === "checkboxes" && Array.isArray(field.options) ? Object.fromEntries(field.options.filter(isRecord3).map((option) => [String(option.key), false])) : cloneJson(DEFAULT_SAMPLES[type]);
+  const sample = isRecord4(template.sample) ? template.sample : {};
+  const defaultValue = type === "checkboxes" && Array.isArray(field.options) ? Object.fromEntries(field.options.filter(isRecord4).map((option) => [String(option.key), false])) : cloneJson(DEFAULT_SAMPLES[type]);
   template.sample = { ...sample, [key]: defaultValue };
   return field;
 }
@@ -2024,7 +3591,7 @@ function registerTableStorageField(template, label) {
   field.slots = [...DEFAULT_SCORE_COLUMNS];
   field.slotKeys = ["slot_1", "slot_2", "slot_3"];
   field.rows = [[10, 10, 10]];
-  const sample = isRecord3(template.sample) ? { ...template.sample } : {};
+  const sample = isRecord4(template.sample) ? { ...template.sample } : {};
   sample[field.key] = [[10, 10, 10]];
   template.sample = sample;
   return field;
@@ -2082,7 +3649,7 @@ function collectBlockIds(blocks) {
   const visit = (items) => {
     for (const item of items) {
       result.push(item.id);
-      if (Array.isArray(item.blocks)) visit(item.blocks.filter(isRecord3));
+      if (Array.isArray(item.blocks)) visit(item.blocks.filter(isRecord4));
     }
   };
   visit(blocks);
@@ -2202,7 +3769,7 @@ function normalizeFieldType(value) {
   return aliases[type] ?? "text";
 }
 function normalizeOneField(keyHint, value, index) {
-  const raw = typeof value === "string" ? { type: value } : isRecord3(value) ? value : {};
+  const raw = typeof value === "string" ? { type: value } : isRecord4(value) ? value : {};
   const key = typeof raw.key === "string" && raw.key.trim() ? raw.key.trim() : typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : keyHint.trim() || `field_${index + 1}`;
   const label = typeof raw.label === "string" && raw.label.trim() ? raw.label.trim() : typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : typeof raw.title === "string" && raw.title.trim() ? raw.title.trim() : key;
   const field = {
@@ -2214,12 +3781,12 @@ function normalizeOneField(keyHint, value, index) {
   if (!Array.isArray(field.slots) && Array.isArray(field.columns)) {
     field.slots = field.columns.filter((item) => typeof item === "string");
   }
-  if (Array.isArray(field.options)) field.options = field.type === "checkboxes" ? field.options.filter((item) => isRecord3(item) && typeof item.key === "string" && typeof item.label === "string") : field.options.filter((item) => typeof item === "string");
+  if (Array.isArray(field.options)) field.options = field.type === "checkboxes" ? field.options.filter((item) => isRecord4(item) && typeof item.key === "string" && typeof item.label === "string") : field.options.filter((item) => typeof item === "string");
   return field;
 }
 function normalizeFields(value) {
   const array = Array.isArray(value);
-  const entries = array ? value.map((item, index) => [isRecord3(item) && typeof item.key === "string" ? item.key : `field_${index + 1}`, item]) : isRecord3(value) ? Object.entries(value) : [];
+  const entries = array ? value.map((item, index) => [isRecord4(item) && typeof item.key === "string" ? item.key : `field_${index + 1}`, item]) : isRecord4(value) ? Object.entries(value) : [];
   const fields = [];
   const defaults = {};
   const used = /* @__PURE__ */ new Set();
@@ -2234,18 +3801,18 @@ function normalizeFields(value) {
       changed = true;
     }
     used.add(field.key);
-    if (isRecord3(raw) && raw.default !== void 0) defaults[field.key] = raw.default;
-    const alreadyNormalized = array && isRecord3(raw) && raw.key === field.key && raw.label === field.label && raw.type === field.type && (!Array.isArray(raw.columns) || Array.isArray(raw.slots));
+    if (isRecord4(raw) && raw.default !== void 0) defaults[field.key] = raw.default;
+    const alreadyNormalized = array && isRecord4(raw) && raw.key === field.key && raw.label === field.label && raw.type === field.type && (!Array.isArray(raw.columns) || Array.isArray(raw.slots));
     if (!alreadyNormalized) changed = true;
     fields.push(alreadyNormalized && !changed ? raw : field);
   });
   return { fields: array && !changed ? value : fields, defaults, changed };
 }
 function normalizeLegacyGrid(value, index) {
-  if (!isRecord3(value) || typeof value.id !== "string" || !value.id.trim() || typeof value.type === "string" || !isRecord3(value.layout) || !Array.isArray(value.fieldIds)) return null;
+  if (!isRecord4(value) || typeof value.id !== "string" || !value.id.trim() || typeof value.type === "string" || !isRecord4(value.layout) || !Array.isArray(value.fieldIds)) return null;
   const settings = {};
-  if (isRecord3(value.fieldSettings)) {
-    for (const [key, setting] of Object.entries(value.fieldSettings)) if (isRecord3(setting)) settings[key] = setting;
+  if (isRecord4(value.fieldSettings)) {
+    for (const [key, setting] of Object.entries(value.fieldSettings)) if (isRecord4(setting)) settings[key] = setting;
   }
   return {
     id: value.id.trim(),
@@ -2267,7 +3834,7 @@ function collectReferences(blocks) {
       if (Array.isArray(block.fields)) {
         for (const key of block.fields) if (typeof key === "string") result.add(key);
       }
-      if (Array.isArray(block.blocks)) visit(block.blocks.filter(isRecord3));
+      if (Array.isArray(block.blocks)) visit(block.blocks.filter(isRecord4));
     }
   };
   visit(blocks);
@@ -2295,7 +3862,7 @@ function applyLegacySettings(block, settings) {
     if (block.type === "spells" && ["lines", "tabs"].includes(settings.look)) next.look = settings.look;
   }
   if (block.type === "image" && ["token", "portrait"].includes(String(settings.shape))) next.shape = settings.shape;
-  const extras = isRecord3(block.fsExtras) ? { ...block.fsExtras } : {};
+  const extras = isRecord4(block.fsExtras) ? { ...block.fsExtras } : {};
   const legacySettings = { ...settings };
   if (block.type === "scores") delete legacySettings.orientation;
   extras.atlasLegacyFieldSettings = legacySettings;
@@ -2396,7 +3963,7 @@ function promoteLegacyTableBlock(value, id, fields, unsupportedModifiers) {
   const calculate = value.calculate === true;
   const hasCustomModifier = typeof value.modifier === "string" && value.modifier.trim().length > 0;
   if (calculate) unsupportedModifiers.add(id);
-  const extras = isRecord3(value.fsExtras) ? { ...value.fsExtras } : {};
+  const extras = isRecord4(value.fsExtras) ? { ...value.fsExtras } : {};
   extras.atlasLegacyTable = {
     ...Array.isArray(value.properties) ? { properties: [...value.properties] } : {},
     ...headers.length ? { headers: [...headers] } : {},
@@ -2421,7 +3988,7 @@ function promoteLegacyTableBlock(value, id, fields, unsupportedModifiers) {
   return next;
 }
 function promoteRootBlock(value, index, used, fields, unsupportedModifiers) {
-  if (!isRecord3(value)) return null;
+  if (!isRecord4(value)) return null;
   const rawId = typeof value.id === "string" && value.id.trim() ? value.id.trim() : null;
   const id = rawId && !used.has(rawId) ? rawId : uniqueId(`legacy-root:${index}:${JSON.stringify(value)}`, used);
   used.add(id);
@@ -2441,7 +4008,7 @@ function normalizeNativeBlockIds(blocks, used, fields, unsupportedModifiers) {
     if (tableBlock) normalized = tableBlock;
     else if (normalized.type === "table") normalized = { id, type: "opaque", raw: { ...normalized } };
     if (Array.isArray(normalized.blocks)) {
-      const childRecords = normalized.blocks.filter(isRecord3);
+      const childRecords = normalized.blocks.filter(isRecord4);
       if (childRecords.length === normalized.blocks.length) {
         const children = normalizeNativeBlockIds(childRecords, used, fields, unsupportedModifiers);
         if (children.changed) normalized = { ...normalized, blocks: children.blocks };
@@ -2457,7 +4024,7 @@ function normalizeTabs(blocks, fields, used) {
   const next = blocks.map((block) => {
     if (!["row", "section", "tabs"].includes(block.type) || !Array.isArray(block.blocks)) return block;
     const rawChildren = block.blocks;
-    const validChildren = rawChildren.filter(isRecord3);
+    const validChildren = rawChildren.filter(isRecord4);
     const nested = normalizeTabs(validChildren, fields, used);
     let children = nested.blocks;
     let wrapped = false;
@@ -2502,20 +4069,20 @@ function mergeLegacyGrids(sources) {
   return [...byId.values()].sort((a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id));
 }
 function isLegacyTemplateCandidate(value) {
-  if (!isRecord3(value)) return false;
-  const hasGridArray = Array.isArray(value.gridBlocks) || isRecord3(value.layout) && Array.isArray(value.layout.blocks) && value.layout.blocks.some((block) => normalizeLegacyGrid(block, 0) !== null);
-  const snapshot = isRecord3(value.snapshot) ? value.snapshot : {};
+  if (!isRecord4(value)) return false;
+  const hasGridArray = Array.isArray(value.gridBlocks) || isRecord4(value.layout) && Array.isArray(value.layout.blocks) && value.layout.blocks.some((block) => normalizeLegacyGrid(block, 0) !== null);
+  const snapshot = isRecord4(value.snapshot) ? value.snapshot : {};
   const hasRootBlocks = Array.isArray(value.blocks) || Array.isArray(value.sections) || Array.isArray(snapshot.blocks);
-  const hasLegacyFieldDefinitions = isRecord3(value.fields) || isRecord3(snapshot.fields) || Array.isArray(snapshot.fields);
+  const hasLegacyFieldDefinitions = isRecord4(value.fields) || isRecord4(snapshot.fields) || Array.isArray(snapshot.fields);
   return hasGridArray || hasLegacyFieldDefinitions || hasRootBlocks || Array.isArray(value.fields) && hasRootBlocks;
 }
 function migrateLegacyTemplate(input) {
-  if (!isRecord3(input)) throw new Error("Template root must be a JSON object.");
-  const snapshot = isRecord3(input.snapshot) ? input.snapshot : {};
+  if (!isRecord4(input)) throw new Error("Template root must be a JSON object.");
+  const snapshot = isRecord4(input.snapshot) ? input.snapshot : {};
   const rawFields = input.fields ?? snapshot.fields;
   const fieldResult = normalizeFields(rawFields);
   let fields = fieldResult.fields;
-  const sample = isRecord3(input.sample) ? { ...input.sample } : {};
+  const sample = isRecord4(input.sample) ? { ...input.sample } : {};
   let sampleChanged = false;
   for (const [key, value] of Object.entries(fieldResult.defaults)) {
     if (sample[key] === void 0) {
@@ -2523,7 +4090,7 @@ function migrateLegacyTemplate(input) {
       sampleChanged = true;
     }
   }
-  const layout = isRecord3(input.layout) ? input.layout : {};
+  const layout = isRecord4(input.layout) ? input.layout : {};
   const layoutBlocks = Array.isArray(layout.blocks) ? layout.blocks : [];
   const rootBlocks = Array.isArray(input.blocks) ? input.blocks : [];
   const rootSections = Array.isArray(input.sections) ? input.sections : [];
@@ -2531,7 +4098,7 @@ function migrateLegacyTemplate(input) {
   const gridBlocks = Array.isArray(input.gridBlocks) ? input.gridBlocks : [];
   const legacy = mergeLegacyGrids([gridBlocks, layoutBlocks, rootBlocks, rootSections, snapshotBlocks]);
   const sources = [...layoutBlocks, ...rootBlocks, ...rootSections, ...snapshotBlocks, ...gridBlocks];
-  const containsLegacyTable = (value) => isRecord3(value) && (value.type === "table" || Array.isArray(value.blocks) && value.blocks.some(containsLegacyTable));
+  const containsLegacyTable = (value) => isRecord4(value) && (value.type === "table" || Array.isArray(value.blocks) && value.blocks.some(containsLegacyTable));
   if (sources.some(containsLegacyTable)) fields = fields.map((field) => ({ ...field }));
   const byKey = new Map(fields.map((field) => [field.key, field]));
   let addedFallbacks = false;
@@ -2556,7 +4123,7 @@ function migrateLegacyTemplate(input) {
   const usedNativeIds = /* @__PURE__ */ new Set();
   for (const value of sources) {
     if (normalizeLegacyGrid(value, 0)) continue;
-    if (isRecord3(value) && typeof value.id === "string" && value.id.trim()) {
+    if (isRecord4(value) && typeof value.id === "string" && value.id.trim()) {
       if (seenSourceIds.has(value.id)) continue;
       seenSourceIds.add(value.id);
     }
@@ -2605,10 +4172,10 @@ function migrateLegacyTemplate(input) {
     }
   }
   const nextBlocks = [...normalizedNative, ...convertedLayout];
-  const wasLegacy = Array.isArray(input.gridBlocks) || input.blocks !== void 0 || input.sections !== void 0 || !Array.isArray(input.fields) || !isRecord3(input.layout) || !Array.isArray(layout.blocks);
+  const wasLegacy = Array.isArray(input.gridBlocks) || input.blocks !== void 0 || input.sections !== void 0 || !Array.isArray(input.fields) || !isRecord4(input.layout) || !Array.isArray(layout.blocks);
   const fieldsChanged = fieldResult.changed || addedFallbacks || input.fields !== fields;
   const blocksChanged = wasLegacy || migratedGridBlocks > 0 || normalizedNative !== existing;
-  const layoutChanged = !isRecord3(input.layout) || !Array.isArray(layout.blocks) || ![1, 2, 3].includes(Number(layout.maxColumns)) || blocksChanged;
+  const layoutChanged = !isRecord4(input.layout) || !Array.isArray(layout.blocks) || ![1, 2, 3].includes(Number(layout.maxColumns)) || blocksChanged;
   const changed = fieldsChanged || layoutChanged || sampleChanged || wasLegacy;
   if (!changed) return { template: input, changed: false, migratedGridBlocks: 0, warnings: [] };
   const name = typeof input.name === "string" ? input.name : typeof input.title === "string" ? input.title : "Legacy Template";
@@ -2630,7 +4197,7 @@ function migrateLegacyTemplate(input) {
   delete updated.gridBlocks;
   delete updated.blocks;
   delete updated.sections;
-  if (isRecord3(updated.snapshot)) {
+  if (isRecord4(updated.snapshot)) {
     const nextSnapshot = { ...updated.snapshot };
     delete nextSnapshot.fields;
     delete nextSnapshot.blocks;
@@ -2662,7 +4229,18 @@ function isSupportedTemplatePath(path) {
 var strings = {
   "Could not save:": { en: "Could not save:", "pt-BR": "N\xE3o foi poss\xEDvel salvar:" },
   "When Empty": { en: "When Empty", "pt-BR": "Quando vazio" },
+  "Uncheck after roll": { en: "Uncheck after roll", "pt-BR": "Desmarcar ap\xF3s rolagem" },
+  "When this Checkbox Field is used by a roll formula, clear its selected options after the roll is executed.": {
+    en: "When this Checkbox Field is used by a roll formula, clear its selected options after the roll is executed.",
+    "pt-BR": "Quando este Field Checkbox for usado por uma f\xF3rmula de rolagem, desmarque as op\xE7\xF5es selecionadas ap\xF3s a execu\xE7\xE3o da rolagem."
+  },
   "Adjustable height in statblock": { en: "Adjustable height in statblock", "pt-BR": "Altura Ajust\xE1vel no statblock" },
+  "Height behavior": { en: "Height behavior", "pt-BR": "Comportamento da altura" },
+  "Manual": { en: "Manual", "pt-BR": "Manual" },
+  "Automatic": { en: "Automatic", "pt-BR": "Autom\xE1tico" },
+  "Minimum height (rows)": { en: "Minimum height (rows)", "pt-BR": "Altura m\xEDnima (linhas)" },
+  "Automatic height follows the rendered content and expands or contracts as content changes.": { en: "Automatic height follows the rendered content and expands or contracts as content changes.", "pt-BR": "A altura autom\xE1tica acompanha o conte\xFAdo exibido e aumenta ou diminui conforme ele muda." },
+  "Manual height is controlled with the resize handle in each statblock.": { en: "Manual height is controlled with the resize handle in each statblock.", "pt-BR": "A altura manual \xE9 controlada pela al\xE7a de redimensionamento em cada statblock." },
   "Drag vertically to increase or decrease this block height. Other blocks keep their columns and are pushed down only when they collide.": { en: "Drag vertically to increase or decrease this block height. Other blocks keep their columns and are pushed down only when they collide.", "pt-BR": "Arraste na vertical para aumentar ou diminuir a altura deste bloco. Os outros blocos mant\xEAm suas colunas e s\xF3 s\xE3o empurrados para baixo quando h\xE1 colis\xE3o." },
   "Adjust block height": { en: "Adjust block height", "pt-BR": "Ajustar altura do bloco" },
   "Block height": { en: "Block height", "pt-BR": "Altura do bloco" },
@@ -2689,10 +4267,293 @@ var strings = {
     en: "The original formula remains unchanged and clickable; only its visible label is replaced.",
     "pt-BR": "A f\xF3rmula original permanece inalterada e clic\xE1vel; somente o texto vis\xEDvel \xE9 substitu\xEDdo."
   },
+  "Named dice groups": { en: "Named dice groups", "pt-BR": "Grupos de dados nomeados" },
+  "Group ID": { en: "Group ID", "pt-BR": "ID do grupo" },
+  "Reference ID": { en: "Reference ID", "pt-BR": "ID de refer\xEAncia" },
+  "Reference IDs": { en: "Reference IDs", "pt-BR": "IDs de refer\xEAncia" },
+  "Rule references": { en: "Rule references", "pt-BR": "Refer\xEAncias de regras" },
+  "Field references": { en: "Field references", "pt-BR": "Refer\xEAncias de campos" },
+  "Group saved in editor": { en: "Group saved in editor", "pt-BR": "Grupo salvo no editor" },
+  "Unsaved group edits": { en: "Unsaved group edits", "pt-BR": "Altera\xE7\xF5es do grupo n\xE3o salvas" },
+  "Saving a group applies it to the current Template draft. Use Save in the editor toolbar to persist the Template file.": { en: "Saving a group applies it to the current Template draft. Use Save in the editor toolbar to persist the Template file.", "pt-BR": "Salvar um grupo aplica as altera\xE7\xF5es ao rascunho atual do Template. Use Salvar na barra do editor para gravar o arquivo do Template." },
+  "Group saved in the current Template draft. Save the Template to persist it to the file.": { en: "Group saved in the current Template draft. Save the Template to persist it to the file.", "pt-BR": "Grupo salvo no rascunho atual do Template. Salve o Template para gravar as altera\xE7\xF5es no arquivo." },
+  "Rule ID": { en: "Rule ID", "pt-BR": "ID da regra" },
+  "Copy ID": { en: "Copy ID", "pt-BR": "Copiar ID" },
+  "Copied ID to clipboard.": { en: "Copied ID to clipboard.", "pt-BR": "ID copiado para a \xE1rea de transfer\xEAncia." },
+  "Could not copy ID to clipboard.": { en: "Could not copy ID to clipboard.", "pt-BR": "N\xE3o foi poss\xEDvel copiar o ID para a \xE1rea de transfer\xEAncia." },
+  "Collapse groups": { en: "Collapse groups", "pt-BR": "Recolher grupos" },
+  "Expand groups": { en: "Expand groups", "pt-BR": "Expandir grupos" },
+  "Collapse rules": { en: "Collapse rules", "pt-BR": "Recolher regras" },
+  "Expand rules": { en: "Expand rules", "pt-BR": "Expandir regras" },
+  "Create reusable subsets using die identity filters, result conditions or classifications and results from earlier rules. Rules can target one group or the whole pool. Groups may overlap; consuming a die removes it from every later group.": { en: "Create reusable subsets using die identity filters, result conditions or classifications and results from earlier rules. Rules can target one group or the whole pool. Groups may overlap; consuming a die removes it from every later group.", "pt-BR": "Crie subconjuntos reutiliz\xE1veis usando filtros de identidade, condi\xE7\xF5es sobre resultados ou classifica\xE7\xF5es e resultados de regras anteriores. As regras podem atuar em um grupo ou na pool inteira. Os grupos podem se sobrepor; consumir um dado o remove de todos os grupos nas regras seguintes." },
+  "Group name": { en: "Group name", "pt-BR": "Nome do grupo" },
+  "Die sizes, e.g. 6, 8": { en: "Die sizes, e.g. 6, 8", "pt-BR": "Tipos de dado, ex.: 6, 8" },
+  "Die names / notation, e.g. d6, Fire": { en: "Die names / notation, e.g. d6, Fire", "pt-BR": "Nomes / nota\xE7\xE3o dos dados, ex.: d6, Fogo" },
+  "Die labels, comma-separated": { en: "Die labels, comma-separated", "pt-BR": "R\xF3tulos dos dados, separados por v\xEDrgula" },
+  "Filter by die result": { en: "Filter by die result", "pt-BR": "Filtrar pelo resultado do dado" },
+  "Use a membership expression": { en: "Use a membership expression", "pt-BR": "Usar uma express\xE3o de participa\xE7\xE3o" },
+  "Membership expression": { en: "Membership expression", "pt-BR": "Express\xE3o de participa\xE7\xE3o" },
+  "Outside selected group": { en: "Outside selected group", "pt-BR": "Fora do grupo selecionado" },
+  "Outside dynamic result condition": { en: "Outside dynamic result condition", "pt-BR": "Fora da condi\xE7\xE3o din\xE2mica de resultado" },
+  "Outside previous-rule membership source": { en: "Outside previous-rule membership source", "pt-BR": "Fora da origem de participa\xE7\xE3o da regra anterior" },
+  "Outside group membership expression": { en: "Outside group membership expression", "pt-BR": "Fora da express\xE3o de participa\xE7\xE3o do grupo" },
+  "Filtered out": { en: "Filtered out", "pt-BR": "Exclu\xEDdo pelo filtro" },
+  'Safe formula: die.value, die.index, die.sides, die.min, die.label, die.name; arithmetic, comparisons, &&, ||, !, parentheses, ternaries and floor/ceil/round/abs/min/max. Earlier rules: ruleResult("id"), ruleSelected("id"), ruleConsumed("id"), ruleOutcome("id", "critical-success"), ruleGroupCount("matching-set-rule-id", "hunger") to count a label in the current matching set, and the Count variants. Group statistics: groupCount, groupSum, groupAvg, groupMedian, groupMin, groupMax, groupContains. Set operations: groupIntersectionCount, groupUnionCount, groupDifferenceCount, groupSymmetricDifferenceCount, groupIntersectionSum, groupUnionSum, and groupDifferenceSum.': { en: 'Safe formula: die.value, die.index, die.sides, die.min, die.label, die.name; arithmetic, comparisons, &&, ||, !, parentheses, ternaries and floor/ceil/round/abs/min/max. Earlier rules: ruleResult("id"), ruleSelected("id"), ruleConsumed("id"), ruleOutcome("id", "critical-success"), ruleGroupCount("matching-set-rule-id", "hunger") to count a label in the current matching set, and the Count variants. Group statistics: groupCount, groupSum, groupAvg, groupMedian, groupMin, groupMax, groupContains. Set operations: groupIntersectionCount, groupUnionCount, groupDifferenceCount, groupSymmetricDifferenceCount, groupIntersectionSum, groupUnionSum, and groupDifferenceSum.', "pt-BR": 'F\xF3rmula segura: die.value, die.index, die.sides, die.min, die.label, die.name; opera\xE7\xF5es matem\xE1ticas, compara\xE7\xF5es, &&, ||, !, par\xEAnteses, tern\xE1rios e floor/ceil/round/abs/min/max. Regras anteriores: ruleResult("id"), ruleSelected("id"), ruleConsumed("id"), ruleOutcome("id", "critical-success"), ruleGroupCount("matching-set-rule-id", "hunger") para contar r\xF3tulos no conjunto correspondente atual e variantes Count. Estat\xEDsticas de grupos: groupCount, groupSum, groupAvg, groupMedian, groupMin, groupMax e groupContains. Opera\xE7\xF5es de conjuntos: groupIntersectionCount, groupUnionCount, groupDifferenceCount, groupSymmetricDifferenceCount, groupIntersectionSum, groupUnionSum e groupDifferenceSum.' },
+  "Derive membership from an earlier rule": { en: "Derive membership from an earlier rule", "pt-BR": "Derivar participa\xE7\xE3o de uma regra anterior" },
+  "Derive membership from earlier rules": { en: "Derive membership from earlier rules", "pt-BR": "Derivar participa\xE7\xE3o de regras anteriores" },
+  "Combine membership sources": { en: "Combine membership sources", "pt-BR": "Combinar origens de participa\xE7\xE3o" },
+  "Derive membership from earlier rules or groups": { en: "Derive membership from earlier rules or groups", "pt-BR": "Derivar participa\xE7\xE3o de regras ou grupos anteriores" },
+  "Rule membership condition": { en: "Rule membership condition", "pt-BR": "Condi\xE7\xE3o de participa\xE7\xE3o por regra" },
+  "Named group membership": { en: "Named group membership", "pt-BR": "Participa\xE7\xE3o em grupo nomeado" },
+  "Include members of group": { en: "Include members of group", "pt-BR": "Incluir membros do grupo" },
+  "Choose named group": { en: "Choose named group", "pt-BR": "Escolha um grupo nomeado" },
+  "Match all (AND)": { en: "Match all (AND)", "pt-BR": "Corresponder a todos (AND)" },
+  "Match any (OR)": { en: "Match any (OR)", "pt-BR": "Corresponder a qualquer (OR)" },
+  "Nested AND/OR expressions can combine rule results and other named groups.": { en: "Nested AND/OR expressions can combine rule results and other named groups.", "pt-BR": "Express\xF5es AND/OR aninhadas podem combinar resultados de regras e outros grupos nomeados." },
+  "Add rule source": { en: "Add rule source", "pt-BR": "Adicionar origem de regra" },
+  "Add group reference": { en: "Add group reference", "pt-BR": "Adicionar refer\xEAncia a grupo" },
+  "Add nested AND": { en: "Add nested AND", "pt-BR": "Adicionar AND aninhado" },
+  "Add nested OR": { en: "Add nested OR", "pt-BR": "Adicionar OR aninhado" },
+  "Wrap in AND group": { en: "Wrap in AND group", "pt-BR": "Agrupar com AND" },
+  "Wrap in OR group": { en: "Wrap in OR group", "pt-BR": "Agrupar com OR" },
+  "Combine with named group": { en: "Combine with named group", "pt-BR": "Combinar com grupo nomeado" },
+  "This group is referenced by another named group. Remove or change those references first.": { en: "This group is referenced by another named group. Remove or change those references first.", "pt-BR": "Este grupo \xE9 referenciado por outro grupo nomeado. Remova ou altere essas refer\xEAncias primeiro." },
+  "Referenced by: ": { en: "Referenced by: ", "pt-BR": "Referenciado por: " },
+  "Match all membership sources (AND)": { en: "Match all membership sources (AND)", "pt-BR": "Corresponder a todas as origens (AND)" },
+  "Match any membership source (OR)": { en: "Match any membership source (OR)", "pt-BR": "Corresponder a qualquer origem (OR)" },
+  "Add source condition": { en: "Add source condition", "pt-BR": "Adicionar condi\xE7\xE3o de origem" },
+  "Remove source condition": { en: "Remove source condition", "pt-BR": "Remover condi\xE7\xE3o de origem" },
+  "Add at least one previous-rule membership source.": { en: "Add at least one previous-rule membership source.", "pt-BR": "Adicione pelo menos uma origem de participa\xE7\xE3o de regra anterior." },
+  "Add at least one previous-rule source or named group reference.": { en: "Add at least one previous-rule source or named group reference.", "pt-BR": "Adicione pelo menos uma origem de regra anterior ou refer\xEAncia a um grupo nomeado." },
+  "Choose an earlier rule as each membership source.": { en: "Choose an earlier rule as each membership source.", "pt-BR": "Escolha uma regra anterior para cada origem de participa\xE7\xE3o." },
+  "Choose at least one per-die outcome for this membership source.": { en: "Choose at least one per-die outcome for this membership source.", "pt-BR": "Escolha pelo menos um resultado por dado para esta origem de participa\xE7\xE3o." },
+  "Source rule": { en: "Source rule", "pt-BR": "Regra de origem" },
+  "Membership source": { en: "Membership source", "pt-BR": "Origem da participa\xE7\xE3o" },
+  "Choose source rule": { en: "Choose source rule", "pt-BR": "Escolha a regra de origem" },
+  "Selected dice": { en: "Selected dice", "pt-BR": "Dados selecionados" },
+  "Dice not selected": { en: "Dice not selected", "pt-BR": "Dados n\xE3o selecionados" },
+  "Consumed dice": { en: "Consumed dice", "pt-BR": "Dados consumidos" },
+  "Dice not consumed": { en: "Dice not consumed", "pt-BR": "Dados n\xE3o consumidos" },
+  "Per-die outcome": { en: "Per-die outcome", "pt-BR": "Resultado por dado" },
+  "Aggregate rule result": { en: "Aggregate rule result", "pt-BR": "Resultado agregado da regra" },
+  "Include per-die outcomes": { en: "Include per-die outcomes", "pt-BR": "Incluir resultados por dado" },
+  "Matched": { en: "Matched", "pt-BR": "Correspondeu" },
+  "Not matched": { en: "Not matched", "pt-BR": "N\xE3o correspondeu" },
+  "Success": { en: "Success", "pt-BR": "Sucesso" },
+  "Failure": { en: "Failure", "pt-BR": "Falha" },
+  "Matched both conditions": { en: "Matched both conditions", "pt-BR": "Correspondeu \xE0s duas condi\xE7\xF5es" },
+  "Grouped": { en: "Grouped", "pt-BR": "Agrupado" },
+  "Not grouped": { en: "Not grouped", "pt-BR": "N\xE3o agrupado" },
+  "Not selected": { en: "Not selected", "pt-BR": "N\xE3o selecionado" },
+  "Selected": { en: "Selected", "pt-BR": "Selecionado" },
+  "Below threshold": { en: "Below threshold", "pt-BR": "Abaixo do limite" },
+  "Critical success": { en: "Critical success", "pt-BR": "Sucesso cr\xEDtico" },
+  "Critical failure": { en: "Critical failure", "pt-BR": "Falha cr\xEDtica" },
+  "Neutral": { en: "Neutral", "pt-BR": "Neutro" },
+  "Previous rule result condition": { en: "Previous rule result condition", "pt-BR": "Condi\xE7\xE3o do resultado da regra anterior" },
+  "Compare result against": { en: "Compare result against", "pt-BR": "Comparar resultado com" },
+  "Choose an earlier rule as the membership source.": { en: "Choose an earlier rule as the membership source.", "pt-BR": "Escolha uma regra anterior como origem da participa\xE7\xE3o." },
+  "Choose at least one per-die outcome for this group.": { en: "Choose at least one per-die outcome for this group.", "pt-BR": "Escolha pelo menos um resultado por dado para este grupo." },
+  "The previous rule result comparison must be a whole number between -100000 and 100000.": { en: "The previous rule result comparison must be a whole number between -100000 and 100000.", "pt-BR": "A compara\xE7\xE3o com o resultado da regra anterior deve ser um n\xFAmero inteiro entre -100000 e 100000." },
+  "Define at least one static filter, die-result condition or previous-rule source for this group.": { en: "Define at least one static filter, die-result condition or previous-rule source for this group.", "pt-BR": "Defina ao menos um filtro est\xE1tico, uma condi\xE7\xE3o de resultado ou uma regra anterior como origem para este grupo." },
+  "The dice group is invalid, duplicates an existing group, or references a rule that must appear earlier.": { en: "The dice group is invalid, duplicates an existing group, or references a rule that must appear earlier.", "pt-BR": "O grupo de dados \xE9 inv\xE1lido, duplica outro grupo ou referencia uma regra que precisa aparecer antes." },
+  "Remove references from groups and later rules before deleting this rule.": { en: "Remove references from groups and later rules before deleting this rule.", "pt-BR": "Remova as refer\xEAncias dos grupos e das regras posteriores antes de excluir esta regra." },
+  "Match all conditions (AND)": { en: "Match all conditions (AND)", "pt-BR": "Corresponder a todas as condi\xE7\xF5es (AND)" },
+  "Match any condition (OR)": { en: "Match any condition (OR)", "pt-BR": "Corresponder a qualquer condi\xE7\xE3o (OR)" },
+  "Combine conditions": { en: "Combine conditions", "pt-BR": "Combinar condi\xE7\xF5es" },
+  "Add condition": { en: "Add condition", "pt-BR": "Adicionar condi\xE7\xE3o" },
+  "Remove condition": { en: "Remove condition", "pt-BR": "Remover condi\xE7\xE3o" },
+  "Comparison": { en: "Comparison", "pt-BR": "Compara\xE7\xE3o" },
+  "Die result": { en: "Die result", "pt-BR": "Resultado do dado" },
+  "Dynamic group conditions require whole-number results between -100000 and 100000.": { en: "Dynamic group conditions require whole-number results between -100000 and 100000.", "pt-BR": "As condi\xE7\xF5es din\xE2micas do grupo exigem resultados inteiros entre -100000 e 100000." },
+  "Define at least one static die filter or a dynamic result condition for this group.": { en: "Define at least one static die filter or a dynamic result condition for this group.", "pt-BR": "Defina ao menos um filtro est\xE1tico de dados ou uma condi\xE7\xE3o din\xE2mica de resultado para este grupo." },
+  "Add dice group": { en: "Add dice group", "pt-BR": "Adicionar grupo de dados" },
+  "Save group": { en: "Save group", "pt-BR": "Salvar grupo" },
+  "Remove group": { en: "Remove group", "pt-BR": "Remover grupo" },
+  "No named groups yet. Rules currently target the whole pool unless a group is selected.": { en: "No named groups yet. Rules currently target the whole pool unless a group is selected.", "pt-BR": "Ainda n\xE3o h\xE1 grupos nomeados. As regras atuam na pool inteira, a menos que um grupo seja selecionado." },
+  "Apply rule to": { en: "Apply rule to", "pt-BR": "Aplicar regra a" },
+  "Entire available pool": { en: "Entire available pool", "pt-BR": "Toda a pool dispon\xEDvel" },
+  "A group selector can contain at most 16 entries.": { en: "A group selector can contain at most 16 entries.", "pt-BR": "Um seletor de grupo pode conter no m\xE1ximo 16 entradas." },
+  "Die sizes must be unique whole numbers from 2 to 1000.": { en: "Die sizes must be unique whole numbers from 2 to 1000.", "pt-BR": "Os tipos de dado devem ser n\xFAmeros inteiros \xFAnicos entre 2 e 1000." },
+  "Group names and labels must be non-empty and unique.": { en: "Group names and labels must be non-empty and unique.", "pt-BR": "Os nomes e r\xF3tulos do grupo n\xE3o podem estar vazios nem se repetir." },
+  "Enter a name for this dice group.": { en: "Enter a name for this dice group.", "pt-BR": "Informe um nome para este grupo de dados." },
+  "A Dice Field can have at most 8 named groups.": { en: "A Dice Field can have at most 8 named groups.", "pt-BR": "Um Dice Field pode ter no m\xE1ximo 8 grupos nomeados." },
+  "Define at least one die size, die name or die label for this group.": { en: "Define at least one die size, die name or die label for this group.", "pt-BR": "Defina pelo menos um tipo, nome ou r\xF3tulo de dado para este grupo." },
+  "The dice group is invalid or duplicates an existing group.": { en: "The dice group is invalid or duplicates an existing group.", "pt-BR": "O grupo de dados \xE9 inv\xE1lido ou duplica um grupo existente." },
+  "Outside selected group": { en: "Outside selected group", "pt-BR": "Fora do grupo selecionado" },
   "Post-Roll Rules": { en: "Post-Roll Rules", "pt-BR": "Regras p\xF3s-rolagem" },
+  "Search budget (nodes)": { en: "Search budget (nodes)", "pt-BR": "Or\xE7amento de busca (n\xF3s)" },
+  "Higher budgets allow a more thorough search but may take longer. If the limit is reached, the best result found so far is returned and marked as non-optimal.": { en: "Higher budgets allow a more thorough search but may take longer. If the limit is reached, the best result found so far is returned and marked as non-optimal.", "pt-BR": "Or\xE7amentos maiores permitem uma busca mais completa, mas podem demorar mais. Se o limite for atingido, o melhor resultado encontrado ser\xE1 retornado e marcado como n\xE3o \xF3timo." },
+  "Reusable rule presets": { en: "Reusable rule presets", "pt-BR": "Predefini\xE7\xF5es reutiliz\xE1veis de regras" },
+  "Built-in rule patterns": { en: "Built-in rule patterns", "pt-BR": "Modelos de regras integrados" },
+  "Create a group": { en: "Create a group", "pt-BR": "Criar grupo" },
+  "Start from a generic mechanic, then adjust its thresholds, grouping, consumption and order. Applying a pattern replaces the rules in this Field.": { en: "Start from a generic mechanic, then adjust its thresholds, grouping, consumption and order. Applying a pattern replaces the rules in this Field.", "pt-BR": "Comece com uma mec\xE2nica gen\xE9rica e ajuste seus limites, agrupamentos, consumo e ordem. Aplicar um modelo substitui as regras deste Field." },
+  "Choose a rule pattern": { en: "Choose a rule pattern", "pt-BR": "Escolha um modelo de regra" },
+  "Choose a pattern to see what it does.": { en: "Choose a pattern to see what it does.", "pt-BR": "Escolha um modelo para ver sua descri\xE7\xE3o." },
+  "Rule pattern": { en: "Rule pattern", "pt-BR": "Modelo de regra" },
+  "Apply built-in pattern": { en: "Apply built-in pattern", "pt-BR": "Aplicar modelo integrado" },
+  "Dice pools": { en: "Dice pools", "pt-BR": "Pools de dados" },
+  "Groups": { en: "Groups", "pt-BR": "Agrupamentos" },
+  "Totals": { en: "Totals", "pt-BR": "Totais" },
+  "Sequences": { en: "Sequences", "pt-BR": "Sequ\xEAncias" },
+  "Success Pool": { en: "Success Pool", "pt-BR": "Pool de sucessos" },
+  "Count each die that meets the success threshold. Adjust the threshold for the dice used by this Field.": { en: "Count each die that meets the success threshold. Adjust the threshold for the dice used by this Field.", "pt-BR": "Conta cada dado que alcan\xE7a o limite de sucesso. Ajuste o limite para os dados usados neste Field." },
+  "Successes with Failure Cancellation": { en: "Successes with Failure Cancellation", "pt-BR": "Sucessos com cancelamento por falhas" },
+  "Count successes, then subtract one success for each die matching the failure condition.": { en: "Count successes, then subtract one success for each die matching the failure condition.", "pt-BR": "Conta os sucessos e depois subtrai um sucesso para cada dado que corresponde \xE0 condi\xE7\xE3o de falha." },
+  "Critical Outcome Bands": { en: "Critical Outcome Bands", "pt-BR": "Faixas de resultados cr\xEDticos" },
+  "Classify each die once as critical success, success, failure, critical failure, or neutral.": { en: "Classify each die once as critical success, success, failure, critical failure, or neutral.", "pt-BR": "Classifica cada dado uma \xFAnica vez como sucesso cr\xEDtico, sucesso, falha, falha cr\xEDtica ou neutro." },
+  "Matching Pairs": { en: "Matching Pairs", "pt-BR": "Pares iguais" },
+  "Create one group for each pair of dice showing the same face.": { en: "Create one group for each pair of dice showing the same face.", "pt-BR": "Cria um agrupamento para cada par de dados com a mesma face." },
+  "Matching Triples": { en: "Matching Triples", "pt-BR": "Trincas iguais" },
+  "Create one group for each three dice showing the same face.": { en: "Create one group for each three dice showing the same face.", "pt-BR": "Cria um agrupamento para cada conjunto de tr\xEAs dados com a mesma face." },
+  "Sum-to-Target Groups": { en: "Sum-to-Target Groups", "pt-BR": "Agrupamentos por soma-alvo" },
+  "Find non-overlapping groups of dice whose values add up to the target.": { en: "Find non-overlapping groups of dice whose values add up to the target.", "pt-BR": "Encontra agrupamentos sem sobreposi\xE7\xE3o cuja soma alcan\xE7a o valor-alvo." },
+  "Threshold Steps": { en: "Threshold Steps", "pt-BR": "Etapas por limite" },
+  "Award successes for each full step by which the dice total reaches or exceeds the target.": { en: "Award successes for each full step by which the dice total reaches or exceeds the target.", "pt-BR": "Concede sucessos por cada etapa completa em que o total dos dados alcan\xE7a ou supera o limite." },
+  "Highest Result": { en: "Highest Result", "pt-BR": "Maior resultado" },
+  "Check only the highest available die against the configured condition.": { en: "Check only the highest available die against the configured condition.", "pt-BR": "Verifica somente o maior dado dispon\xEDvel contra a condi\xE7\xE3o configurada." },
+  "Lowest Result": { en: "Lowest Result", "pt-BR": "Menor resultado" },
+  "Check only the lowest available die against the configured condition.": { en: "Check only the lowest available die against the configured condition.", "pt-BR": "Verifica somente o menor dado dispon\xEDvel contra a condi\xE7\xE3o configurada." },
+  "Ascending Sequence": { en: "Ascending Sequence", "pt-BR": "Sequ\xEAncia crescente" },
+  "Find non-overlapping ascending sequences of three consecutive values.": { en: "Find non-overlapping ascending sequences of three consecutive values.", "pt-BR": "Encontra sequ\xEAncias crescentes sem sobreposi\xE7\xE3o com tr\xEAs valores consecutivos." },
+  "Descending Sequence": { en: "Descending Sequence", "pt-BR": "Sequ\xEAncia decrescente" },
+  "Find non-overlapping descending sequences of three consecutive values.": { en: "Find non-overlapping descending sequences of three consecutive values.", "pt-BR": "Encontra sequ\xEAncias decrescentes sem sobreposi\xE7\xE3o com tr\xEAs valores consecutivos." },
+  "Two-stage Success Pool": { en: "Two-stage Success Pool", "pt-BR": "Pool de sucessos em duas etapas" },
+  "Consume dice meeting the first threshold, then count successes among the remaining dice using a second threshold.": { en: "Consume dice meeting the first threshold, then count successes among the remaining dice using a second threshold.", "pt-BR": "Consome os dados que alcan\xE7am o primeiro limite e depois conta os sucessos entre os dados restantes usando um segundo limite." },
+  "Presets are stored with this Template and can be reused by its Dice Fields. Applying a preset replaces the current rules in this Field.": { en: "Presets are stored with this Template and can be reused by its Dice Fields. Applying a preset replaces the current rules in this Field.", "pt-BR": "As predefini\xE7\xF5es s\xE3o salvas neste Template e podem ser reutilizadas pelos seus Dice Fields. Aplicar uma predefini\xE7\xE3o substitui as regras atuais deste Field." },
+  "Select a saved preset": { en: "Select a saved preset", "pt-BR": "Selecione uma predefini\xE7\xE3o salva" },
+  "Saved preset": { en: "Saved preset", "pt-BR": "Predefini\xE7\xE3o salva" },
+  "Preset name": { en: "Preset name", "pt-BR": "Nome da predefini\xE7\xE3o" },
+  "Enter a name for this Post-Roll preset.": { en: "Enter a name for this Post-Roll preset.", "pt-BR": "Informe um nome para esta predefini\xE7\xE3o de regras p\xF3s-rolagem." },
+  "Apply preset": { en: "Apply preset", "pt-BR": "Aplicar predefini\xE7\xE3o" },
+  "Save / update preset": { en: "Save / update preset", "pt-BR": "Salvar / atualizar predefini\xE7\xE3o" },
+  "Delete preset": { en: "Delete preset", "pt-BR": "Excluir predefini\xE7\xE3o" },
+  "A preset with this name already exists. Select it to update it, or choose another name.": { en: "A preset with this name already exists. Select it to update it, or choose another name.", "pt-BR": "J\xE1 existe uma predefini\xE7\xE3o com este nome. Selecione-a para atualiz\xE1-la ou escolha outro nome." },
+  "The maximum of 30 reusable Post-Roll presets has been reached.": { en: "The maximum of 30 reusable Post-Roll presets has been reached.", "pt-BR": "O limite de 30 predefini\xE7\xF5es reutiliz\xE1veis de regras p\xF3s-rolagem foi atingido." },
+  "Move up": { en: "Move up", "pt-BR": "Mover para cima" },
+  "Move down": { en: "Move down", "pt-BR": "Mover para baixo" },
+  "Fixed value": { en: "Fixed value", "pt-BR": "Valor fixo" },
+  "Value source": { en: "Value source", "pt-BR": "Origem do valor" },
+  "successes": { en: "successes", "pt-BR": "sucessos" },
+  "Consume selected dice before the next rule": { en: "Consume selected dice before the next rule", "pt-BR": "Consumir os dados selecionados antes da pr\xF3xima regra" },
+  "Uses the earlier rule output (its signed success result).": { en: "Uses the earlier rule output (its signed success result).", "pt-BR": "Usa o resultado da regra anterior (incluindo resultados negativos)." },
+  'Use groupSum("group-id"), groupCount("group-id"), groupAvg("group-id"), groupIntersectionSum("a", "b"), or ruleResult("rule-id"). Only earlier rules and valid groups are available.': { en: 'Use groupSum("group-id"), groupCount("group-id"), groupAvg("group-id"), groupIntersectionSum("a", "b"), or ruleResult("rule-id"). Only earlier rules and valid groups are available.', "pt-BR": 'Use groupSum("id-do-grupo"), groupCount("id-do-grupo"), groupAvg("id-do-grupo"), groupIntersectionSum("a", "b") ou ruleResult("id-da-regra"). Somente regras anteriores e grupos v\xE1lidos est\xE3o dispon\xEDveis.' },
+  'Use groupSum("group-id"), groupCount("group-id"), groupAvg("group-id"), groupIntersectionSum("a", "b"), ruleResult("rule-id"), groupOutcomeCount("group-id", "classification-rule", "success"), or groupOutcomeScore("group-id", "classification-rule"). Outcome helpers require an earlier Critical Outcomes rule. Only earlier rules and valid groups are available.': { en: 'Use groupSum("group-id"), groupCount("group-id"), groupAvg("group-id"), groupIntersectionSum("a", "b"), ruleResult("rule-id"), groupOutcomeCount("group-id", "classification-rule", "success"), or groupOutcomeScore("group-id", "classification-rule"). Outcome helpers require an earlier Critical Outcomes rule. Only earlier rules and valid groups are available.', "pt-BR": 'Use groupSum("id-do-grupo"), groupCount("id-do-grupo"), groupAvg("id-do-grupo"), groupIntersectionSum("a", "b"), ruleResult("id-da-regra"), groupOutcomeCount("id-do-grupo", "regra-de-classifica\xE7\xE3o", "success") ou groupOutcomeScore("id-do-grupo", "regra-de-classifica\xE7\xE3o"). As fun\xE7\xF5es de classifica\xE7\xE3o exigem uma regra anterior de Critical Outcomes. Somente regras anteriores e grupos v\xE1lidos est\xE3o dispon\xEDveis.' },
+  "Available groups": { en: "Available groups", "pt-BR": "Grupos dispon\xEDveis" },
+  "Available rules": { en: "Available rules", "pt-BR": "Regras dispon\xEDveis" },
+  "Formula is invalid or references a group/rule that is not available yet.": { en: "Formula is invalid or references a group/rule that is not available yet.", "pt-BR": "A f\xF3rmula \xE9 inv\xE1lida ou faz refer\xEAncia a um grupo/regra que ainda n\xE3o est\xE1 dispon\xEDvel." },
+  "Rules run from top to bottom. A rule can consume selected dice, and later rules can use its success result as a numeric input.": { en: "Rules run from top to bottom. A rule can consume selected dice, and later rules can use its success result as a numeric input.", "pt-BR": "As regras s\xE3o executadas de cima para baixo. Uma regra pode consumir dados selecionados, e regras posteriores podem usar seu resultado de sucessos como entrada num\xE9rica." },
+  "Remove references from later rules before deleting this rule.": { en: "Remove references from later rules before deleting this rule.", "pt-BR": "Remova as refer\xEAncias nas regras posteriores antes de excluir esta regra." },
   "Rules are evaluated after the dice finish rolling. They use individual die results and are included in the GM-approved Template.": { en: "Rules are evaluated after the dice finish rolling. They use individual die results and are included in the GM-approved Template.", "pt-BR": "As regras s\xE3o avaliadas depois que os dados terminam de rolar. Elas usam os resultados individuais e fazem parte do Template aprovado pelo GM." },
+  "Critical successes and failures": { en: "Critical successes and failures", "pt-BR": "Sucessos cr\xEDticos e falhas cr\xEDticas" },
+  "Dice filter": { en: "Dice filter", "pt-BR": "Filtro de dados" },
+  "Only dice matching this filter are examined by this rule. Other dice remain available for later rules.": { en: "Only dice matching this filter are examined by this rule. Other dice remain available for later rules.", "pt-BR": "Somente dados que correspondem a este filtro s\xE3o examinados por esta regra. Os demais continuam dispon\xEDveis para regras posteriores." },
+  "No minimum": { en: "No minimum", "pt-BR": "Sem m\xEDnimo" },
+  "No maximum": { en: "No maximum", "pt-BR": "Sem m\xE1ximo" },
+  "All die sizes": { en: "All die sizes", "pt-BR": "Todos os tipos de dado" },
+  "Minimum result": { en: "Minimum result", "pt-BR": "Resultado m\xEDnimo" },
+  "Maximum result": { en: "Maximum result", "pt-BR": "Resultado m\xE1ximo" },
+  "Die sizes (comma-separated)": { en: "Die sizes (comma-separated)", "pt-BR": "Tipos de dado (separados por v\xEDrgulas)" },
+  "Filter bounds must be whole numbers between -100000 and 100000.": { en: "Filter bounds must be whole numbers between -100000 and 100000.", "pt-BR": "Os limites do filtro devem ser n\xFAmeros inteiros entre -100000 e 100000." },
+  "Minimum result cannot be greater than maximum result.": { en: "Minimum result cannot be greater than maximum result.", "pt-BR": "O resultado m\xEDnimo n\xE3o pode ser maior que o m\xE1ximo." },
+  "Die sizes must be unique whole numbers from 2 to 1000 (up to 16 sizes).": { en: "Die sizes must be unique whole numbers from 2 to 1000 (up to 16 sizes).", "pt-BR": "Os tipos de dado devem ser n\xFAmeros inteiros \xFAnicos de 2 a 1000 (at\xE9 16 tipos)." },
+  "Invalid dice filter.": { en: "Invalid dice filter.", "pt-BR": "Filtro de dados inv\xE1lido." },
+  "First rolled": { en: "First rolled", "pt-BR": "Primeiro rolado" },
+  "Last rolled": { en: "Last rolled", "pt-BR": "\xDAltimo rolado" },
+  "Which matching dice to use": { en: "Which matching dice to use", "pt-BR": "Quais dados correspondentes usar" },
+  "Maximize number of groups": { en: "Maximize number of groups", "pt-BR": "Maximizar n\xFAmero de grupos" },
+  "Use fewest dice (ties)": { en: "Use fewest dice (ties)", "pt-BR": "Usar menos dados (empates)" },
+  "Use most dice (ties)": { en: "Use most dice (ties)", "pt-BR": "Usar mais dados (empates)" },
+  "Prefer higher values (ties)": { en: "Prefer higher values (ties)", "pt-BR": "Preferir valores maiores (empates)" },
+  "Prefer lower values (ties)": { en: "Prefer lower values (ties)", "pt-BR": "Preferir valores menores (empates)" },
+  "Combination selection strategy": { en: "Combination selection strategy", "pt-BR": "Estrat\xE9gia de sele\xE7\xE3o de combina\xE7\xF5es" },
+  "Limit the number of scoring groups": { en: "Limit the number of scoring groups", "pt-BR": "Limitar o n\xFAmero de grupos pontuados" },
+  "Maximum scoring groups": { en: "Maximum scoring groups", "pt-BR": "N\xFAmero m\xE1ximo de grupos pontuados" },
+  "First group encountered": { en: "First group encountered", "pt-BR": "Primeiro grupo encontrado" },
+  "Last group encountered": { en: "Last group encountered", "pt-BR": "\xDAltimo grupo encontrado" },
+  "Highest-value group first": { en: "Highest-value group first", "pt-BR": "Grupo de maior valor primeiro" },
+  "Lowest-value group first": { en: "Lowest-value group first", "pt-BR": "Grupo de menor valor primeiro" },
+  "Group priority": { en: "Group priority", "pt-BR": "Prioridade dos grupos" },
+  "Duplicate die selection": { en: "Duplicate die selection", "pt-BR": "Sele\xE7\xE3o entre dados duplicados" },
+  "All conditions (AND)": { en: "All conditions (AND)", "pt-BR": "Todas as condi\xE7\xF5es (E)" },
+  "Match mode": { en: "Match mode", "pt-BR": "Modo de correspond\xEAncia" },
+  "Condition": { en: "Condition", "pt-BR": "Condi\xE7\xE3o" },
+  "Value": { en: "Value", "pt-BR": "Valor" },
+  "Any condition (OR)": { en: "Any condition (OR)", "pt-BR": "Qualquer condi\xE7\xE3o (OU)" },
+  "Add condition": { en: "Add condition", "pt-BR": "Adicionar condi\xE7\xE3o" },
+  "Remove condition": { en: "Remove condition", "pt-BR": "Remover condi\xE7\xE3o" },
+  "Critical success match mode": { en: "Critical success match mode", "pt-BR": "Modo de correspond\xEAncia do sucesso cr\xEDtico" },
+  "Normal success match mode": { en: "Normal success match mode", "pt-BR": "Modo de correspond\xEAncia do sucesso normal" },
+  "Normal failure match mode": { en: "Normal failure match mode", "pt-BR": "Modo de correspond\xEAncia da falha normal" },
+  "Critical failure match mode": { en: "Critical failure match mode", "pt-BR": "Modo de correspond\xEAncia da falha cr\xEDtica" },
+  "Critical success when": { en: "Critical success when", "pt-BR": "Sucesso cr\xEDtico quando" },
+  "Normal success when": { en: "Normal success when", "pt-BR": "Sucesso normal quando" },
+  "Normal failure when": { en: "Normal failure when", "pt-BR": "Falha normal quando" },
+  "Critical failure when": { en: "Critical failure when", "pt-BR": "Falha cr\xEDtica quando" },
+  "Visual dice classification": { en: "Visual dice classification", "pt-BR": "Classifica\xE7\xE3o visual dos dados" },
+  "Highlight dice selected by this rule": { en: "Highlight dice selected by this rule", "pt-BR": "Destacar os dados selecionados por esta regra" },
+  "Classification label": { en: "Classification label", "pt-BR": "Nome da classifica\xE7\xE3o" },
+  "Classification color": { en: "Classification color", "pt-BR": "Cor da classifica\xE7\xE3o" },
+  "Visual classification priority (-100 to 100)": { en: "Visual classification priority (-100 to 100)", "pt-BR": "Prioridade da classifica\xE7\xE3o visual (-100 a 100)" },
+  "Classification priority (-100 to 100)": { en: "Classification priority (-100 to 100)", "pt-BR": "Prioridade da classifica\xE7\xE3o (-100 a 100)" },
+  "Higher values win when multiple classifications apply to the same die. Equal priorities use the first rule in the Template.": { en: "Higher values win when multiple classifications apply to the same die. Equal priorities use the first rule in the Template.", "pt-BR": "Valores maiores prevalecem quando v\xE1rias classifica\xE7\xF5es se aplicam ao mesmo dado. Em caso de empate, prevalece a primeira regra do Template." },
+  "Classification priority must be an integer from -100 to 100.": { en: "Classification priority must be an integer from -100 to 100.", "pt-BR": "A prioridade da classifica\xE7\xE3o deve ser um n\xFAmero inteiro entre -100 e 100." },
+  "Enter a label for this visual classification.": { en: "Enter a label for this visual classification.", "pt-BR": "Informe um nome para esta classifica\xE7\xE3o visual." },
+  "Critical successes per die": { en: "Critical successes per die", "pt-BR": "Sucessos cr\xEDticos por dado" },
+  "Failure penalty per die": { en: "Failure penalty per die", "pt-BR": "Penalidade por falha" },
+  "Critical failure penalty per die": { en: "Critical failure penalty per die", "pt-BR": "Penalidade por falha cr\xEDtica" },
+  "Critical success": { en: "Critical success", "pt-BR": "Sucesso cr\xEDtico" },
+  "Critical failure": { en: "Critical failure", "pt-BR": "Falha cr\xEDtica" },
+  "Normal success": { en: "Normal success", "pt-BR": "Sucesso normal" },
+  "Normal failure": { en: "Normal failure", "pt-BR": "Falha normal" },
+  "Outcome priority (highest first)": { en: "Outcome priority (highest first)", "pt-BR": "Prioridade dos resultados (maior primeiro)" },
+  "When a die matches more than one outcome, the first matching category wins.": { en: "When a die matches more than one outcome, the first matching category wins.", "pt-BR": "Quando um dado corresponde a mais de uma categoria, vence a primeira categoria correspondente." },
+  "Dice that match no category are neutral. The selected category and the reason for the decision are recorded in the Roll Log.": { en: "Dice that match no category are neutral. The selected category and the reason for the decision are recorded in the Roll Log.", "pt-BR": "Dados que n\xE3o correspondem a nenhuma categoria s\xE3o neutros. A categoria selecionada e o motivo da decis\xE3o ficam registrados no Roll Log." },
+  "Overlapping conditions use this priority: critical success, critical failure, normal success, normal failure. Unmatched dice are neutral.": { en: "Overlapping conditions use this priority: critical success, critical failure, normal success, normal failure. Unmatched dice are neutral.", "pt-BR": "Condi\xE7\xF5es sobrepostas seguem esta prioridade: sucesso cr\xEDtico, falha cr\xEDtica, sucesso normal, falha normal. Dados sem correspond\xEAncia s\xE3o neutros." },
   "No post-roll rules configured.": { en: "No post-roll rules configured.", "pt-BR": "Nenhuma regra p\xF3s-rolagem configurada." },
   "Rule type": { en: "Rule type", "pt-BR": "Tipo de regra" },
+  "Result modifier": { en: "Result modifier", "pt-BR": "Modificador de resultado" },
+  "This type change would invalidate a later rule reference.": { en: "This type change would invalidate a later rule reference.", "pt-BR": "Essa altera\xE7\xE3o de tipo invalidaria uma refer\xEAncia em uma regra posterior." },
+  "Source and destination classifications must be different.": { en: "Source and destination classifications must be different.", "pt-BR": "As classifica\xE7\xF5es de origem e destino devem ser diferentes." },
+  "Target result": { en: "Target result", "pt-BR": "Resultado-alvo" },
+  "Operation": { en: "Operation", "pt-BR": "Opera\xE7\xE3o" },
+  "Subtract": { en: "Subtract", "pt-BR": "Subtrair" },
+  "Multiply": { en: "Multiply", "pt-BR": "Multiplicar" },
+  "Divide": { en: "Divide", "pt-BR": "Dividir" },
+  "Set result to": { en: "Set result to", "pt-BR": "Definir resultado como" },
+  "Convert die classifications": { en: "Convert die classifications", "pt-BR": "Converter classifica\xE7\xF5es dos dados" },
+  "Replace classifications": { en: "Replace classifications", "pt-BR": "Substituir classifica\xE7\xF5es" },
+  "Protect classifications": { en: "Protect classifications", "pt-BR": "Proteger classifica\xE7\xF5es" },
+  "Cancel result": { en: "Cancel result", "pt-BR": "Anular resultado" },
+  "Protect these classifications": { en: "Protect these classifications", "pt-BR": "Proteger estas classifica\xE7\xF5es" },
+  "Select at least one classification to protect.": { en: "Select at least one classification to protect.", "pt-BR": "Selecione ao menos uma classifica\xE7\xE3o para proteger." },
+  "Visual classification priority (-100 to 100)": { en: "Visual classification priority (-100 to 100)", "pt-BR": "Prioridade da classifica\xE7\xE3o visual (-100 a 100)" },
+  "Classification priority (-100 to 100)": { en: "Classification priority (-100 to 100)", "pt-BR": "Prioridade da classifica\xE7\xE3o (-100 a 100)" },
+  "Only change dice whose rolled value meets a condition": { en: "Only change dice whose rolled value meets a condition", "pt-BR": "Alterar somente dados cujo valor rolado atenda a uma condi\xE7\xE3o" },
+  "Limit number of dice replaced": { en: "Limit number of dice replaced", "pt-BR": "Limitar a quantidade de dados substitu\xEDdos" },
+  "Number of dice to replace": { en: "Number of dice to replace", "pt-BR": "Quantidade de dados a substituir" },
+  "Only protect dice whose rolled value meets a condition": { en: "Only protect dice whose rolled value meets a condition", "pt-BR": "Proteger somente dados cujo valor rolado atenda a uma condi\xE7\xE3o" },
+  "A higher priority can override a lower-priority classification change. Equal priorities keep the earlier change; protected classifications cannot be changed.": { en: "A higher priority can override a lower-priority classification change. Equal priorities keep the earlier change; protected classifications cannot be changed.", "pt-BR": "Uma prioridade maior pode substituir uma altera\xE7\xE3o de classifica\xE7\xE3o de menor prioridade. Prioridades iguais mant\xEAm a altera\xE7\xE3o anterior; classifica\xE7\xF5es protegidas n\xE3o podem ser alteradas." },
+  "Protected classifications are locked against all later conversion and replacement rules, regardless of priority.": { en: "Protected classifications are locked against all later conversion and replacement rules, regardless of priority.", "pt-BR": "Classifica\xE7\xF5es protegidas ficam bloqueadas contra todas as regras posteriores de convers\xE3o e substitui\xE7\xE3o, independentemente da prioridade." },
+  "Cancels the selected earlier result completely. Later modifiers targeting that result are skipped; other rules continue normally.": { en: "Cancels the selected earlier result completely. Later modifiers targeting that result are skipped; other rules continue normally.", "pt-BR": "Anula completamente o resultado anterior selecionado. Modificadores posteriores que o tenham como alvo ser\xE3o ignorados; as demais regras continuam normalmente." },
+  "Convert from": { en: "Convert from", "pt-BR": "Converter de" },
+  "Convert to": { en: "Convert to", "pt-BR": "Converter para" },
+  "Number of dice to convert": { en: "Number of dice to convert", "pt-BR": "Quantidade de dados a converter" },
+  "Modifier amount": { en: "Modifier amount", "pt-BR": "Valor do modificador" },
+  "Set minimum": { en: "Set minimum", "pt-BR": "Definir m\xEDnimo" },
+  "Set maximum": { en: "Set maximum", "pt-BR": "Definir m\xE1ximo" },
+  "Apply only when the target result meets a condition": { en: "Apply only when the target result meets a condition", "pt-BR": "Aplicar somente quando o resultado-alvo atender a uma condi\xE7\xE3o" },
+  "Choose dice by": { en: "Choose dice by", "pt-BR": "Escolher dados por" },
+  "First rolled": { en: "First rolled", "pt-BR": "Primeiros rolados" },
+  "Last rolled": { en: "Last rolled", "pt-BR": "\xDAltimos rolados" },
+  "Highest value first": { en: "Highest value first", "pt-BR": "Maior valor primeiro" },
+  "Lowest value first": { en: "Lowest value first", "pt-BR": "Menor valor primeiro" },
+  "Only convert dice whose rolled value meets a condition": { en: "Only convert dice whose rolled value meets a condition", "pt-BR": "Converter somente dados cujo valor rolado atenda a uma condi\xE7\xE3o" },
+  "Rolled die value": { en: "Rolled die value", "pt-BR": "Valor obtido no dado" },
+  "Only dice currently carrying the selected source classification and matching the optional die condition are converted. Selection order is deterministic; dice values and consumption remain unchanged.": { en: "Only dice currently carrying the selected source classification and matching the optional die condition are converted. Selection order is deterministic; dice values and consumption remain unchanged.", "pt-BR": "Somente dados com a classifica\xE7\xE3o de origem selecionada e que atendam \xE0 condi\xE7\xE3o opcional ser\xE3o convertidos. A ordem de sele\xE7\xE3o \xE9 determin\xEDstica; valores rolados e consumo permanecem inalterados." },
+  "This changes the selected earlier rule result. Optional conditions can depend on its current value and earlier rule outputs. Later rules read the updated result; the original dice and their consumption are not changed.": { en: "This changes the selected earlier rule result. Optional conditions can depend on its current value and earlier rule outputs. Later rules read the updated result; the original dice and their consumption are not changed.", "pt-BR": "Isso altera o resultado da regra anterior selecionada. As condi\xE7\xF5es opcionais podem depender do valor atual e de resultados de regras anteriores. Regras seguintes leem o resultado atualizado; os dados originais e seu consumo n\xE3o s\xE3o alterados." },
+  "Only dice currently carrying the selected source classification are converted. Dice values and consumption remain unchanged.": { en: "Only dice currently carrying the selected source classification are converted. Dice values and consumption remain unchanged.", "pt-BR": "Somente dados que atualmente possuem a classifica\xE7\xE3o de origem selecionada ser\xE3o convertidos. Os valores dos dados e o consumo permanecem inalterados." },
+  "This changes the selected earlier rule result. Later rules read the updated result; the original dice and their consumption are not changed.": { en: "This changes the selected earlier rule result. Later rules read the updated result; the original dice and their consumption are not changed.", "pt-BR": "Isso altera o resultado da regra anterior selecionada. As regras seguintes leem o resultado atualizado; os dados originais e seu consumo n\xE3o s\xE3o alterados." },
   "Count successes": { en: "Count successes", "pt-BR": "Contar sucessos" },
   "Successes and failures": { en: "Successes and failures", "pt-BR": "Sucessos e falhas" },
   "Matching sets": { en: "Matching sets", "pt-BR": "Conjuntos iguais" },
@@ -3057,6 +4918,8 @@ var strings = {
   "Text decoration": { en: "Text decoration", "pt-BR": "Decora\xE7\xE3o do texto" },
   "Letter spacing (px)": { en: "Letter spacing (px)", "pt-BR": "Espa\xE7amento entre letras (px)" },
   "Customize letter spacing": { en: "Customize letter spacing", "pt-BR": "Personalizar espa\xE7amento entre letras" },
+  "Line spacing": { en: "Line spacing", "pt-BR": "Espa\xE7amento entre linhas" },
+  "Customize line spacing": { en: "Customize line spacing", "pt-BR": "Personalizar espa\xE7amento entre linhas" },
   "Normal": { en: "Normal", "pt-BR": "Normal" },
   "Semi-bold": { en: "Semi-bold", "pt-BR": "Seminegrito" },
   "Bold": { en: "Bold", "pt-BR": "Negrito" },
@@ -4187,7 +6050,215 @@ function translateForgeText(value, language) {
       [/^Template salvo, mas a cópia de recuperação não pôde ser removida: (.+)$/, (m) => `Template saved, but the recovery copy could not be removed: ${translateForgeText(m[1], language)}`],
       [/^Template salvo\. Atenção: (.+)$/, (m) => `Template saved. Warning: ${translateForgeText(m[1], language)}`],
       [/^Novo template salvo: (.+)$/, (m) => `New template saved: ${m[1]}`],
-      [/^Template atualizado: (.+)$/, (m) => `Template updated: ${m[1]}`]
+      [/^Template atualizado: (.+)$/, (m) => `Template updated: ${m[1]}`],
+      // Additional user-facing errors found by the Portuguese localization audit.
+      [/^A vista do Atlas não está mais em um mapa carregado do mestre\. Reabra o descanso antes de gravar Resources\.$/, () => "The Atlas view is no longer on a loaded GM map. Reopen Rest before writing Resources."],
+      [/^Um mapa do Atlas não oferece updateTokens para salvar os Resources\. Nenhuma alteração foi aplicada\.$/, () => "An Atlas map does not provide updateTokens to save Resources. No changes were applied."],
+      [/^O token Atlas "(.+)" mudou desde o cálculo do descanso\. Reabra o descanso e tente novamente\.$/, (m) => `Atlas token "${m[1]}" changed after the Rest was calculated. Reopen Rest and try again.`],
+      [/^Nenhum token do Atlas foi encontrado para salvar os Resources desta coleção\.$/, () => "No Atlas token was found to save this collection\u2019s Resources."],
+      [/^Um mapa do Atlas não oferece setState para salvar os Resources de campanha\. Nenhuma alteração foi aplicada\.$/, () => "An Atlas map does not provide setState to save campaign Resources. No changes were applied."],
+      [/^A vista do Atlas não está mais em uma sessão do mestre\. Reabra o descanso antes de gravar Resources de campanha\.$/, () => "The Atlas view is no longer in a GM session. Reopen Rest before writing campaign Resources."],
+      [/^Nenhum valor de campanha do Atlas foi encontrado para salvar os Resources desta coleção\.$/, () => "No Atlas campaign value was found to save this collection\u2019s Resources."],
+      [/^O mapa Atlas mudou antes da gravação\. Nenhum Resource desse mapa foi atualizado\. Reabra o descanso\.$/, () => "The Atlas map changed before the write. No Resource on that map was updated. Reopen Rest."],
+      [/^A sessão do Atlas mudou antes da gravação de PartySync\. Reabra o descanso\.$/, () => "The Atlas session changed before PartySync was written. Reopen Rest."],
+      [/^(.+) Além disso, não foi possível reverter as alterações parciais dos Resources Atlas: (.+)$/, (m) => `${translateForgeText(m[1], language)} In addition, the partial Atlas Resource changes could not be rolled back: ${translateForgeText(m[2], language)}`],
+      [/^O mapa Atlas mudou para uma vista de jogador ou deixou de estar carregado; o rollback foi interrompido para preservar as permissões\.$/, () => "The Atlas map switched to a player view or was unloaded. Rollback was stopped to preserve permissions."],
+      [/^O token Atlas "(.+)" não está mais disponível; o rollback foi interrompido para preservar o estado atual\.$/, (m) => `Atlas token "${m[1]}" is no longer available. Rollback was stopped to preserve the current state.`],
+      [/^A sessão Atlas mudou para uma vista de jogador; o rollback de PartySync foi interrompido para preservar as permissões\.$/, () => "The Atlas session switched to a player view. PartySync rollback was stopped to preserve permissions."],
+      [/^A vista do Atlas deixou de ser um mapa carregado do mestre$/, () => "The Atlas view is no longer a loaded GM map."],
+      [/^updateTokens não está disponível$/, () => "updateTokens is unavailable."],
+      [/^A sessão do Atlas deixou de ser uma vista do mestre$/, () => "The Atlas session is no longer in a GM view."],
+      [/^A sessão Atlas deixou de ser uma vista do mestre$/, () => "The Atlas session is no longer in a GM view."],
+      [/^Manifesto do Atlas VTT original não encontrado em (.+)\. O Forge continuará funcionando em modo independente\.$/, (m) => `Original Atlas VTT manifest was not found at ${m[1]}. Forge will continue running in standalone mode.`],
+      [/^O manifesto encontrado não contém JSON válido\. Nenhum adaptador de runtime foi selecionado\.$/, () => "The discovered manifest does not contain valid JSON. No runtime adapter was selected."],
+      [/^O manifesto encontrado não corresponde ao Atlas VTT original ou não informa uma versão válida\. Nenhum adaptador foi ativado\.$/, () => "The discovered manifest does not match the original Atlas VTT or does not provide a valid version. No adapter was activated."],
+      [/^O Atlas foi localizado, mas sua versão não pôde ser interpretada\. Nenhum adaptador de runtime foi selecionado\.$/, () => "Atlas was located, but its version could not be interpreted. No runtime adapter was selected."],
+      [/^Não foi possível ler o manifesto do Atlas: (.+)\. O Forge continuará funcionando em modo independente\.$/, (m) => `Could not read the Atlas manifest: ${translateForgeText(m[1], language)}. Forge will continue running in standalone mode.`],
+      [/^O destino não é uma nota de statblock válida do Forge\.$/, () => "The target is not a valid Forge statblock note."],
+      [/^Abra uma cena do Atlas e selecione pelo menos um token\.$/, () => "Open an Atlas scene and select at least one token."],
+      [/^Não há uma cena do Atlas disponível\.$/, () => "No Atlas scene is available."],
+      [/^Há seleções em mais de uma cena do Atlas\. Ative a cena desejada para escolher os tokens\.$/, () => "Selections exist in more than one Atlas scene. Activate the intended scene to choose tokens."],
+      [/^Selecione um ou mais tokens em uma cena do Atlas\.$/, () => "Select one or more tokens in an Atlas scene."],
+      [/^O serviço interno de vínculos de tokens do Atlas ainda não está disponível\. Aguarde o mapa terminar de carregar\.$/, () => "The Atlas internal token-linking service is not available yet. Wait for the map to finish loading."],
+      [/^Os tokens selecionados não possuem uma imagem que possa ser vinculada\.$/, () => "The selected tokens do not have linkable artwork."],
+      [/^Mais de um TokenAsset usa a imagem (.+)\. Resolva os duplicados na biblioteca do Atlas antes de alterar o vínculo\.$/, (m) => `More than one TokenAsset uses image ${m[1]}. Resolve the duplicates in the Atlas library before changing the link.`],
+      [/^Não foi possível acessar os tokens selecionados\.$/, () => "Could not access the selected tokens."],
+      [/^Falha ao criar o token no Atlas: (.+)$/, (m) => `Could not create the Atlas token: ${translateForgeText(m[1], language)}`],
+      [/^Falha ao atualizar os vínculos dos tokens: (.+)$/, (m) => `Could not update token links: ${translateForgeText(m[1], language)}`],
+      [/^O Dice Field "(.+)" referencia "(.+)"\, mas a referência precisa apontar para outro Field existente e produzir um número ou booleano válido\.$/, (m) => `Dice Field "${m[1]}" references "${m[2]}", but the reference must point to another existing Field and produce a valid number or boolean.`],
+      [/^As opções do Field "(.+)" não estão em uma lista válida\.$/, (m) => `Options for Field "${m[1]}" are not a valid list.`],
+      [/^A opção (\d+) de "(.+)" possui estrutura inválida\.$/, (m) => `Option ${m[1]} in "${m[2]}" has an invalid structure.`],
+      [/^A key da opção (\d+) em "(.+)" é inválida\.$/, (m) => `The key for option ${m[1]} in "${m[2]}" is invalid.`],
+      [/^A key "(.+)" da opção (\d+) em "(.+)" conflita com (.+)\.$/, (m) => `Key "${m[1]}" for option ${m[2]} in "${m[3]}" conflicts with ${m[4]}.`],
+      [/^Os aliases da opção (\d+) em "(.+)" precisam ser uma lista\.$/, (m) => `Aliases for option ${m[1]} in "${m[2]}" must be a list.`],
+      [/^Um alias da opção (\d+) em "(.+)" é inválido\.$/, (m) => `An alias for option ${m[1]} in "${m[2]}" is invalid.`],
+      [/^O alias "(.+)" da opção (\d+) em "(.+)" conflita com (.+) da opção (\d+)\.$/, (m) => `Alias "${m[1]}" for option ${m[2]} in "${m[3]}" conflicts with ${m[4]} of option ${m[5]}.`],
+      [/^Backup íntegro; o caminho original foi preservado\.$/, () => "Backup is valid; the original path was preserved."],
+      [/^Não foi possível ler este backup\.$/, () => "Could not read this backup."],
+      [/^O sidecar pertence a outro Template\. O layout original foi protegido\.$/, () => "The sidecar belongs to another Template. The original layout was protected."],
+      [/^O sidecar de layout não contém JSON válido\.$/, () => "The layout sidecar does not contain valid JSON."],
+      [/^A raiz do sidecar de layout precisa ser um objeto JSON\.$/, () => "The layout sidecar root must be a JSON object."],
+      [/^O sidecar não declara o formato de layout do Forge\.$/, () => "The sidecar does not declare the Forge layout format."],
+      [/^O sidecar usa a versão (.+); esta versão do Forge só pode ler a versão 1\.$/, (m) => `The sidecar uses version ${m[1]}; this Forge version can only read version 1.`],
+      [/^O sidecar não contém um mapa válido de metadados dos blocos\.$/, () => "The sidecar does not contain a valid block metadata map."],
+      [/^Nenhuma opção configurada\.$/, () => "No options configured."],
+      [/^Bloco Script preservado; código não é executado na prévia independente\.$/, () => "Script block preserved; code is not executed in the standalone preview."],
+      [/^Container sem conteúdo\.$/, () => "Empty Container."],
+      [/^Este container ainda não possui blocos\.$/, () => "This Container has no blocks yet."],
+      [/^Adicione uma Section para criar uma aba\.$/, () => "Add a Section to create a tab."],
+      [/^O Atlas exige que Tabs contenha somente Sections\. Os filhos incompatíveis continuam preservados no template\.$/, () => "Atlas requires Tabs to contain only Sections. Incompatible children remain preserved in the Template."],
+      [/^O arquivo não contém JSON válido\.$/, () => "The file does not contain valid JSON."],
+      [/^O arquivo de backup não existe mais\.$/, () => "The backup file no longer exists."],
+      [/^O backup mudou depois de ser listado\. Atualize a lista antes de restaurar\.$/, () => "The backup changed after it was listed. Refresh the list before restoring it."],
+      [/^O destino mudou depois da confirmação\. Atualize a lista antes de restaurar\.$/, () => "The destination changed after confirmation. Refresh the list before restoring it."],
+      [/^A restauração deste backup substituirá um arquivo existente e exige confirmação explícita\.$/, () => "Restoring this backup will replace an existing file and requires explicit confirmation."],
+      [/^O Template de destino foi alterado depois da confirmação\. A edição recente foi preservada\.$/, () => "The destination Template changed after confirmation. The recent edit was preserved."],
+      [/^O destino pertence a outro Template\. A restauração foi cancelada\.$/, () => "The destination belongs to another Template. Restoration was cancelled."],
+      [/^O Template mudou durante a restauração\. O backup de segurança foi mantido e a edição concorrente não foi sobrescrita\.$/, () => "The Template changed during restoration. The safety backup was kept and the concurrent edit was not overwritten."],
+      [/^Já existe outro Template com o ID deste backup\. A restauração foi cancelada para evitar IDs duplicados\.$/, () => "Another Template already has this backup ID. Restoration was cancelled to prevent duplicate IDs."],
+      [/^Não foi possível acessar as coleções do Atlas: (.+)$/, (m) => `Could not access Atlas collections: ${translateForgeText(m[1], language)}`],
+      [/^Não foi possível atualizar a fileira do Atlas: (.+)$/, (m) => `Could not update the Atlas dice tray: ${translateForgeText(m[1], language)}`],
+      [/^Não foi possível enviar a rolagem ao Dice Roll Together: (.+)$/, (m) => `Could not send the roll to Dice Roll Together: ${translateForgeText(m[1], language)}`],
+      [/^Não foi possível enviar a rolagem combinada ao GM: (.+)$/, (m) => `Could not send the combined roll to the GM: ${translateForgeText(m[1], language)}`],
+      [/^A rolagem foi realizada, mas as regras pós-rolagem não puderam ser avaliadas: (.+)$/, (m) => `The roll was completed, but Post-Roll rules could not be evaluated: ${translateForgeText(m[1], language)}`],
+      [/^Falha na rolagem: (.+)$/, (m) => `Dice roll failed: ${translateForgeText(m[1], language)}`],
+      [/^setState não está disponível$/, () => "setState is unavailable."],
+      [/^Não foi possível preparar a restauração do token Atlas "(.+)": (.+)$/, (m) => `Could not prepare restoration of Atlas token "${m[1]}": ${translateForgeText(m[2], language)}`],
+      [/^Não foi possível restaurar todos os Resources de tokens de um mapa Atlas\.$/, () => "Not all token Resources on an Atlas map could be restored."],
+      [/^Não foi possível verificar a restauração dos Resources de um mapa Atlas: (.+)$/, (m) => `Could not verify restoration of Resources on an Atlas map: ${translateForgeText(m[1], language)}`],
+      [/^A sessão Atlas deixou de ser uma vista do mestre durante o rollback\.$/, () => "The Atlas session stopped being a GM view during rollback."],
+      [/^Não foi possível preparar a restauração de um Resource de campanha do Atlas: (.+)$/, (m) => `Could not prepare restoration of an Atlas campaign Resource: ${translateForgeText(m[1], language)}`],
+      [/^Não foi possível restaurar todos os Resources de campanha de um mapa Atlas\.$/, () => "Not all campaign Resources on an Atlas map could be restored."],
+      [/^Não foi possível verificar a restauração dos Resources de campanha do Atlas: (.+)$/, (m) => `Could not verify restoration of Atlas campaign Resources: ${translateForgeText(m[1], language)}`],
+      [/^O armazenamento de vínculos do Forge não passou pela validação: (.+)$/, (m) => `Forge link storage did not pass validation: ${translateForgeText(m[1], language)}`],
+      [/^O caminho reservado para o espelho de Role está ocupado: "(.+)"\.$/, (m) => `The path reserved for the Role mirror is occupied: "${m[1]}".`],
+      [/^O caminho reservado para o espelho de Role já contém outro arquivo ou Template: "(.+)"\.$/, (m) => `The path reserved for the Role mirror already contains another file or Template: "${m[1]}".`],
+      [/^O arquivo de espelho já existe em "(.+)"\, mas o Vault não permite verificar seu conteúdo\.$/, (m) => `The mirror file already exists at "${m[1]}", but the Vault does not allow its contents to be verified.`],
+      [/^Não foi possível criar o espelho de Roles do Atlas: "(.+)" é um arquivo\.$/, (m) => `Could not create the Atlas Roles mirror: "${m[1]}" is a file.`],
+      [/^O espelho "(.+)" precisa ser atualizado, mas o adaptador do Vault não oferece escrita direta\.$/, (m) => `The mirror "${m[1]}" needs to be updated, but the Vault adapter does not provide direct writes.`],
+      [/^O espelho de Role precisa partir de um arquivo \.forgetemplate\.$/, () => "The Role mirror must be generated from a .forgetemplate file."],
+      [/^O template Forge não pôde ser convertido para o formato nativo do Atlas\.$/, () => "The Forge Template could not be converted to Atlas\u2019s native format."],
+      [/^Não foi possível gerar um ID Atlas exclusivo para o espelho de Role\. Nenhum template foi alterado\.$/, () => "Could not generate a unique Atlas ID for the Role mirror. No Templates were changed."],
+      [/^O ciclo de publicação precisa dos IDs dos templates Forge e Atlas\.$/, () => "The publishing workflow requires both Forge and Atlas Template IDs."],
+      [/^A substituição de um template Atlas conflitante exige um novo ID\.$/, () => "Replacing a conflicting Atlas Template requires a new ID."],
+      [/^Não foi possível gerar um ID exclusivo para o template Atlas\.$/, () => "Could not generate a unique ID for the Atlas Template."],
+      [/^O ID de template "(.+)" já está em uso por "(.+)"\. A publicação foi cancelada para evitar uma associação ambígua\.$/, (m) => `Template ID "${m[1]}" is already used by "${m[2]}". Publishing was cancelled to avoid an ambiguous association.`],
+      [/^Configure uma pasta para os templates Atlas antes de publicar\.$/, () => "Set a folder for Atlas Templates before publishing."],
+      [/^Configure uma pasta para as notas de statblock antes de publicar\.$/, () => "Set a folder for statblock notes before publishing."],
+      [/^Pacote de documentação incompleto ou inválido: (.+)\.$/, (m) => `Documentation package is incomplete or invalid: ${m[1]}.`],
+      [/^Não foi possível criar a pasta de documentação: (.+) já existe como arquivo\.$/, (m) => `Could not create the documentation folder: ${m[1]} already exists as a file.`],
+      [/^Não foi possível criar a nota de documentação: (.+) já existe como pasta\.$/, (m) => `Could not create the documentation note: ${m[1]} already exists as a folder.`],
+      [/^O valor precisa ser numérico ou uma fórmula de dados válida\.$/, () => "The value must be numeric or a valid dice formula."],
+      [/^Não foi possível preparar este conteúdo\.$/, () => "Could not prepare this content."],
+      [/^O Field ou o Container de destino não existe\.$/, () => "The target Field or Container does not exist."],
+      [/^Não foi possível adicionar este Field ao Container\.$/, () => "Could not add this Field to the Container."],
+      [/^Uma operação de Rest tentou registrar mais de um recibo de commit do Atlas\.$/, () => "A Rest operation attempted to register more than one Atlas commit receipt."],
+      [/^A ficha foi criada, mas o vínculo com o Template não pôde ser confirmado no YAML salvo\.$/, () => "The statblock was created, but its Template link could not be confirmed in the saved YAML."],
+      [/^O ID do template Atlas não pode ficar vazio\.$/, () => "The Atlas Template ID cannot be empty."],
+      [/^A fonte do statblock precisa conter um objeto de propriedades\.$/, () => "The statblock source must contain a properties object."],
+      [/^O JSON precisa ter um objeto na raiz\.$/, () => "The JSON must have an object at its root."],
+      [/^O campo "(.+)" não existe\.$/, (m) => `Field "${m[1]}" does not exist.`],
+      [/^O armazenamento interno da Table não pode ser (?:vinculado a outro bloco|alterado como um Field)\.$/, () => "The internal Table storage cannot be linked to another block or edited as a Field."],
+      [/^Selecione um Template Field para este tipo de bloco\.$/, () => "Select a Template Field for this block type."],
+      [/^O container selecionado não aceita este tipo de bloco\.$/, () => "The selected Container does not accept this block type."],
+      [/^O bloco selecionado não pertence ao nível de inserção escolhido\.$/, () => "The selected block does not belong to the chosen insertion level."],
+      [/^Este bloco não pode ser vinculado a um Field\.$/, () => "This block cannot be linked to a Field."],
+      [/^Title precisa estar vinculado a um campo In-line\.$/, () => "Title must be linked to an In-line field."],
+      [/^O Compendium só pode ser usado por Fields da Category Collections\.$/, () => "Compendium can only be used by Fields in the Collections Category."],
+      [/^Informe um nome para o conteúdo do Compendium\.$/, () => "Enter a name for the Compendium entry."],
+      [/^Forge Lookup só pode ser aplicado a Text Fields\.$/, () => "Forge Lookup can only be applied to Text Fields."],
+      [/^Configuração do Forge Lookup inválida\.$/, () => "Invalid Forge Lookup configuration."],
+      [/^Um Forge Lookup não pode usar o próprio Field como origem\.$/, () => "A Forge Lookup cannot use its own Field as the source."],
+      [/^Uma Condition Formula do Forge Lookup não pode referenciar o próprio Text Field\.$/, () => "A Forge Lookup Condition Formula cannot reference its own Text Field."],
+      [/^Este backup não pode ser restaurado\.$/, () => "This backup cannot be restored."],
+      [/^O destino de restauração é inválido\.$/, () => "The restore destination is invalid."],
+      [/^O arquivo de backup não existe mais\.$/, () => "The backup file no longer exists."],
+      [/^O backup mudou depois de ser listado\. Atualize a lista antes de restaurar\.$/, () => "The backup changed after it was listed. Refresh the list before restoring it."],
+      [/^O ID do backup mudou depois da confirmação\.$/, () => "The backup ID changed after confirmation."],
+      [/^O destino mudou depois da confirmação\. Atualize a lista antes de restaurar\.$/, () => "The destination changed after confirmation. Refresh the list before restoring it."],
+      [/^A restauração deste backup substituirá um arquivo existente e exige confirmação explícita\.$/, () => "Restoring this backup will replace an existing file and requires explicit confirmation."],
+      [/^O Template de destino foi alterado depois da confirmação\. A edição recente foi preservada\.$/, () => "The destination Template changed after confirmation. The recent edit was preserved."],
+      [/^O destino pertence a outro Template\. A restauração foi cancelada\.$/, () => "The destination belongs to another Template. Restoration was cancelled."],
+      [/^O Template mudou durante a restauração\. O backup de segurança foi mantido e a edição concorrente não foi sobrescrita\.$/, () => "The Template changed during restoration. The safety backup was kept and the concurrent edit was not overwritten."],
+      [/^Já existe outro Template com o ID deste backup\. A restauração foi cancelada para evitar IDs duplicados\.$/, () => "Another Template already has this backup\u2019s ID. Restoration was cancelled to prevent duplicate IDs."],
+      [/^A Part "(.+)" não existe\.$/, (m) => `Part "${m[1]}" does not exist.`],
+      [/^A Part "(.+)" possui estrutura inválida\.$/, (m) => `Part "${m[1]}" has an invalid structure.`],
+      [/^Não foi possível reposicionar o bloco (.+) após recolher conteúdo\.$/, (m) => `Could not reposition block ${m[1]} after collapsing content.`],
+      [/^O layout contém um ID de bloco vazio ou duplicado: (.+)$/, (m) => `The layout contains an empty or duplicate block ID: ${m[1]}`],
+      [/^Não foi possível manter o bloco (.+) dentro dos limites da grade\.$/, (m) => `Could not keep block ${m[1]} within the grid boundaries.`],
+      [/^Não foi possível posicionar o bloco (.+) na grade\.$/, (m) => `Could not position block ${m[1]} on the grid.`],
+      [/^O formato do armazenamento de vínculos Forge é inválido\.$/, () => "The Forge link storage format is invalid."],
+      [/^Versão de vínculos Forge não suportada: (.+)\.$/, (m) => `Unsupported Forge link storage version: ${m[1]}.`],
+      [/^A coleção assetLinks está ausente ou inválida\.$/, () => "The assetLinks collection is missing or invalid."],
+      [/^Vínculo de asset inválido ignorado: (.+)\.$/, (m) => `Ignored invalid asset link: ${m[1]}.`],
+      [/^A coleção instanceOverrides está ausente ou inválida\.$/, () => "The instanceOverrides collection is missing or invalid."],
+      [/^Exceção de instância inválida ignorada: (.+)\.$/, (m) => `Ignored invalid instance override: ${m[1]}.`],
+      [/^Chave de exceção reconstruída para (.+) \/ (.+)\.$/, (m) => `Rebuilt override key for ${m[1]} / ${m[2]}.`],
+      [/^Esta ficha já possui um TokenAsset na biblioteca do Atlas: (.+)\.$/, (m) => `This statblock already has a TokenAsset in the Atlas library: ${m[1]}.`],
+      [/^Esta ação está disponível apenas para fichas Forge v2\.$/, () => "This action is only available for Forge v2 statblocks."],
+      [/^O Atlas VTT não está carregado\.$/, () => "Atlas VTT is not loaded."],
+      [/^O serviço de assets do Atlas ainda não está disponível\.$/, () => "The Atlas asset service is not available yet."],
+      [/^Escolha uma imagem local para o campo Token art primeiro\.$/, () => "Choose a local image for the Token art Field first."],
+      [/^O Atlas exige uma imagem salva localmente no Vault\. Salve a imagem remota antes de continuar\.$/, () => "Atlas requires an image saved locally in the Vault. Save the remote image before continuing."],
+      [/^Não foi possível carregar esta ficha do Statblock Forge\.$/, () => "Could not load this Statblock Forge sheet."],
+      [/^Não foi possível carregar esta ficha do Forge\.$/, () => "Could not load this Forge sheet."],
+      [/^Não foi possível pré-visualizar esta ficha do Forge\.$/, () => "Could not preview this Forge sheet."],
+      [/^Falha ao salvar a ficha: (.+)$/, (m) => `Could not save the sheet: ${translateForgeText(m[1], language)}`],
+      [/^Não foi possível serializar os vínculos de tokens do Forge: (.+)$/, (m) => `Could not serialize Forge token links: ${translateForgeText(m[1], language)}`],
+      [/^O lado do layout não contém JSON válido\.$/, () => "The layout sidecar does not contain valid JSON."],
+      [/^O sidecar de layout não contém JSON válido\.$/, () => "The layout sidecar does not contain valid JSON."],
+      [/^A raiz do sidecar de layout precisa ser um objeto JSON\.$/, () => "The layout sidecar root must be a JSON object."],
+      [/^O sidecar não declara o formato de layout do Forge\.$/, () => "The sidecar does not declare the Forge layout format."],
+      [/^O sidecar usa a versão (.+); esta versão do Forge só pode ler a versão 1\.$/, (m) => `The sidecar uses version ${m[1]}; this Forge version can only read version 1.`],
+      [/^O sidecar não contém um mapa válido de metadados dos blocos\.$/, () => "The sidecar does not contain a valid block metadata map."],
+      [/^O sidecar do Forge não pôde ser carregado; o layout padrão foi usado\. O arquivo original não foi alterado\.$/, () => "The Forge sidecar could not be loaded; the default layout was used. The original file was not changed."],
+      [/^O layout contém um ID de bloco vazio ou duplicado: \(vazio\)$/, () => "The layout contains an empty or duplicate block ID: (empty)."],
+      [/^O arquivo salvo não foi encontrado no Vault\.$/, () => "The saved file could not be found in the Vault."],
+      [/^Não foi possível verificar a quantidade de notas vinculadas\.$/, () => "Could not verify the number of linked notes."],
+      [/^O template não existe mais no Vault\.$/, () => "The Template no longer exists in the Vault."],
+      [/^O formato do armazenamento de vínculos Forge não passou pela validação: (.+)$/, (m) => `Forge link storage failed validation: ${translateForgeText(m[1], language)}`],
+      [/^O valor não gerou JSON$/, () => "The value did not produce JSON."],
+      [/^A nota deste statblock não está disponível no Vault\.$/, () => "This statblock note is not available in the Vault."],
+      [/^O frontmatter do statblock não contém um objeto válido\.$/, () => "The statblock frontmatter does not contain a valid object."],
+      [/^O JSON do statblock não contém um objeto na raiz\.$/, () => "The statblock JSON does not contain a root object."],
+      [/^O personagem não está disponível em um mapa Atlas aberto; os Resources da coleção não podem ser gravados\.$/, () => "The character is not available on an open Atlas map; collection Resources cannot be written."],
+      [/^O Forge não conseguiu calcular o resultado do descanso\.$/, () => "Forge could not calculate the Rest result."],
+      [/^Não foi possível salvar uma cópia de recuperação: (.+)$/, (m) => `Could not save a recovery copy: ${translateForgeText(m[1], language)}`],
+      [/^Não foi possível remover o rascunho recuperável: (.+)$/, (m) => `Could not remove the recovery draft: ${translateForgeText(m[1], language)}`],
+      [/^Template salvo, mas a cópia de recuperação não pôde ser removida: (.+)$/, (m) => `Template saved, but the recovery copy could not be removed: ${translateForgeText(m[1], language)}`],
+      [/^Template salvo, mas não apareceu nas Roles do Atlas: (.+)$/, (m) => `Template saved, but it did not appear in Atlas Roles: ${translateForgeText(m[1], language)}`],
+      [/^Não foi possível salvar o enquadramento: a nota do statblock não está disponível\.$/, () => "Could not save image framing: the statblock note is unavailable."],
+      [/^A nota do statblock não está disponível\.$/, () => "The statblock note is unavailable."],
+      [/^O JSON do statblock não contém um objeto na raiz\.$/, () => "The statblock JSON does not contain an object at its root."],
+      [/^Falha ao salvar o máximo individual: (.+)$/, (m) => `Could not save the individual maximum: ${translateForgeText(m[1], language)}`],
+      [/^Falha ao salvar o enquadramento da imagem: (.+)$/, (m) => `Could not save image framing: ${translateForgeText(m[1], language)}`],
+      [/^Falha ao salvar os valores do statblock: (.+)$/, (m) => `Could not save statblock values: ${translateForgeText(m[1], language)}`],
+      [/^O armazenamento de vínculos do Forge está inválido ou usa uma versão mais recente; ele foi preservado sem alterações\.(.*)$/, (m) => `Forge link storage is invalid or uses a newer version; it was preserved unchanged.${m[1]}`],
+      [/^Checkboxes Field "(.+)": as opções não estão em uma lista válida\.$/, (m) => `Checkboxes Field "${m[1]}": options are not a valid list.`],
+      [/^Checkboxes Field "(.+)": opção (\d+) possui estrutura inválida\.$/, (m) => `Checkboxes Field "${m[1]}": option ${m[2]} has an invalid structure.`],
+      [/^Checkboxes Field "(.+)": a key da opção (\d+) é inválida \("(.+)"\)\.$/, (m) => `Checkboxes Field "${m[1]}": option ${m[2]} has an invalid key ("${m[3]}").`],
+      [/^Checkboxes Field "(.+)": aliases da opção (\d+) não estão em uma lista válida\.$/, (m) => `Checkboxes Field "${m[1]}": aliases for option ${m[2]} are not a valid list.`],
+      [/^Checkboxes Field "(.+)": identificador "(.+)" está duplicado entre opções\/aliases\.$/, (m) => `Checkboxes Field "${m[1]}": identifier "${m[2]}" is duplicated across options/aliases.`],
+      [/^Checkboxes Field "(.+)": alias inválido na opção (\d+) \("(.+)"\)\.$/, (m) => `Checkboxes Field "${m[1]}": option ${m[2]} has an invalid alias ("${m[3]}").`],
+      [/^Checkboxes Field "(.+)": alias "(.+)" conflita com uma key ou outro alias\.$/, (m) => `Checkboxes Field "${m[1]}": alias "${m[2]}" conflicts with a key or another alias.`],
+      [/^Bloco (.+) \((.+)\): Field "(.+)" está referenciado mais de uma vez\.$/, (m) => `Block ${m[1]} (${m[2]}): Field "${m[3]}" is referenced more than once.`],
+      [/^(\d+) entrada\(s\) vazia\(s\) na lista de Fields foram removidas\. Isso corrige uma falha de reordenação de Fields de versões anteriores; os Fields válidos foram preservados\.$/, (m) => `${m[1]} empty Field slot(s) were removed from the Field list. This fixes a Field reordering issue from earlier versions; valid Fields were preserved.`],
+      [/^(.+): lista de regras ausente ou inválida\.$/, (m) => `${m[1]}: missing or invalid rule list.`],
+      [/^(.+): botão desconhecido ou incompleto; registro preservado no JSON\.$/, (m) => `${m[1]}: unknown or incomplete button; entry preserved in JSON.`],
+      [/^(.+): lista de etapas desconhecida ou inválida\.$/, (m) => `${m[1]}: unknown or invalid step list.`],
+      [/^(.+): etapa ou ações incompletas; registro preservado no JSON\.$/, (m) => `${m[1]}: incomplete step or actions; entry preserved in JSON.`],
+      [/^(.+): adicione pelo menos uma ação para que esta etapa possa ser usada\.$/, (m) => `${m[1]}: add at least one action before this step can be used.`],
+      [/^(.+): ação desconhecida ou incompleta; registro preservado no JSON\.$/, (m) => `${m[1]}: unknown or incomplete action; entry preserved in JSON.`],
+      [/^Este template usa a versão (.+)\. Propriedades desconhecidas serão preservadas, mas a edição de recursos novos pode ser limitada\.$/, (m) => `This Template uses version ${m[1]}. Unknown properties will be preserved, but editing newer features may be limited.`],
+      [/^Field "(.+)": formerKeys não está em uma lista válida\.$/, (m) => `Field "${m[1]}": formerKeys is not a valid list.`],
+      [/^Identificador de Field inválido em "(.+)": "(.+)"\.$/, (m) => `Invalid Field identifier in "${m[1]}": "${m[2]}".`],
+      [/^Entries Field "(.+)": Ability Parts não está em uma lista válida\.$/, (m) => `Entries Field "${m[1]}": Ability Parts is not a valid list.`],
+      [/^Entries Field "(.+)": a chave do (.+) da habilidade é inválida \("(.+)"\)\.$/, (m) => `Entries Field "${m[1]}": the ability ${m[2] === "nome" ? "name" : m[2] === "descri\xE7\xE3o" ? "description" : m[2]} key is invalid ("${m[3]}").`],
+      [/^Entries Field "(.+)": as chaves do (.+) e da (.+) usam o mesmo identificador \("(.+)"\)\.$/, (m) => `Entries Field "${m[1]}": the ${m[2] === "nome" ? "name" : m[2] === "descri\xE7\xE3o" ? "description" : m[2]} and ${m[3] === "nome" ? "name" : m[3] === "descri\xE7\xE3o" ? "description" : m[3]} keys use the same identifier ("${m[4]}").`],
+      [/^Entries Field "(.+)": a key da Ability Part (\d+) \("(.+)"\) conflita com a chave do (.+)\.$/, (m) => `Entries Field "${m[1]}": the key for Ability Part ${m[2]} ("${m[3]}") conflicts with the ${m[4] === "nome" ? "name" : m[4] === "descri\xE7\xE3o" ? "description" : m[4]} key.`],
+      [/^Entries Field "(.+)": a key da Ability Part (\d+) é inválida \("(.+)"\)\.$/, (m) => `Entries Field "${m[1]}": the key for Ability Part ${m[2]} is invalid ("${m[3]}").`],
+      [/^Tabela "(.+)": slotKeys não está em uma lista válida\.$/, (m) => `Table "${m[1]}": slotKeys is not a valid list.`],
+      [/^Tabela "(.+)": slotKey inválida na coluna (\d+)\.$/, (m) => `Table "${m[1]}": invalid slotKey in column ${m[2]}.`]
     ];
     for (const [pattern, format] of dynamicPatterns) {
       const match = pattern.exec(value);
@@ -4421,7 +6492,7 @@ function descendantIds(block) {
   const ids = [block.id];
   if (Array.isArray(block.blocks)) {
     for (const nested of block.blocks) {
-      if (isRecord3(nested) && typeof nested.id === "string") {
+      if (isRecord4(nested) && typeof nested.id === "string") {
         ids.push(...descendantIds(nested));
       }
     }
@@ -4445,7 +6516,7 @@ function ensureLayoutMetadataForTree(template, layout) {
       const defaultSpan = block.type === "vertical-divider" ? 1 : parentType === "row" ? 6 : parentType === void 0 && (block.type === "stat" || block.type === "tags") ? 6 : 12;
       ensureBlockMetadata(layout, block, defaultSpan);
       if (Array.isArray(block.blocks)) {
-        const children = block.blocks.filter(isRecord3);
+        const children = block.blocks.filter(isRecord4);
         visit(children, block.type);
       }
     }
@@ -4463,7 +6534,7 @@ function addLayoutBlock(template, layout, type, fieldKey, targetContainerId, ins
         throw new Error("Table is a Block and manages its own data; it cannot be linked to a user Field.");
       }
     } else {
-      const countBlocks = (items) => items.reduce((count, item) => count + (item.type === "scores" ? 1 : 0) + (Array.isArray(item.blocks) ? countBlocks(item.blocks.filter(isRecord3)) : 0), 0);
+      const countBlocks = (items) => items.reduce((count, item) => count + (item.type === "scores" ? 1 : 0) + (Array.isArray(item.blocks) ? countBlocks(item.blocks.filter(isRecord4)) : 0), 0);
       const storage = registerTableStorageField(template, `Table ${countBlocks(template.layout.blocks) + 1}`);
       normalizedKey3 = storage.key;
     }
@@ -4595,7 +6666,7 @@ function findLayoutParentId(template, blockId) {
     for (const block of blocks) {
       if (block.id === blockId) return parentId;
       if (Array.isArray(block.blocks)) {
-        const found = visit(block.blocks.filter(isRecord3), block.id);
+        const found = visit(block.blocks.filter(isRecord4), block.id);
         if (found !== void 0) return found;
       }
     }
@@ -4665,7 +6736,7 @@ function ungroupLayoutRow(template, layout, rowId) {
   if (!location || location.block.type !== "row" || !Array.isArray(location.block.blocks)) {
     throw new Error("Selecione uma Row para desagrupar.");
   }
-  const children = location.block.blocks.filter(isRecord3);
+  const children = location.block.blocks.filter(isRecord4);
   location.siblings.splice(location.index, 1, ...children);
   delete layout.blocks[rowId];
   return children;
@@ -4701,7 +6772,7 @@ function validateLayoutDocument(template, layout) {
         issues.push({ code: "invalid-container-children", blockId: block.id, message: `O container ${block.id} precisa possuir uma lista de blocos filhos.` });
       }
       if (Array.isArray(block.blocks)) {
-        const children = block.blocks.filter(isRecord3);
+        const children = block.blocks.filter(isRecord4);
         if (block.type === "tabs" && children.some((child) => child.type !== "section")) {
           issues.push({ code: "invalid-container-children", blockId: block.id, message: `O container Tabs ${block.id} s\xF3 pode conter Sections.` });
         }
@@ -4909,7 +6980,7 @@ function validateCheckboxFieldOptions(fields) {
     }
     const owners = /* @__PURE__ */ new Map();
     field.options.forEach((raw, optionIndex) => {
-      if (!isRecord3(raw)) {
+      if (!isRecord4(raw)) {
         issues.push({ fieldKey: field.key, optionIndex, code: "malformed-option", message: `A op\xE7\xE3o ${optionIndex + 1} de "${field.label}" possui estrutura inv\xE1lida.` });
         return;
       }
@@ -4956,7 +7027,7 @@ function checkboxFieldAllowsMultiple(field) {
 }
 function checkboxFieldOptions(field) {
   if (field.type !== "checkboxes" || !Array.isArray(field.options)) return [];
-  return field.options.filter((option) => isRecord3(option) && typeof option.key === "string" && OPTION_KEY_PATTERN.test(option.key) && typeof option.label === "string").map((option) => ({
+  return field.options.filter((option) => isRecord4(option) && typeof option.key === "string" && OPTION_KEY_PATTERN.test(option.key) && typeof option.label === "string").map((option) => ({
     key: option.key,
     label: option.label,
     ...Array.isArray(option.aliases) ? { aliases: option.aliases.flatMap((alias) => {
@@ -4986,7 +7057,7 @@ function newCheckboxFieldOption(field, label = "Nova op\xE7\xE3o") {
 function repairCheckboxFieldOptionKeys(field) {
   if (field.type !== "checkboxes" || !Array.isArray(field.options)) return [];
   const rows = field.options.map((raw, index) => {
-    const option = isRecord3(raw) ? raw : {};
+    const option = isRecord4(raw) ? raw : {};
     return {
       index,
       rawKey: typeof option.key === "string" ? option.key : "",
@@ -5081,7 +7152,7 @@ function checkboxAliasBooleanValue(values, aliases) {
   return void 0;
 }
 function normalizeCheckboxFieldValue(field, raw) {
-  const value = isRecord3(raw) ? { ...raw } : {};
+  const value = isRecord4(raw) ? { ...raw } : {};
   if (validateCheckboxFieldOptions([field]).length > 0) return value;
   const options = checkboxFieldOptions(field);
   for (const option of options) {
@@ -5105,14 +7176,19 @@ function normalizeCheckboxFieldValue(field, raw) {
 }
 function checkboxOptionIsEnabled(data, field, optionKey) {
   const rawFieldValue = data[field.key];
-  const fieldValue = isRecord3(rawFieldValue) ? rawFieldValue : {};
+  const fieldValue = isRecord4(rawFieldValue) ? rawFieldValue : {};
   if (checkboxFieldAllowsMultiple(field)) return fieldValue[optionKey] === true;
   const selected = checkboxFieldOptions(field).find((option) => fieldValue[option.key] === true);
   return selected?.key === optionKey;
 }
+function checkboxFieldValueAfterRoll(field, raw) {
+  const value = normalizeCheckboxFieldValue(field, raw);
+  for (const option of checkboxFieldOptions(field)) value[option.key] = false;
+  return value;
+}
 function withCheckboxOptionValue(data, field, optionKey, enabled) {
   const fieldValue = data[field.key];
-  const current = isRecord3(fieldValue) ? fieldValue : {};
+  const current = isRecord4(fieldValue) ? fieldValue : {};
   const next = { ...current };
   if (!checkboxFieldAllowsMultiple(field)) {
     for (const option of checkboxFieldOptions(field)) next[option.key] = false;
@@ -5128,10 +7204,10 @@ function isForgeTableRowDeletable(rowIndex, counterRowCount, storedExtraRowCount
   return Number.isInteger(rowIndex) && Number.isInteger(counterRowCount) && Number.isInteger(storedExtraRowCount) && rowIndex > 0 && rowIndex >= Math.max(0, counterRowCount) && rowIndex <= storedExtraRowCount;
 }
 function cloneRecord(value) {
-  return isRecord3(value) ? { ...value } : {};
+  return isRecord4(value) ? { ...value } : {};
 }
 function readForgeTableRows(raw) {
-  if (!isRecord3(raw) || raw.format !== FORGE_TABLE_DATA_FORMAT) {
+  if (!isRecord4(raw) || raw.format !== FORGE_TABLE_DATA_FORMAT) {
     return {
       format: FORGE_TABLE_DATA_FORMAT,
       firstRowLabel: "",
@@ -5139,7 +7215,7 @@ function readForgeTableRows(raw) {
       ...raw === void 0 ? {} : { legacyValue: raw }
     };
   }
-  const extraRows = Array.isArray(raw.extraRows) ? raw.extraRows.filter(isRecord3).map((row) => ({
+  const extraRows = Array.isArray(raw.extraRows) ? raw.extraRows.filter(isRecord4).map((row) => ({
     label: typeof row.label === "string" ? row.label : "",
     values: cloneRecord(row.values)
   })) : [];
@@ -5151,7 +7227,7 @@ function readForgeTableRows(raw) {
   };
 }
 function forgeTableStructureFromSample(raw) {
-  if (!isRecord3(raw) || raw.format !== FORGE_TABLE_DATA_FORMAT) return null;
+  if (!isRecord4(raw) || raw.format !== FORGE_TABLE_DATA_FORMAT) return null;
   const sample = readForgeTableRows(raw);
   return {
     format: FORGE_TABLE_DATA_FORMAT,
@@ -5314,7 +7390,7 @@ function calculateNumericFieldValue(field, sample, evaluate2) {
 }
 
 // src/statblocks/atlasDiceEngine/diceComparison.ts
-function meets(face, { operator, value }) {
+function meets2(face, { operator, value }) {
   switch (operator) {
     case "=":
       return face === value;
@@ -5330,7 +7406,7 @@ function meets(face, { operator, value }) {
 }
 function facesMeeting(lowest, highest, comparison) {
   let count = 0;
-  for (let face = lowest; face <= highest; face++) if (meets(face, comparison)) count++;
+  for (let face = lowest; face <= highest; face++) if (meets2(face, comparison)) count++;
   return count;
 }
 
@@ -5787,7 +7863,7 @@ function counterPresetInitialUsed(maximum, startFull) {
   return startFull === false ? maximum : 0;
 }
 function counterRowIsValid(value) {
-  if (!isRecord3(value) || value.name !== void 0 && typeof value.name !== "string") return false;
+  if (!isRecord4(value) || value.name !== void 0 && typeof value.name !== "string") return false;
   if (!Number.isInteger(value.max) || Number(value.max) < 0) return false;
   if (value.startFull !== void 0 && typeof value.startFull !== "boolean") return false;
   if (value.independentPips !== void 0 && typeof value.independentPips !== "boolean") return false;
@@ -5801,9 +7877,9 @@ function counterRowIsValid(value) {
 function resolveInlineCounterRows(rawValue, field) {
   const isEmpty = rawValue === void 0 || rawValue === null || Array.isArray(rawValue) && rawValue.length === 0;
   if (!isEmpty && !Array.isArray(rawValue)) return null;
-  const ownRows = isEmpty ? [] : rawValue.map((item) => isRecord3(item) ? { ...item } : item);
+  const ownRows = isEmpty ? [] : rawValue.map((item) => isRecord4(item) ? { ...item } : item);
   if (ownRows.some((row) => !counterRowIsValid(row))) return null;
-  const rawPresets = Array.isArray(field?.counterRows) ? field.counterRows.filter(isRecord3) : [];
+  const rawPresets = Array.isArray(field?.counterRows) ? field.counterRows.filter(isRecord4) : [];
   if (rawPresets.some((row) => !counterRowIsValid({
     ...row,
     used: counterPresetInitialUsed(Number(row.max), row.startFull),
@@ -5826,14 +7902,14 @@ function resolveInlineCounterRows(rawValue, field) {
   for (let index = 0; index < count; index += 1) {
     const own = ownRows[index];
     const preset = presets[index];
-    if (!isRecord3(own) && !preset) continue;
-    const row = isRecord3(own) ? { ...own } : { ...preset };
+    if (!isRecord4(own) && !preset) continue;
+    const row = isRecord4(own) ? { ...own } : { ...preset };
     if (preset) {
       row.name = String(preset.name ?? "");
       if (preset.independentPips === true) row.independentPips = true;
       else delete row.independentPips;
     } else row.name = String(row.name ?? "");
-    if (!isRecord3(own) && preset) row.used = preset.used;
+    if (!isRecord4(own) && preset) row.used = preset.used;
     if (row.independentPips === true) {
       const states = Array.isArray(row.pipStates) && row.pipStates.length === Number(row.max) ? row.pipStates : Array.from({ length: Number(row.max) }, (_unused, pipIndex) => pipIndex < Number(row.max) - Number(row.used ?? 0));
       row.pipStates = states;
@@ -6018,7 +8094,7 @@ function forgeBoxStageStates(data, blockId, boxCount, stagesPerBox, fallbackActi
   const count = Math.max(0, Math.min(1e3, Math.floor(Number(boxCount) || 0)));
   const stages = Math.max(1, Math.min(MAX_BOX_CLICK_STAGES, Math.floor(Number(stagesPerBox) || 1)));
   const fallback = Math.max(0, Math.min(count, Math.floor(Number(fallbackActiveBoxes) || 0)));
-  const stored = isRecord3(data[FORGE_BOX_STATES_KEY]) ? data[FORGE_BOX_STATES_KEY] : {};
+  const stored = isRecord4(data[FORGE_BOX_STATES_KEY]) ? data[FORGE_BOX_STATES_KEY] : {};
   const rawStates = Array.isArray(stored[blockId]) ? stored[blockId] : null;
   const states = Array.from({ length: count }, (_, index) => {
     const raw = rawStates?.[index];
@@ -6066,7 +8142,7 @@ function activeForgeBoxCount(states) {
 }
 function setForgeBoxStageStates(data, blockId, states) {
   if (!blockId.trim() || states.some((state) => !Number.isSafeInteger(state) || state < 0 || state > MAX_BOX_CLICK_STAGES)) return false;
-  const previous = isRecord3(data[FORGE_BOX_STATES_KEY]) ? data[FORGE_BOX_STATES_KEY] : {};
+  const previous = isRecord4(data[FORGE_BOX_STATES_KEY]) ? data[FORGE_BOX_STATES_KEY] : {};
   data[FORGE_BOX_STATES_KEY] = { ...previous, [blockId]: [...states] };
   return true;
 }
@@ -6095,7 +8171,7 @@ var FORGE_RESOURCE_VALUES_KEY = "__forgeResourceValues";
 function flattenBlocks(blocks) {
   return blocks.flatMap((block) => [
     block,
-    ...Array.isArray(block.blocks) ? flattenBlocks(block.blocks.filter(isRecord3)) : []
+    ...Array.isArray(block.blocks) ? flattenBlocks(block.blocks.filter(isRecord4)) : []
   ]);
 }
 function forgeTrackedResourceDefinitionsFor(fields, sourceBlocks, header) {
@@ -6107,13 +8183,13 @@ function forgeTrackedResourceDefinitionsFor(fields, sourceBlocks, header) {
     if (block.type !== "track" || block.resource || typeof block.field !== "string" || unboundTracks.has(block.field)) continue;
     if (block.counts === "down" || block.counts === "up") unboundTracks.set(block.field, block.counts);
   }
-  const headerTrack = isRecord3(header) && isRecord3(header.hitPoints) ? header.hitPoints : null;
+  const headerTrack = isRecord4(header) && isRecord4(header.hitPoints) ? header.hitPoints : null;
   const headerHp = numberFields.find((field) => field.meaning === "hit-points") ?? numberFields.find((field) => field.key === "hp");
   if (headerTrack && !headerTrack.resource && headerHp && !unboundTracks.has(headerHp.key) && (headerTrack.counts === "down" || headerTrack.counts === "up")) {
     unboundTracks.set(headerHp.key, headerTrack.counts);
   }
   return numberFields.flatMap((field) => {
-    const tracks = isRecord3(field.tracks) ? field.tracks : null;
+    const tracks = isRecord4(field.tracks) ? field.tracks : null;
     const counts2 = tracks?.counts === "down" || tracks?.counts === "up" ? tracks.counts : unboundTracks.get(field.key);
     if (!counts2) return [];
     const maxKey = typeof tracks?.max === "string" && numberKeys.has(tracks.max) ? tracks.max : field.key;
@@ -6122,7 +8198,7 @@ function forgeTrackedResourceDefinitionsFor(fields, sourceBlocks, header) {
   });
 }
 function forgeTrackedResourceDefinitions(template) {
-  return forgeTrackedResourceDefinitionsFor(template.fields, template.layout.blocks, isRecord3(template.header) ? template.header : void 0);
+  return forgeTrackedResourceDefinitionsFor(template.fields, template.layout.blocks, isRecord4(template.header) ? template.header : void 0);
 }
 function forgeTrackedResourceForField(template, fieldKey) {
   return forgeTrackedResourceDefinitions(template).find((resource) => resource.field.key === fieldKey);
@@ -6130,7 +8206,7 @@ function forgeTrackedResourceForField(template, fieldKey) {
 function resourceValues(data) {
   const raw = data[FORGE_RESOURCE_VALUES_KEY];
   if (raw === void 0) return {};
-  if (!isRecord3(raw)) return null;
+  if (!isRecord4(raw)) return null;
   const values = {};
   for (const [key, value] of Object.entries(raw)) {
     if (!key || typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) return null;
@@ -6179,7 +8255,7 @@ function attachRuntimeReferences(data, references) {
 function flattenBlocks2(blocks) {
   return blocks.flatMap((block) => [
     block,
-    ...Array.isArray(block.blocks) ? flattenBlocks2(block.blocks.filter(isRecord3)) : []
+    ...Array.isArray(block.blocks) ? flattenBlocks2(block.blocks.filter(isRecord4)) : []
   ]);
 }
 function defaultNumericValue(field, data) {
@@ -6202,7 +8278,7 @@ function buildForgeBoxFormulaReferences(template, data, resolveNumeric = default
       for (const key of Object.keys(nextResult)) {
         if (key.startsWith(`${field.key}.box`)) delete nextResult[key];
       }
-      const fieldTracks = isRecord3(field.tracks) ? field.tracks : {};
+      const fieldTracks = isRecord4(field.tracks) ? field.tracks : {};
       const hasFieldTracking = fieldTracks.counts === "down" || fieldTracks.counts === "up";
       const counts2 = hasFieldTracking ? fieldTracks.counts : block.counts === "up" ? "up" : "down";
       const requestedMaximumKey = typeof fieldTracks.max === "string" ? fieldTracks.max : field.key;
@@ -6235,7 +8311,7 @@ function refreshForgeBoxFormulaReferences(template, data, resolveNumeric) {
 function groupValueText(value) {
   if (value === void 0 || value === null) return "";
   if (Array.isArray(value)) return value.map(groupValueText).filter(Boolean).join(", ");
-  if (isRecord3(value)) return Object.entries(value).map(([key, item]) => `${key}: ${groupValueText(item)}`).filter(Boolean).join(" \xB7 ");
+  if (isRecord4(value)) return Object.entries(value).map(([key, item]) => `${key}: ${groupValueText(item)}`).filter(Boolean).join(" \xB7 ");
   return String(value).trim();
 }
 function isGroupHeader(value) {
@@ -6244,7 +8320,7 @@ function isGroupHeader(value) {
 }
 function groupPreviewGroups(raw, creatureName = "Creature") {
   if (raw === void 0 || raw === null || raw === "") return [];
-  const entries = Array.isArray(raw) ? raw : isRecord3(raw) ? Object.entries(raw).map(([key, value]) => ({ [key]: value })) : [raw];
+  const entries = Array.isArray(raw) ? raw : isRecord4(raw) ? Object.entries(raw).map(([key, value]) => ({ [key]: value })) : [raw];
   const groups = [];
   for (const entry of entries) {
     if (typeof entry === "string" && isGroupHeader(entry)) {
@@ -6257,7 +8333,7 @@ function groupPreviewGroups(raw, creatureName = "Creature") {
     if (typeof entry === "string") {
       const text4 = entry.trim();
       if (text4) line = { text: text4 };
-    } else if (isRecord3(entry)) {
+    } else if (isRecord4(entry)) {
       const [level, value] = Object.entries(entry)[0] ?? [];
       const text4 = groupValueText(value);
       if (level && text4) line = { level, text: text4 };
@@ -6514,7 +8590,7 @@ function evaluatePreviewFormulaInternal(source, sample, slotValue, fields, table
   const readRef = (ref) => {
     const [rootKey, ...parts] = ref.split(".");
     if (!rootKey) return void 0;
-    const boxReferences = isRecord3(tableSourceValues[FORGE_BOX_FORMULA_REFERENCES_KEY]) ? tableSourceValues[FORGE_BOX_FORMULA_REFERENCES_KEY] : isRecord3(sample[FORGE_BOX_FORMULA_REFERENCES_KEY]) ? sample[FORGE_BOX_FORMULA_REFERENCES_KEY] : null;
+    const boxReferences = isRecord4(tableSourceValues[FORGE_BOX_FORMULA_REFERENCES_KEY]) ? tableSourceValues[FORGE_BOX_FORMULA_REFERENCES_KEY] : isRecord4(sample[FORGE_BOX_FORMULA_REFERENCES_KEY]) ? sample[FORGE_BOX_FORMULA_REFERENCES_KEY] : null;
     if (boxReferences && Object.prototype.hasOwnProperty.call(boxReferences, ref)) {
       return boxReferences[ref];
     }
@@ -6592,7 +8668,7 @@ function evaluatePreviewFormulaInternal(source, sample, slotValue, fields, table
     }
     const checkboxField = checkboxFields.get(rootKey);
     if (checkboxField) {
-      const raw = isRecord3(sample[rootKey]) ? sample[rootKey] : {};
+      const raw = isRecord4(sample[rootKey]) ? sample[rootKey] : {};
       const options = checkboxFieldOptions(checkboxField);
       if (parts.length === 0) return options.some((option) => raw[option.key] === true) ? 1 : 0;
       if (parts.length === 1) {
@@ -6621,7 +8697,7 @@ function evaluatePreviewFormulaInternal(source, sample, slotValue, fields, table
       if (Array.isArray(value) && /^\d+$/.test(part)) {
         const index = Number(part);
         value = Number.isSafeInteger(index) && Object.prototype.hasOwnProperty.call(value, index) ? value[index] : void 0;
-      } else if (isRecord3(value) && Object.prototype.hasOwnProperty.call(value, part)) {
+      } else if (isRecord4(value) && Object.prototype.hasOwnProperty.call(value, part)) {
         value = value[part];
       } else return void 0;
     }
@@ -6722,7 +8798,7 @@ function tableCellReferenceIndex(blocks) {
         };
       }
       if (Array.isArray(block.blocks)) {
-        visit(block.blocks.filter(isRecord3));
+        visit(block.blocks.filter(isRecord4));
       }
     }
   };
@@ -6744,7 +8820,7 @@ function formulaProperty(kind) {
 }
 function tableFormulaMap(block, kind) {
   const raw = block[formulaProperty(kind)];
-  if (!isRecord3(raw)) return {};
+  if (!isRecord4(raw)) return {};
   return Object.fromEntries(Object.entries(raw).filter(
     (entry) => typeof entry[1] === "string" && entry[1].trim().length > 0
   ));
@@ -6829,7 +8905,7 @@ var TABLE_FIELD_TYPES = /* @__PURE__ */ new Set([
 function walkBlocks(blocks, visit) {
   for (const block of blocks) {
     visit(block);
-    if (Array.isArray(block.blocks)) walkBlocks(block.blocks.filter(isRecord3), visit);
+    if (Array.isArray(block.blocks)) walkBlocks(block.blocks.filter(isRecord4), visit);
   }
 }
 function definitionFor(block) {
@@ -6847,13 +8923,13 @@ function ensureForgeContainers(template, layout) {
   const presentFields = template.fields.filter((field) => field !== null && field !== void 0);
   if (presentFields.length !== template.fields.length) template.fields = presentFields;
   const current = Array.isArray(layout.containers) ? layout.containers : [];
-  const currentByBlockId = new Map(current.filter(isRecord3).map((item) => [
+  const currentByBlockId = new Map(current.filter(isRecord4).map((item) => [
     typeof item.blockId === "string" ? item.blockId : "",
     item
   ]));
   const referencedStorageKeys = /* @__PURE__ */ new Set();
   const tableCount = () => {
-    const count = (items) => items.reduce((total, item) => total + (item.type === "scores" ? 1 : 0) + (Array.isArray(item.blocks) ? count(item.blocks.filter(isRecord3)) : 0), 0);
+    const count = (items) => items.reduce((total, item) => total + (item.type === "scores" ? 1 : 0) + (Array.isArray(item.blocks) ? count(item.blocks.filter(isRecord4)) : 0), 0);
     return count(template.layout.blocks);
   };
   walkBlocks(template.layout.blocks, (block) => {
@@ -6885,7 +8961,7 @@ function ensureForgeContainers(template, layout) {
       blockId: block.id,
       kind: block.type === "metric" ? "metric" : "table",
       ...dataFieldKey ? { dataFieldKey } : {},
-      ...previous && isRecord3(previous) ? Object.fromEntries(Object.entries(previous).filter(([key]) => key !== "blockId" && key !== "kind" && key !== "dataFieldKey")) : {}
+      ...previous && isRecord4(previous) ? Object.fromEntries(Object.entries(previous).filter(([key]) => key !== "blockId" && key !== "kind" && key !== "dataFieldKey")) : {}
     });
   });
   layout.containers = next;
@@ -6896,7 +8972,7 @@ function childFieldKeys(block, kind) {
 }
 function migrateTableChildren(template, block) {
   const fields = Array.isArray(block.fields) ? block.fields.filter((key) => typeof key === "string") : [];
-  const legacyColumnFields = Array.isArray(block.columns) ? block.columns.filter(isRecord3).map((column) => column.field).filter((key) => typeof key === "string") : [];
+  const legacyColumnFields = Array.isArray(block.columns) ? block.columns.filter(isRecord4).map((column) => column.field).filter((key) => typeof key === "string") : [];
   const validFields = [...fields, ...legacyColumnFields].filter((key) => {
     const field = template.fields.find((item) => isForgeField(item) && item.key === key);
     return Boolean(field && field.type !== "pairs" && field.type !== "scores" && TABLE_FIELD_TYPES.has(field.type));
@@ -6995,7 +9071,7 @@ function removeFieldFromContainer(template, layout, blockId, fieldKey) {
     if (nextFields.length) block.fields = nextFields;
     else delete block.fields;
     for (const property of ["rowFormulas", "columnFormulas"]) {
-      if (!isRecord3(block[property])) continue;
+      if (!isRecord4(block[property])) continue;
       const formulas = { ...block[property] };
       for (const [targetKey, formula] of Object.entries(formulas)) {
         if (targetKey === fieldKey || typeof formula === "string" && tableFormulaReferencesField(formula, fieldKey, template.fields)) {
@@ -7036,7 +9112,7 @@ var FORGE_FILE_METADATA_FORMAT = "statblock-forge-metadata";
 var FORGE_FILE_METADATA_VERSION = 1;
 function parseTemplateFileText(text4, sourceExtension) {
   const parsed = JSON.parse(text4);
-  if (!isRecord3(parsed)) throw new Error("A raiz do arquivo precisa ser um objeto JSON.");
+  if (!isRecord4(parsed)) throw new Error("A raiz do arquivo precisa ser um objeto JSON.");
   const shouldMigrate = parsed.format === "atlas-statblock-template" || isLegacyTemplateCandidate(parsed);
   const migration = shouldMigrate ? migrateLegacyTemplate(parsed) : { template: parsed, changed: false, migratedGridBlocks: 0, warnings: [] };
   const migratedText = migration.changed ? JSON.stringify(migration.template) : text4;
@@ -7056,7 +9132,7 @@ function parseTemplateFileText(text4, sourceExtension) {
       ...isForgeExtension ? { warnings: [...baseWarnings, "Este arquivo .forgetemplate n\xE3o cont\xE9m metadados Forge. O original ficar\xE1 protegido; use \u201CSalvar c\xF3pia Forge\u201D para reconstru\xED-los."] } : {}
     };
   }
-  if (!isRecord3(metadata) || metadata.format !== FORGE_FILE_METADATA_FORMAT || metadata.version !== FORGE_FILE_METADATA_VERSION || !isRecord3(metadata.layout)) {
+  if (!isRecord4(metadata) || metadata.format !== FORGE_FILE_METADATA_FORMAT || metadata.version !== FORGE_FILE_METADATA_VERSION || !isRecord4(metadata.layout)) {
     return {
       ...result,
       layout: null,
@@ -7066,7 +9142,7 @@ function parseTemplateFileText(text4, sourceExtension) {
     };
   }
   const rawLayout = metadata.layout;
-  const layoutIsCompatible = rawLayout.format === "statblock-forge-layout" && rawLayout.version === 1 && rawLayout.templateId === result.template.id && isRecord3(rawLayout.blocks);
+  const layoutIsCompatible = rawLayout.format === "statblock-forge-layout" && rawLayout.version === 1 && rawLayout.templateId === result.template.id && isRecord4(rawLayout.blocks);
   if (!layoutIsCompatible) {
     return {
       ...result,
@@ -7091,7 +9167,7 @@ function serializeForgeTemplateFile(template, layout) {
   const forgeLayout = cloneJson(layout);
   const migrateBlocks = (blocks) => {
     for (const rawBlock of blocks) {
-      if (!isRecord3(rawBlock) || typeof rawBlock.id !== "string") continue;
+      if (!isRecord4(rawBlock) || typeof rawBlock.id !== "string") continue;
       const existing = forgeLayout.blocks[rawBlock.id] ?? { span: 12, rows: 1, appearance: {} };
       const migration = migrateLegacyBlockAppearanceTokens(
         typeof rawBlock.className === "string" ? rawBlock.className : void 0,
@@ -7109,7 +9185,7 @@ function serializeForgeTemplateFile(template, layout) {
       if (Array.isArray(rawBlock.blocks)) migrateBlocks(rawBlock.blocks);
     }
   };
-  if (isRecord3(atlasTemplate.layout) && Array.isArray(atlasTemplate.layout.blocks)) migrateBlocks(atlasTemplate.layout.blocks);
+  if (isRecord4(atlasTemplate.layout) && Array.isArray(atlasTemplate.layout.blocks)) migrateBlocks(atlasTemplate.layout.blocks);
   forgeLayout.templateId = String(atlasTemplate.id ?? forgeLayout.templateId);
   const document2 = {
     ...atlasTemplate,
@@ -7130,7 +9206,7 @@ function isForgeTemplatePath(path) {
 // src/templates/templateBackup.ts
 var FORGE_TEMPLATE_BACKUP_FORMAT = "statblock-forge-template-backup";
 var FORGE_TEMPLATE_BACKUP_VERSION = 1;
-function isRecord4(value) {
+function isRecord5(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function normalizePath(path) {
@@ -7167,7 +9243,7 @@ function createTemplateBackupEnvelope(originalPath, originalText, createdAt = /*
   let originalTemplateId = null;
   try {
     const parsed = JSON.parse(originalText);
-    if (isRecord4(parsed) && typeof parsed.id === "string" && parsed.id.trim()) originalTemplateId = parsed.id.trim();
+    if (isRecord5(parsed) && typeof parsed.id === "string" && parsed.id.trim()) originalTemplateId = parsed.id.trim();
   } catch {
   }
   return {
@@ -7206,7 +9282,7 @@ function parseBackupText(text4, path) {
   } catch {
     parsed = null;
   }
-  if (isRecord4(parsed) && parsed.format === FORGE_TEMPLATE_BACKUP_FORMAT) {
+  if (isRecord5(parsed) && parsed.format === FORGE_TEMPLATE_BACKUP_FORMAT) {
     if (parsed.version !== FORGE_TEMPLATE_BACKUP_VERSION || typeof parsed.originalText !== "string" || typeof parsed.originalPath !== "string" || typeof parsed.originalTemplateId !== "string" || !parsed.originalTemplateId.trim() || typeof parsed.checksum !== "string" || typeof parsed.originalSize !== "number" || typeof parsed.createdAt !== "string") {
       return { error: "O manifesto do backup est\xE1 incompleto ou usa uma vers\xE3o incompat\xEDvel." };
     }
@@ -7252,7 +9328,7 @@ async function resolveBackupTarget(storage, templateFolder, backupPath, parsed) 
       let currentId = null;
       try {
         const current = JSON.parse(text4);
-        if (isRecord4(current) && typeof current.id === "string") currentId = current.id;
+        if (isRecord5(current) && typeof current.id === "string") currentId = current.id;
       } catch {
       }
       if (currentId !== null && currentId.toLowerCase() !== parsed.identity.id.toLowerCase()) {
@@ -7381,7 +9457,7 @@ async function restoreTemplateBackup(request) {
     let currentId = null;
     try {
       const current = JSON.parse(currentText);
-      if (isRecord4(current) && typeof current.id === "string") currentId = current.id;
+      if (isRecord5(current) && typeof current.id === "string") currentId = current.id;
     } catch {
     }
     if (currentId && currentId.toLowerCase() !== parsed.identity.id.toLowerCase()) {
@@ -7487,7 +9563,7 @@ async function saveTemplateDocument(request) {
     }
     try {
       const sourceDocument = JSON.parse(request.originalText);
-      if (isRecord3(sourceDocument) && typeof sourceDocument.id === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*-[a-z0-9]{6}$/.test(sourceDocument.id)) {
+      if (isRecord4(sourceDocument) && typeof sourceDocument.id === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*-[a-z0-9]{6}$/.test(sourceDocument.id)) {
         template.id = sourceDocument.id;
       }
     } catch {
@@ -7527,7 +9603,7 @@ async function saveTemplateDocument(request) {
         }
         try {
           const existingDocument = JSON.parse(currentText);
-          if (isRecord3(existingDocument) && typeof existingDocument.id === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*-[a-z0-9]{6}$/.test(existingDocument.id)) {
+          if (isRecord4(existingDocument) && typeof existingDocument.id === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*-[a-z0-9]{6}$/.test(existingDocument.id)) {
             template.id = existingDocument.id;
           }
         } catch {
@@ -7587,9 +9663,9 @@ var FORGE_ATLAS_ROLE_MIRROR_KEY = "statblockForgeRoleMirror";
 var FORGE_ATLAS_ROLE_MIRROR_FORMAT = "statblock-forge-atlas-role-mirror";
 var FORGE_ATLAS_ROLE_MIRROR_VERSION = 1;
 function forgeAtlasRoleMirrorMetadata(value) {
-  if (!isRecord3(value)) return null;
+  if (!isRecord4(value)) return null;
   const raw = value[FORGE_ATLAS_ROLE_MIRROR_KEY];
-  if (!isRecord3(raw) || raw.format !== FORGE_ATLAS_ROLE_MIRROR_FORMAT || raw.version !== FORGE_ATLAS_ROLE_MIRROR_VERSION || typeof raw.sourceTemplateId !== "string" || !raw.sourceTemplateId.trim() || typeof raw.sourceTemplatePath !== "string" || !raw.sourceTemplatePath.trim()) return null;
+  if (!isRecord4(raw) || raw.format !== FORGE_ATLAS_ROLE_MIRROR_FORMAT || raw.version !== FORGE_ATLAS_ROLE_MIRROR_VERSION || typeof raw.sourceTemplateId !== "string" || !raw.sourceTemplateId.trim() || typeof raw.sourceTemplatePath !== "string" || !raw.sourceTemplatePath.trim()) return null;
   return {
     format: FORGE_ATLAS_ROLE_MIRROR_FORMAT,
     version: FORGE_ATLAS_ROLE_MIRROR_VERSION,
@@ -7807,7 +9883,7 @@ function normalizeVaultPath(path) {
   return normalized;
 }
 function parseForgeStatblockTemplateLink(value) {
-  if (!isRecord3(value) || value.format !== FORGE_STATBLOCK_LINK_FORMAT || value.version !== 1 && value.version !== 2 || typeof value.templatePath !== "string" || typeof value.templateId !== "string") return null;
+  if (!isRecord4(value) || value.format !== FORGE_STATBLOCK_LINK_FORMAT || value.version !== 1 && value.version !== 2 || typeof value.templatePath !== "string" || typeof value.templateId !== "string") return null;
   if (value.version === 1 && typeof value.atlasTemplateId !== "string") return null;
   if (value.version === 2 && value.atlasTemplateId !== void 0) return null;
   try {
@@ -7821,7 +9897,7 @@ function parseForgeStatblockTemplateLink(value) {
   }
 }
 function forgeStatblockTemplateLinkFromFrontmatter(frontmatter) {
-  if (!isRecord3(frontmatter)) return null;
+  if (!isRecord4(frontmatter)) return null;
   return parseForgeStatblockTemplateLink(frontmatter[FORGE_STATBLOCK_LINK_KEY]);
 }
 var FORGE_ATLAS_STATBLOCK_DISCOVERY_KEY = "statblock";
@@ -7879,7 +9955,7 @@ async function readMarkdownFrontmatter(app, file) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new MarkdownFrontmatterReadError(`N\xE3o foi poss\xEDvel interpretar as propriedades YAML da nota: ${detail}`, content);
   }
-  if (!isRecord3(parsed)) throw new MarkdownFrontmatterReadError("As propriedades YAML da nota n\xE3o formam um objeto v\xE1lido.", content);
+  if (!isRecord4(parsed)) throw new MarkdownFrontmatterReadError("As propriedades YAML da nota n\xE3o formam um objeto v\xE1lido.", content);
   return parsed;
 }
 
@@ -7899,10 +9975,10 @@ function registerForgeAtlasRoleTemplateLink(app, atlasTemplateId, sourceTemplate
   links.set(atlasTemplateId, link);
 }
 function isVaultFileLike(value) {
-  return isRecord3(value) && typeof value.path === "string" && typeof value.extension === "string" && typeof value.basename === "string";
+  return isRecord4(value) && typeof value.path === "string" && typeof value.extension === "string" && typeof value.basename === "string";
 }
 function forgeTemplateLinkFromFrontmatter(app, frontmatter) {
-  if (!isRecord3(frontmatter)) return null;
+  if (!isRecord4(frontmatter)) return null;
   if (Object.prototype.hasOwnProperty.call(frontmatter, "statblock-forge")) {
     const link = forgeStatblockTemplateLinkFromFrontmatter(frontmatter);
     if (!link) return null;
@@ -8019,9 +10095,9 @@ function nativeTemplateJson(template, sourcePath, atlasTemplateId) {
   native.id = atlasTemplateId;
   delete native.statblockForge;
   if (Array.isArray(native.fields)) {
-    const players = isRecord3(native.players) ? { ...native.players } : {};
+    const players = isRecord4(native.players) ? { ...native.players } : {};
     for (const field of native.fields) {
-      if (!isRecord3(field) || typeof field.key !== "string") continue;
+      if (!isRecord4(field) || typeof field.key !== "string") continue;
       if (field.type === "checkboxes" && players[field.key] !== "hidden") players[field.key] = "read";
     }
     if (Object.keys(players).length > 0) native.players = players;
@@ -8039,7 +10115,7 @@ function nativeTemplateJson(template, sourcePath, atlasTemplateId) {
 function templateIdFromText(text4) {
   try {
     const parsed = JSON.parse(text4);
-    return isRecord3(parsed) && typeof parsed.id === "string" ? parsed.id : null;
+    return isRecord4(parsed) && typeof parsed.id === "string" ? parsed.id : null;
   } catch {
     return null;
   }
@@ -8245,7 +10321,7 @@ var AtlasNativeRoleTemplateSync = class {
   }
 };
 function isForgeTemplateFileLike(value) {
-  return isRecord3(value) && typeof value.path === "string" && typeof value.basename === "string" && typeof value.extension === "string" && value.extension.toLowerCase() === "forgetemplate";
+  return isRecord4(value) && typeof value.path === "string" && typeof value.basename === "string" && typeof value.extension === "string" && value.extension.toLowerCase() === "forgetemplate";
 }
 
 // src/templates/templateEditorDirtyState.ts
@@ -8270,7 +10346,7 @@ var MIN_ABILITY_COUNTER_MAX = 1;
 var MAX_ABILITY_COUNTER_MAX = 12;
 var ABILITY_COUNTER_MAXES_KEY = "_atlasCounterMaxes";
 function entryShape(field) {
-  return isRecord3(field.entry) ? field.entry : {};
+  return isRecord4(field.entry) ? field.entry : {};
 }
 function abilityEntryKeyProblem(field, nameKeyValue, textKeyValue) {
   const entry = entryShape(field);
@@ -8293,14 +10369,14 @@ function rawParts(field) {
 }
 function writeParts(field, extras) {
   field.entry = { ...entryShape(field), ...extras.length > 0 ? { extras } : {} };
-  if (extras.length === 0 && isRecord3(field.entry)) {
+  if (extras.length === 0 && isRecord4(field.entry)) {
     const next = { ...field.entry };
     delete next.extras;
     field.entry = Object.keys(next).length > 0 ? next : void 0;
   }
 }
 function validPart(value) {
-  return isRecord3(value) && typeof value.key === "string" && typeof value.label === "string" && typeof value.type === "string";
+  return isRecord4(value) && typeof value.key === "string" && typeof value.label === "string" && typeof value.type === "string";
 }
 function abilityPartsForField(field) {
   return rawParts(field).filter(validPart);
@@ -8548,7 +10624,7 @@ var FORGE_LOOKUP_OPERATORS = [
   "is-not-empty"
 ];
 var FORGE_LOOKUP_CONDITION_MODES = ["simple", "formula"];
-function isRecord5(value) {
+function isRecord6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function cleanText(value, maxLength = 5e3) {
@@ -8558,12 +10634,12 @@ function isForgeLookupOperator(value) {
   return typeof value === "string" && FORGE_LOOKUP_OPERATORS.includes(value);
 }
 function normalizeForgeLookupDefinition(value) {
-  if (!isRecord5(value)) return null;
+  if (!isRecord6(value)) return null;
   const sourceField = cleanText(value.sourceField, 40).trim();
   const rules = [];
   const usedIds = /* @__PURE__ */ new Set();
   for (const [index, raw] of (Array.isArray(value.rules) ? value.rules : []).slice(0, 100).entries()) {
-    if (!isRecord5(raw) || !isForgeLookupOperator(raw.operator)) continue;
+    if (!isRecord6(raw) || !isForgeLookupOperator(raw.operator)) continue;
     const baseId = cleanText(raw.id, 64).trim() || `rule_${index + 1}`;
     let id = baseId;
     let suffix = 2;
@@ -8587,7 +10663,7 @@ function normalizeForgeLookupDefinition(value) {
 function forgeLookupDefinitionForField(layout, field) {
   if (!layout || !field || field.type !== "text") return null;
   const fieldId = layout.fieldIds?.[field.key];
-  if (!fieldId || !isRecord5(layout.forgeLookups)) return null;
+  if (!fieldId || !isRecord6(layout.forgeLookups)) return null;
   return normalizeForgeLookupDefinition(layout.forgeLookups[fieldId]);
 }
 function isForgeLookupField(layout, field) {
@@ -8869,7 +10945,7 @@ function defaultAbilityEntry(parts, nameKey = "name", textKey = "desc", rowMaxOv
 }
 function counterOverrides(entry) {
   const value = entry[ABILITY_COUNTER_MAXES_KEY];
-  return isRecord3(value) ? value : {};
+  return isRecord4(value) ? value : {};
 }
 function abilityCounterMaxForRow(entry, part) {
   const override = counterOverrides(entry)[part.key];
@@ -8890,12 +10966,12 @@ function withAbilityCounterMaxForRow(entry, part, rawMax) {
 var FORGE_COMPENDIUM_ITEM_SOURCE_KEY = "__forgeCompendiumItemId";
 var FORGE_COMPENDIUM_ITEM_SNAPSHOT_KEY = "__forgeCompendiumItemSnapshot";
 var FORGE_COMPENDIUM_ITEM_DETACHED_KEY = "__forgeCompendiumItemDetached";
-function isRecord6(value) {
+function isRecord7(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
-  if (isRecord6(value)) {
+  if (isRecord7(value)) {
     return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableValue(value[key])]));
   }
   return value;
@@ -8915,7 +10991,7 @@ function sameStoredValue(left, right) {
   return JSON.stringify(stableValue(left)) === JSON.stringify(stableValue(right));
 }
 function entryContentWithoutSourceMetadata(value) {
-  if (!isRecord6(value)) return value;
+  if (!isRecord7(value)) return value;
   const next = { ...value };
   delete next[FORGE_COMPENDIUM_ITEM_SOURCE_KEY];
   delete next[FORGE_COMPENDIUM_ITEM_SNAPSHOT_KEY];
@@ -8927,7 +11003,7 @@ function entryRows(value) {
   return value === void 0 || value === null || value === "" ? [] : [value];
 }
 function markFieldCompendiumEntrySource(value, itemId) {
-  if (!isRecord6(value) || !itemId.trim()) return value;
+  if (!isRecord7(value) || !itemId.trim()) return value;
   const content = entryContentWithoutSourceMetadata(value);
   const next = {
     ...value,
@@ -8952,7 +11028,7 @@ function usedFieldCompendiumItemIds(items, currentValue) {
   const legacyRows = [];
   const itemsById = new Map(items.map((item) => [item.id, item]));
   for (const row of rows) {
-    if (isRecord6(row) && typeof row[FORGE_COMPENDIUM_ITEM_SOURCE_KEY] === "string") {
+    if (isRecord7(row) && typeof row[FORGE_COMPENDIUM_ITEM_SOURCE_KEY] === "string") {
       if (row[FORGE_COMPENDIUM_ITEM_DETACHED_KEY] === true) continue;
       const itemId = row[FORGE_COMPENDIUM_ITEM_SOURCE_KEY];
       const snapshot = row[FORGE_COMPENDIUM_ITEM_SNAPSHOT_KEY];
@@ -8963,7 +11039,7 @@ function usedFieldCompendiumItemIds(items, currentValue) {
         const item = itemsById.get(itemId);
         if (item && sameStoredValue(content, item.value)) used.add(itemId);
       }
-    } else if (!isRecord6(row) || row[FORGE_COMPENDIUM_ITEM_DETACHED_KEY] !== true) {
+    } else if (!isRecord7(row) || row[FORGE_COMPENDIUM_ITEM_DETACHED_KEY] !== true) {
       legacyRows.push(row);
     }
   }
@@ -8980,7 +11056,7 @@ function usedFieldCompendiumItemIdsAcrossValues(items, currentValues) {
 }
 function stripFieldCompendiumEntrySourceMetadata(value) {
   return entryRows(value).map((row) => {
-    if (!isRecord6(row)) return row;
+    if (!isRecord7(row)) return row;
     if (!Object.prototype.hasOwnProperty.call(row, FORGE_COMPENDIUM_ITEM_SOURCE_KEY) && !Object.prototype.hasOwnProperty.call(row, FORGE_COMPENDIUM_ITEM_SNAPSHOT_KEY) && !Object.prototype.hasOwnProperty.call(row, FORGE_COMPENDIUM_ITEM_DETACHED_KEY)) return row;
     const next = { ...row };
     delete next[FORGE_COMPENDIUM_ITEM_SOURCE_KEY];
@@ -8995,13 +11071,13 @@ function preserveUnchangedFieldCompendiumEntrySources(previousValue, nextValue) 
   const matchedNextIndexes = /* @__PURE__ */ new Set();
   for (let previousIndex = 0; previousIndex < previousRows.length; previousIndex += 1) {
     const previousRow = previousRows[previousIndex];
-    if (!isRecord6(previousRow)) continue;
+    if (!isRecord7(previousRow)) continue;
     const previousComparable = { ...previousRow };
     delete previousComparable[FORGE_COMPENDIUM_ITEM_SOURCE_KEY];
     delete previousComparable[FORGE_COMPENDIUM_ITEM_SNAPSHOT_KEY];
     delete previousComparable[FORGE_COMPENDIUM_ITEM_DETACHED_KEY];
     const isSame = (candidate2) => {
-      if (!isRecord6(candidate2)) return sameStoredValue(candidate2, previousComparable);
+      if (!isRecord7(candidate2)) return sameStoredValue(candidate2, previousComparable);
       const comparable = { ...candidate2 };
       delete comparable[FORGE_COMPENDIUM_ITEM_SOURCE_KEY];
       delete comparable[FORGE_COMPENDIUM_ITEM_SNAPSHOT_KEY];
@@ -9012,7 +11088,7 @@ function preserveUnchangedFieldCompendiumEntrySources(previousValue, nextValue) 
     const nextIndex = preferred >= 0 ? preferred : nextRows.findIndex((candidate2, index) => !matchedNextIndexes.has(index) && isSame(candidate2));
     if (nextIndex < 0) continue;
     const candidate = nextRows[nextIndex];
-    if (!isRecord6(candidate)) {
+    if (!isRecord7(candidate)) {
       matchedNextIndexes.add(nextIndex);
       continue;
     }
@@ -9029,7 +11105,7 @@ function preserveUnchangedFieldCompendiumEntrySources(previousValue, nextValue) 
     matchedNextIndexes.add(nextIndex);
   }
   nextRows.forEach((row, index) => {
-    if (matchedNextIndexes.has(index) || !isRecord6(row)) return;
+    if (matchedNextIndexes.has(index) || !isRecord7(row)) return;
     nextRows[index] = { ...row, [FORGE_COMPENDIUM_ITEM_DETACHED_KEY]: true };
   });
   if (!Array.isArray(previousValue) && previousValue !== void 0 && previousValue !== null && previousValue !== "" && nextRows.length === 1) return nextRows[0];
@@ -9038,7 +11114,7 @@ function preserveUnchangedFieldCompendiumEntrySources(previousValue, nextValue) 
 
 // src/statblocks/inlineEntriesFieldEditorModel.ts
 function entrySettings(field) {
-  return isRecord3(field.entry) ? field.entry : {};
+  return isRecord4(field.entry) ? field.entry : {};
 }
 function inlineEntryNameKey(field) {
   const value = entrySettings(field).nameKey;
@@ -9055,7 +11131,7 @@ function partDraftValue(part, value) {
   return String(value);
 }
 function inlineEntryDraftValue(field, rawEntry) {
-  const entry = isRecord3(rawEntry) ? rawEntry : {};
+  const entry = isRecord4(rawEntry) ? rawEntry : {};
   const parts = {};
   const counterMarks = {};
   const counterMaxes = {};
@@ -9087,11 +11163,11 @@ function inlineEntryDraftValue(field, rawEntry) {
   };
 }
 function serializeInlineEntryDraft(field, previousEntry, draft) {
-  const next = isRecord3(previousEntry) ? { ...previousEntry } : defaultAbilityEntry(abilityPartsForField(field), inlineEntryNameKey(field), inlineEntryTextKey(field));
+  const next = isRecord4(previousEntry) ? { ...previousEntry } : defaultAbilityEntry(abilityPartsForField(field), inlineEntryNameKey(field), inlineEntryTextKey(field));
   const name = draft.name.trim();
   const text4 = draft.text.trimEnd();
   const configuredNameKey = inlineEntryNameKey(field);
-  const previous = isRecord3(previousEntry) ? previousEntry : {};
+  const previous = isRecord4(previousEntry) ? previousEntry : {};
   releaseFieldCompendiumEntrySource(next);
   const nameKey = Object.prototype.hasOwnProperty.call(previous, configuredNameKey) || configuredNameKey === "name" ? configuredNameKey : Object.prototype.hasOwnProperty.call(previous, "name") ? "name" : configuredNameKey;
   if (name) next[nameKey] = name;
@@ -9107,7 +11183,7 @@ function serializeInlineEntryDraft(field, previousEntry, draft) {
       const maxCandidate = draft.counterMaxes[part.key] ?? currentMax;
       const maximum = Math.max(1, Math.min(12, Math.floor(Number(maxCandidate) || currentMax)));
       next[part.key] = normalizeAbilityCounterMarks(draft.counterMarks[part.key], maximum);
-      const existingOverrides = isRecord3(next[ABILITY_COUNTER_MAXES_KEY]) ? { ...next[ABILITY_COUNTER_MAXES_KEY] } : {};
+      const existingOverrides = isRecord4(next[ABILITY_COUNTER_MAXES_KEY]) ? { ...next[ABILITY_COUNTER_MAXES_KEY] } : {};
       if (maximum === fallbackMax) delete existingOverrides[part.key];
       else existingOverrides[part.key] = maximum;
       if (Object.keys(existingOverrides).length > 0) next[ABILITY_COUNTER_MAXES_KEY] = existingOverrides;
@@ -9444,11 +11520,11 @@ function pairFromStoredItem(item) {
     if (!text4) return [];
     return [parseInlinePairText(text4) ?? { key: text4, value: null }];
   }
-  return isRecord3(item) ? pairEntries(item) : [];
+  return isRecord4(item) ? pairEntries(item) : [];
 }
 function inlinePairsFromValue(value) {
   if (Array.isArray(value)) return value.flatMap(pairFromStoredItem);
-  if (isRecord3(value)) return pairEntries(value);
+  if (isRecord4(value)) return pairEntries(value);
   if (typeof value === "string" && value.trim()) {
     return splitInlinePairsText(value).flatMap((part) => {
       const parsed = parseInlinePairText(part);
@@ -9521,7 +11597,7 @@ function inlinePairValueText(value, signed2) {
 }
 
 // src/statblocks/inlineSpellsFieldEditorModel.ts
-function isRecord7(value) {
+function isRecord8(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function groupValueText2(value, depth = 0) {
@@ -9529,7 +11605,7 @@ function groupValueText2(value, depth = 0) {
   if (typeof value === "string") return value.trim();
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (Array.isArray(value)) return value.map((item) => groupValueText2(item, depth + 1)).filter(Boolean).join(", ");
-  if (isRecord7(value)) {
+  if (isRecord8(value)) {
     return Object.entries(value).map(([key, item]) => {
       const text4 = groupValueText2(item, depth + 1);
       return text4 ? `${key}: ${text4}` : key;
@@ -9543,7 +11619,7 @@ function isAtlasGroupHeader(value) {
 }
 function asGroupEntries(value) {
   if (Array.isArray(value)) return value;
-  if (isRecord7(value)) return Object.entries(value).map(([level, spells]) => ({ [level]: spells }));
+  if (isRecord8(value)) return Object.entries(value).map(([level, spells]) => ({ [level]: spells }));
   return value === void 0 || value === null || value === "" ? [] : [value];
 }
 function inlineSpellGroupsDraftValue(value) {
@@ -9560,7 +11636,7 @@ function inlineSpellGroupsDraftValue(value) {
       }
       continue;
     }
-    if (!isRecord7(entry)) {
+    if (!isRecord8(entry)) {
       const text4 = groupValueText2(entry);
       if (!text4) continue;
       if (groups.length === 0) groups.push({ heading: "", lines: [] });
@@ -10206,7 +12282,7 @@ var FIELD_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
 var RESERVED_FIELD_KEYS = /* @__PURE__ */ new Set(["tags", "statblock", "statblock-forge", "__forgeconditions", "__forgeconditionvalues", "__proto__", "prototype", "constructor"]);
 var HEADER_MEANINGS = /* @__PURE__ */ new Set(["rating", "creature-type", "hit-points", "description", "display-name"]);
 function addDefaultSample(template, key, value) {
-  const sample = isRecord3(template.sample) ? { ...template.sample } : {};
+  const sample = isRecord4(template.sample) ? { ...template.sample } : {};
   if (!Object.prototype.hasOwnProperty.call(sample, key)) sample[key] = value;
   template.sample = sample;
 }
@@ -10342,7 +12418,7 @@ function renameRestFormulaFieldReference(formula, from, to) {
 }
 function recoveryRuleFieldReference(record2, property, key) {
   const value = record2[property];
-  if (!isRecord3(value) || value.field !== key) return false;
+  if (!isRecord4(value) || value.field !== key) return false;
   if (property === "to") return true;
   return value.kind === "resource" || value.kind === "counters";
 }
@@ -10351,7 +12427,7 @@ function visitRecoveryRecords(value, key, references, path = "recovery") {
     value.forEach((item, index) => visitRecoveryRecords(item, key, references, `${path}[${index}]`));
     return;
   }
-  if (!isRecord3(value)) return;
+  if (!isRecord4(value)) return;
   const id = typeof value.id === "string" ? value.id : path;
   for (const property of ["target", "from", "to"]) {
     if (recoveryRuleFieldReference(value, property, key)) {
@@ -10372,10 +12448,10 @@ function renameRecoveryReferences(value, from, to) {
     value.forEach((item) => renameRecoveryReferences(item, from, to));
     return;
   }
-  if (!isRecord3(value)) return;
+  if (!isRecord4(value)) return;
   for (const property of ["target", "from", "to"]) {
     const target = value[property];
-    if (isRecord3(target) && target.field === from && (property === "to" || target.kind === "resource" || target.kind === "counters")) {
+    if (isRecord4(target) && target.field === from && (property === "to" || target.kind === "resource" || target.kind === "counters")) {
       target.field = to;
     }
   }
@@ -10415,13 +12491,13 @@ function renameBlockReferences(blocks, from, to) {
       const formulas = sourceFormulas.map((formula) => typeof formula === "string" ? renameFormulaFieldReference(formula, from, to) : formula);
       if (formulas.some((formula, index) => formula !== sourceFormulas[index])) update("formulas", formulas);
     }
-    if (isRecord3(block.showWhen) && block.showWhen.field === from) {
+    if (isRecord4(block.showWhen) && block.showWhen.field === from) {
       update("showWhen", { ...block.showWhen, field: to });
     }
     const sourceColumns = block.columns;
     if (Array.isArray(sourceColumns)) {
       const columns = sourceColumns.map((column) => {
-        if (!isRecord3(column)) return column;
+        if (!isRecord4(column)) return column;
         const nextColumn = { ...column };
         if (nextColumn.field === from) nextColumn.field = to;
         if (typeof nextColumn.formula === "string") {
@@ -10433,7 +12509,7 @@ function renameBlockReferences(blocks, from, to) {
     }
     for (const property of ["rowFormulas", "columnFormulas"]) {
       const sourceFormulas2 = block[property];
-      if (!isRecord3(sourceFormulas2)) continue;
+      if (!isRecord4(sourceFormulas2)) continue;
       const nextFormulas = {};
       let formulasChanged = false;
       for (const [formulaKey, formula] of Object.entries(sourceFormulas2)) {
@@ -10445,7 +12521,7 @@ function renameBlockReferences(blocks, from, to) {
       if (formulasChanged) update(property, nextFormulas);
     }
     if (Array.isArray(block.blocks)) {
-      const children = renameBlockReferences(block.blocks.filter(isRecord3), from, to);
+      const children = renameBlockReferences(block.blocks.filter(isRecord4), from, to);
       if (children !== block.blocks) update("blocks", children);
     }
     if (blockChanged) changed = true;
@@ -10454,7 +12530,7 @@ function renameBlockReferences(blocks, from, to) {
   return changed ? result : blocks;
 }
 function moveRecordKey(record2, from, to) {
-  if (!isRecord3(record2) || !Object.prototype.hasOwnProperty.call(record2, from)) return isRecord3(record2) ? record2 : void 0;
+  if (!isRecord4(record2) || !Object.prototype.hasOwnProperty.call(record2, from)) return isRecord4(record2) ? record2 : void 0;
   const next = { ...record2 };
   const value = next[from];
   delete next[from];
@@ -10485,7 +12561,7 @@ function renameTemplateFieldKey(template, from, to) {
   field.key = candidate;
   field.formerKeys = [from, ...oldFormer];
   for (const candidateField of template.fields) {
-    const tracks = isRecord3(candidateField.tracks) ? candidateField.tracks : null;
+    const tracks = isRecord4(candidateField.tracks) ? candidateField.tracks : null;
     if (tracks?.max === from) candidateField.tracks = { ...tracks, max: candidate };
     if (typeof candidateField.formula === "string") {
       candidateField.formula = renameFormulaFieldReference(candidateField.formula, from, candidate);
@@ -10536,10 +12612,10 @@ function findFieldReferences(template, key, layout) {
         if (record2[property] === key) references.push({ blockId: block.id, blockType: block.type, property });
       }
       if (Array.isArray(record2.fields) && record2.fields.includes(key)) references.push({ blockId: block.id, blockType: block.type, property: "fields" });
-      if (isRecord3(record2.showWhen) && record2.showWhen.field === key) references.push({ blockId: block.id, blockType: block.type, property: "showWhen.field" });
+      if (isRecord4(record2.showWhen) && record2.showWhen.field === key) references.push({ blockId: block.id, blockType: block.type, property: "showWhen.field" });
       if (Array.isArray(record2.columns)) {
         for (const column of record2.columns) {
-          if (!isRecord3(column)) continue;
+          if (!isRecord4(column)) continue;
           if (column.field === key) references.push({ blockId: block.id, blockType: block.type, property: "columns.field" });
           if (typeof column.formula === "string" && formulaUsesField(column.formula, key)) {
             references.push({ blockId: block.id, blockType: block.type, property: "columns.formula" });
@@ -10550,7 +12626,7 @@ function findFieldReferences(template, key, layout) {
         references.push({ blockId: block.id, blockType: block.type, property: "formulas" });
       }
       for (const property of ["rowFormulas", "columnFormulas"]) {
-        if (!isRecord3(record2[property])) continue;
+        if (!isRecord4(record2[property])) continue;
         const formulaMap = record2[property];
         if (typeof formulaMap[key] === "string" || Object.values(formulaMap).some(
           (formula) => typeof formula === "string" && tableFormulaReferencesField(formula, key, template.fields)
@@ -10563,13 +12639,13 @@ function findFieldReferences(template, key, layout) {
           references.push({ blockId: block.id, blockType: block.type, property });
         }
       }
-      if (Array.isArray(record2.blocks)) visit(record2.blocks.filter(isRecord3));
+      if (Array.isArray(record2.blocks)) visit(record2.blocks.filter(isRecord4));
     }
   };
   visit(template.layout.blocks);
   for (const field of template.fields) {
     if (field.key === key) continue;
-    if (isRecord3(field.tracks) && field.tracks.max === key) {
+    if (isRecord4(field.tracks) && field.tracks.max === key) {
       references.push({ blockId: "(field)", blockType: "field", property: `${field.key}.tracks.max` });
     }
     if (typeof field.formula === "string" && formulaUsesField(field.formula, key)) {
@@ -10630,14 +12706,14 @@ function unbindFieldFromLayoutBlocks(blocks, key) {
       blockChanged = true;
     }
     for (const property of ["rowFormulas", "columnFormulas"]) {
-      if (!isRecord3(block[property]) || !Object.prototype.hasOwnProperty.call(block[property], key)) continue;
+      if (!isRecord4(block[property]) || !Object.prototype.hasOwnProperty.call(block[property], key)) continue;
       const formulas = { ...block[property] };
       delete formulas[key];
       if (Object.keys(formulas).length > 0) next[property] = formulas;
       else delete next[property];
       blockChanged = true;
     }
-    if (isRecord3(block.showWhen) && block.showWhen.field === key) {
+    if (isRecord4(block.showWhen) && block.showWhen.field === key) {
       const showWhen = { ...block.showWhen };
       delete showWhen.field;
       if (Object.keys(showWhen).length > 0) next.showWhen = showWhen;
@@ -10647,7 +12723,7 @@ function unbindFieldFromLayoutBlocks(blocks, key) {
     if (Array.isArray(block.columns)) {
       let columnsChanged = false;
       const columns = block.columns.map((column) => {
-        if (!isRecord3(column) || column.field !== key) return column;
+        if (!isRecord4(column) || column.field !== key) return column;
         const nextColumn = { ...column };
         delete nextColumn.field;
         columnsChanged = true;
@@ -10693,10 +12769,10 @@ function removeTemplateField(template, key, layout) {
   }
   template.layout.blocks = unbindFieldFromLayoutBlocks(template.layout.blocks, key);
   template.fields = template.fields.filter((item) => item.key !== key);
-  const sample = isRecord3(template.sample) ? { ...template.sample } : {};
+  const sample = isRecord4(template.sample) ? { ...template.sample } : {};
   delete sample[key];
   template.sample = sample;
-  const players = isRecord3(template.players) ? { ...template.players } : null;
+  const players = isRecord4(template.players) ? { ...template.players } : null;
   if (players) {
     delete players[key];
     template.players = players;
@@ -10716,7 +12792,7 @@ function changeTemplateFieldType(template, key, nextType) {
     delete field.postRollRules;
     clearDiceFieldDisplaySettings(field);
   }
-  if (nextType === "entries" && !isRecord3(field.entry)) field.entry = { nameKey: "name", textKey: "desc", extras: [] };
+  if (nextType === "entries" && !isRecord4(field.entry)) field.entry = { nameKey: "name", textKey: "desc", extras: [] };
   if (nextType === "choice" && !Array.isArray(field.options)) field.options = ["Option 1", "Option 2"];
   if (nextType === "counters" && !Array.isArray(field.counterRows)) field.counterRows = [];
   if (nextType === "checkboxes" && !Array.isArray(field.options)) field.options = [{ key: "option_1", label: "Option 1" }];
@@ -10732,7 +12808,7 @@ function changeTemplateFieldType(template, key, nextType) {
           if (nextType === "list") block.look = "chips";
           if (nextType === "entries") block.nameStyle = "run-in";
         }
-        if (Array.isArray(block.blocks)) update(block.blocks.filter(isRecord3));
+        if (Array.isArray(block.blocks)) update(block.blocks.filter(isRecord4));
       }
     };
     update(template.layout.blocks);
@@ -10768,10 +12844,10 @@ function inspectBlockReferences(blocks, knownKeys, issues) {
         }
       }
     }
-    if (isRecord3(record2.showWhen)) addMissing(record2.showWhen.field, block, "showWhen.field");
+    if (isRecord4(record2.showWhen)) addMissing(record2.showWhen.field, block, "showWhen.field");
     if (Array.isArray(record2.columns)) {
       record2.columns.forEach((column) => {
-        if (isRecord3(column)) addMissing(column.field, block, "columns.field");
+        if (isRecord4(column)) addMissing(column.field, block, "columns.field");
       });
     }
     for (const property of ["pattern", "fallback"]) {
@@ -10780,7 +12856,7 @@ function inspectBlockReferences(blocks, knownKeys, issues) {
         for (const match of matches) addMissing(match[1], block, property);
       }
     }
-    if (Array.isArray(record2.blocks)) inspectBlockReferences(record2.blocks.filter(isRecord3), knownKeys, issues);
+    if (Array.isArray(record2.blocks)) inspectBlockReferences(record2.blocks.filter(isRecord4), knownKeys, issues);
   }
 }
 function validateTemplateFields(template) {
@@ -10818,7 +12894,7 @@ function validateTemplateFields(template) {
   const knownKeys = new Set(template.fields.flatMap((field) => [field.key, ...formerKeys(field)]).map((key) => key.toLowerCase()));
   inspectBlockReferences(template.layout.blocks, knownKeys, issues);
   for (const field of template.fields) {
-    if (isRecord3(field.tracks) && typeof field.tracks.max === "string" && !knownKeys.has(field.tracks.max.toLowerCase())) {
+    if (isRecord4(field.tracks) && typeof field.tracks.max === "string" && !knownKeys.has(field.tracks.max.toLowerCase())) {
       issues.push({ code: "missing-reference", fieldKey: field.key, message: `O campo "${field.key}" referencia o campo inexistente "${field.tracks.max}" em tracks.max.` });
     }
     if (field.type === "dice" && typeof field.diceFormula === "string") {
@@ -11062,7 +13138,7 @@ function rollDiceTerm(term, random, ruled, look) {
       continue;
     }
     let value2 = faceOf(term, random);
-    for (let n = 0; term.reroll && n < term.reroll.limit && meets(value2, term.reroll.when); n++) {
+    for (let n = 0; term.reroll && n < term.reroll.limit && meets2(value2, term.reroll.when); n++) {
       dice.push({ ...base, value: value2, rerolled: true });
       value2 = faceOf(term, random);
     }
@@ -11086,7 +13162,7 @@ function rollDiceTerm(term, random, ruled, look) {
   }
   let value = 0;
   dice.forEach((die, index) => {
-    if (!counts(die) || !meets(die.value, tally.when)) return;
+    if (!counts(die) || !meets2(die.value, tally.when)) return;
     dice[index] = { ...die, ...tally.counts === "successes" ? { success: true } : { failure: true } };
     value += share(die, term, 1);
   });
@@ -11156,7 +13232,7 @@ function forgeRestDiceSetById(id) {
 }
 var VALID_CRITS = /* @__PURE__ */ new Set(["natural", "roll-under", "doubles", "high-total", "none"]);
 function parseAdvantageRule(value) {
-  if (!isRecord8(value)) return void 0;
+  if (!isRecord9(value)) return void 0;
   if (value.kind === "keep") return { kind: "keep", ...value.tensOnly === true ? { tensOnly: true } : {} };
   if (value.kind === "number" && Number.isInteger(value.value) && Number(value.value) >= 1 && Number(value.value) <= 99) {
     return { kind: "number", value: Number(value.value) };
@@ -11170,10 +13246,10 @@ function parseAdvantageRule(value) {
   return void 0;
 }
 function parseForgeRestDiceSet(raw) {
-  if (!isRecord8(raw) || typeof raw.id !== "string" || !raw.id.trim() || raw.id.startsWith("builtin:") || typeof raw.name !== "string" || !raw.name.trim() || raw.name.length > 40 || !Array.isArray(raw.dice) || raw.dice.length < 1 || raw.dice.length > 6 || !VALID_CRITS.has(String(raw.crit))) return null;
+  if (!isRecord9(raw) || typeof raw.id !== "string" || !raw.id.trim() || raw.id.startsWith("builtin:") || typeof raw.name !== "string" || !raw.name.trim() || raw.name.length > 40 || !Array.isArray(raw.dice) || raw.dice.length < 1 || raw.dice.length > 6 || !VALID_CRITS.has(String(raw.crit))) return null;
   const dice = [];
   for (const rawDie of raw.dice) {
-    if (!isRecord8(rawDie) || !Number.isInteger(rawDie.count) || Number(rawDie.count) < 1 || Number(rawDie.count) > 20 || !Number.isInteger(rawDie.sides) || Number(rawDie.sides) < 2 || Number(rawDie.sides) > 999) return null;
+    if (!isRecord9(rawDie) || !Number.isInteger(rawDie.count) || Number(rawDie.count) < 1 || Number(rawDie.count) > 20 || !Number.isInteger(rawDie.sides) || Number(rawDie.sides) < 2 || Number(rawDie.sides) > 999) return null;
     const group = { count: Number(rawDie.count), sides: Number(rawDie.sides) };
     if (typeof rawDie.name === "string" && rawDie.name.trim().length > 0 && rawDie.name.trim().length <= 40) group.name = rawDie.name.trim();
     if (typeof rawDie.colour === "string" && /^#[0-9a-f]{6}$/i.test(rawDie.colour)) group.colour = rawDie.colour.toLowerCase();
@@ -11182,7 +13258,7 @@ function parseForgeRestDiceSet(raw) {
   if (dice.reduce((sum, die) => sum + die.count, 0) > 20) return null;
   let explode;
   if (raw.explode !== void 0) {
-    if (!isRecord8(raw.explode) || !["default", "all"].includes(String(raw.explode.dice)) || typeof raw.explode.repeats !== "boolean" || !Number.isInteger(raw.explode.highFaces) || Number(raw.explode.highFaces) < 1 || Number(raw.explode.highFaces) > 99 || !Number.isInteger(raw.explode.lowFaces) || Number(raw.explode.lowFaces) < 0 || Number(raw.explode.lowFaces) > 99) return null;
+    if (!isRecord9(raw.explode) || !["default", "all"].includes(String(raw.explode.dice)) || typeof raw.explode.repeats !== "boolean" || !Number.isInteger(raw.explode.highFaces) || Number(raw.explode.highFaces) < 1 || Number(raw.explode.highFaces) > 99 || !Number.isInteger(raw.explode.lowFaces) || Number(raw.explode.lowFaces) < 0 || Number(raw.explode.lowFaces) > 99) return null;
     explode = {
       dice: raw.explode.dice,
       repeats: raw.explode.repeats,
@@ -11203,7 +13279,7 @@ function parseForgeRestDiceSet(raw) {
     ...disadvantage ? { disadvantage } : {}
   };
 }
-function isRecord8(value) {
+function isRecord9(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isAtlasDiceSetJsonPath(path) {
@@ -11307,7 +13383,7 @@ async function findForgeRestDiceSetInVault(app, id) {
         malformedPaths.push(`${path} (${error instanceof Error ? error.message : "invalid JSON"})`);
         continue;
       }
-      if (!isRecord8(raw) || typeof raw.id !== "string") {
+      if (!isRecord9(raw) || typeof raw.id !== "string") {
         malformedPaths.push(`${path} (JSON has no string id)`);
         continue;
       }
@@ -12016,7 +14092,7 @@ function inspectAtlasRuntime(app) {
 // src/atlas/atlasResourceCatalog.ts
 var MAX_ATLAS_RESOURCES = 6;
 var HEX_COLOR2 = /^#[0-9a-f]{6}$/i;
-function isRecord9(value) {
+function isRecord10(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function nonBlank(value) {
@@ -12030,7 +14106,7 @@ function parseAtlasCollectionResourceDefinitions(raw) {
   const seen = /* @__PURE__ */ new Set();
   const resources = [];
   for (const value of raw) {
-    if (!isRecord9(value)) continue;
+    if (!isRecord10(value)) continue;
     if (!nonBlank(value.key) || !nonBlank(value.name) || !nonBlank(value.field)) continue;
     if (value.direction !== "drains" && value.direction !== "fills" && value.direction !== "static") continue;
     if (typeof value.color !== "string" || !HEX_COLOR2.test(value.color)) continue;
@@ -12074,7 +14150,7 @@ function atlasWithLegacyResourceBars(resources, defaultWidgets, usedInScenes = f
   return kept;
 }
 function legacySceneHidesStress(tokenSettings) {
-  if (!isRecord9(tokenSettings)) return false;
+  if (!isRecord10(tokenSettings)) return false;
   let hidden = Array.isArray(tokenSettings.hiddenResources) ? tokenSettings.hiddenResources.filter((key) => typeof key === "string") : [];
   const hasSwitches = "showHPBars" in tokenSettings || "showStressBars" in tokenSettings;
   if (hasSwitches) {
@@ -12086,26 +14162,26 @@ function legacySceneHidesStress(tokenSettings) {
 }
 function isAtlasResourceFileValue(value) {
   if (typeof value === "number") return Number.isFinite(value);
-  return isRecord9(value) && typeof value.current === "number" && Number.isFinite(value.current) && typeof value.max === "number" && Number.isFinite(value.max);
+  return isRecord10(value) && typeof value.current === "number" && Number.isFinite(value.current) && typeof value.max === "number" && Number.isFinite(value.max);
 }
 function tokenFileHasLegacyStress(token) {
-  if (!isRecord9(token)) return false;
-  const resources = isRecord9(token.resources) ? token.resources : void 0;
+  if (!isRecord10(token)) return false;
+  const resources = isRecord10(token.resources) ? token.resources : void 0;
   if (isAtlasResourceFileValue(resources?.stress)) return true;
-  const statblockResources = isRecord9(token.statblockResources) ? token.statblockResources : void 0;
+  const statblockResources = isRecord10(token.statblockResources) ? token.statblockResources : void 0;
   if (isAtlasResourceFileValue(statblockResources?.stress)) return true;
   return isAtlasResourceFileValue(token.stress);
 }
 function atlasSceneShowsLegacySecondaryResource(scene) {
-  if (!isRecord9(scene) || legacySceneHidesStress(scene.tokenSettings)) return false;
-  const objects = isRecord9(scene.objects) ? scene.objects : void 0;
-  const tokens = isRecord9(objects?.tokens) ? objects.tokens : {};
+  if (!isRecord10(scene) || legacySceneHidesStress(scene.tokenSettings)) return false;
+  const objects = isRecord10(scene.objects) ? scene.objects : void 0;
+  const tokens = isRecord10(objects?.tokens) ? objects.tokens : {};
   return Object.values(tokens).some(tokenFileHasLegacyStress);
 }
 function atlasSceneFileShowsLegacySecondaryResource(content) {
   try {
     const parsed = JSON.parse(content);
-    if (!isRecord9(parsed) || !isRecord9(parsed.state)) return false;
+    if (!isRecord10(parsed) || !isRecord10(parsed.state)) return false;
     const scene = parsed.state;
     return atlasSceneShowsLegacySecondaryResource(scene);
   } catch {
@@ -12129,16 +14205,16 @@ var BUILTIN_PRESET_RESOURCES = {
 function legacyCollectionResources(settings, usedInScenes = false) {
   const presetId = nonBlank(settings.systemPresetId) ? settings.systemPresetId : "";
   const presetResources = BUILTIN_PRESET_RESOURCES[presetId] ?? [HP_RESOURCE];
-  const widgets = isRecord9(settings.defaultWidgets) ? settings.defaultWidgets : void 0;
+  const widgets = isRecord10(settings.defaultWidgets) ? settings.defaultWidgets : void 0;
   return atlasWithLegacyResourceBars(presetResources.map((resource) => ({ ...resource })), widgets, usedInScenes).slice(0, MAX_ATLAS_RESOURCES);
 }
 function effectiveAtlasCollectionResources(settings, _presetRules, usedInScenes = false) {
-  if (!isRecord9(settings)) return [{ ...HP_RESOURCE }];
+  if (!isRecord10(settings)) return [{ ...HP_RESOURCE }];
   if (Array.isArray(settings.resources)) return parseAtlasCollectionResourceDefinitions(settings.resources);
   return legacyCollectionResources(settings, usedInScenes);
 }
 function effectiveAtlasCampaignResources(system, _presetRules) {
-  if (!isRecord9(system)) return [{ ...HP_RESOURCE }];
+  if (!isRecord10(system)) return [{ ...HP_RESOURCE }];
   if (Array.isArray(system.resources)) return parseAtlasCollectionResourceDefinitions(system.resources);
   const systemPresetId = nonBlank(system.systemPresetId) && system.systemPresetId.length <= 200 ? system.systemPresetId : void 0;
   return effectiveAtlasCollectionResources(systemPresetId ? { systemPresetId } : {});
@@ -12156,14 +14232,14 @@ var BUILTIN_PRESET_ROLE_TEMPLATE_IDS = {
 };
 var GENERIC_ROLE_TEMPLATE_IDS = ["builtin:generic-creature", "builtin:generic-npc"];
 function atlasRoleTemplateIdsForCollection(settings, presetRules) {
-  if (!isRecord9(settings)) return [...GENERIC_ROLE_TEMPLATE_IDS];
+  if (!isRecord10(settings)) return [...GENERIC_ROLE_TEMPLATE_IDS];
   const roles = Array.isArray(settings.statblockRoles) ? settings.statblockRoles : [];
   if (roles.length > 0) {
-    return roles.flatMap((role) => isRecord9(role) && nonBlank(role.templateId) ? [role.templateId] : []);
+    return roles.flatMap((role) => isRecord10(role) && nonBlank(role.templateId) ? [role.templateId] : []);
   }
   const presetRoles = Array.isArray(presetRules?.statblockRoles) ? presetRules.statblockRoles : [];
   if (presetRoles.length > 0) {
-    return presetRoles.flatMap((role) => isRecord9(role) && nonBlank(role.templateId) ? [role.templateId] : []);
+    return presetRoles.flatMap((role) => isRecord10(role) && nonBlank(role.templateId) ? [role.templateId] : []);
   }
   const presetId = nonBlank(settings.systemPresetId) ? settings.systemPresetId : "";
   return [...BUILTIN_PRESET_ROLE_TEMPLATE_IDS[presetId] ?? GENERIC_ROLE_TEMPLATE_IDS];
@@ -12202,7 +14278,7 @@ function atlasResourceSharesForgeFieldKey(resource, field) {
 // src/atlas/atlasSystemPresetRules.ts
 var PRESETS_FOLDER = "atlas-vtt/system-presets/";
 var cacheByApp = /* @__PURE__ */ new WeakMap();
-function isRecord10(value) {
+function isRecord11(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function cacheFor(app) {
@@ -12226,7 +14302,7 @@ async function loadAtlasSystemPresetRules(app, presetId) {
       if (!file.path.startsWith(PRESETS_FOLDER) || !file.path.toLowerCase().endsWith(".json")) continue;
       try {
         const parsed = JSON.parse(await vault.cachedRead(file));
-        if (isRecord10(parsed) && parsed.id === presetId && isRecord10(parsed.rules)) return parsed.rules;
+        if (isRecord11(parsed) && parsed.id === presetId && isRecord11(parsed.rules)) return parsed.rules;
       } catch {
       }
     }
@@ -12255,15 +14331,15 @@ function isAtlasSystemPresetPath(path) {
 }
 
 // src/atlas/atlasPlayedCampaignSystem.ts
-function isRecord11(value) {
+function isRecord12(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isUsableCampaignGridDefaults(value) {
-  if (!isRecord11(value)) return false;
+  if (!isRecord12(value)) return false;
   if (!["feet", "yards", "meters", "units", "custom"].includes(String(value.unitType))) return false;
   if (value.measurementMode !== "metric" && value.measurementMode !== "abstract") return false;
   if (typeof value.unitDistance !== "number" || !Number.isFinite(value.unitDistance) || value.unitDistance < 1e-6 || value.unitDistance > 1e6) return false;
-  if (Array.isArray(value.abstractRangeBands) && value.abstractRangeBands.some((band) => !isRecord11(band) || typeof band.name !== "string" || typeof band.maxSquares !== "number" || !Number.isInteger(band.maxSquares) || band.maxSquares < 1)) return false;
+  if (Array.isArray(value.abstractRangeBands) && value.abstractRangeBands.some((band) => !isRecord12(band) || typeof band.name !== "string" || typeof band.maxSquares !== "number" || !Number.isInteger(band.maxSquares) || band.maxSquares < 1)) return false;
   return true;
 }
 async function loadAtlasPlayedCampaignSystem(app) {
@@ -12281,7 +14357,7 @@ async function loadAtlasPlayedCampaignSystem(app) {
   for (const file of files) {
     try {
       const parsed = JSON.parse(await vault.cachedRead(file));
-      if (!isRecord11(parsed) || parsed.id !== campaignId || !isRecord11(parsed.system)) continue;
+      if (!isRecord12(parsed) || parsed.id !== campaignId || !isRecord12(parsed.system)) continue;
       if (!isUsableCampaignGridDefaults(parsed.system.gridDefaults) || !Array.isArray(parsed.system.conditions)) return null;
       return { campaignId, settings: parsed.system };
     } catch {
@@ -12319,18 +14395,18 @@ function atlasCanWritePartyResources(state, expectedMapPath) {
 }
 
 // src/atlas/atlasRestResources.ts
-function isRecord12(value) {
+function isRecord13(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function presetRulesForCollection(app, settings) {
-  if (!isRecord12(settings) || typeof settings.systemPresetId !== "string") return null;
+  if (!isRecord13(settings) || typeof settings.systemPresetId !== "string") return null;
   return cachedAtlasSystemPresetRules(app, settings.systemPresetId);
 }
 function resourcesInAtlasSocketOrder(resources) {
   return slottedAtlasCollectionResources(resources).map(({ definition }) => definition);
 }
 function validResourceValue(value) {
-  if (!isRecord12(value)) return null;
+  if (!isRecord13(value)) return null;
   const current = value.current;
   const max = value.max;
   if (typeof current !== "number" || !Number.isFinite(current) || typeof max !== "number" || !Number.isFinite(max) || max < 0) return null;
@@ -12342,7 +14418,7 @@ function cloneStoredValue(value) {
     return structuredClone(value);
   } catch {
     if (Array.isArray(value)) return value.map((item) => cloneStoredValue(item));
-    if (isRecord12(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cloneStoredValue(item)]));
+    if (isRecord13(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cloneStoredValue(item)]));
     return value;
   }
 }
@@ -12351,7 +14427,7 @@ function sameStoredValue2(left, right) {
   if (Array.isArray(left) || Array.isArray(right)) {
     return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => sameStoredValue2(item, right[index]));
   }
-  if (!isRecord12(left) || !isRecord12(right)) return false;
+  if (!isRecord13(left) || !isRecord13(right)) return false;
   const leftKeys = Object.keys(left).sort();
   const rightKeys = Object.keys(right).sort();
   return leftKeys.length === rightKeys.length && leftKeys.every((key, index) => key === rightKeys[index] && sameStoredValue2(left[key], right[key]));
@@ -12421,7 +14497,7 @@ function atlasResourceMatchesForTemplate(app, template) {
   const matches = [];
   for (const collection of collections) {
     const loadedSettings = collectionSettingsForAsset(service, collection.id, collections);
-    const settings = isRecord12(loadedSettings) ? loadedSettings : {};
+    const settings = isRecord13(loadedSettings) ? loadedSettings : {};
     const presetRules = presetRulesForCollection(app, settings);
     if (!atlasRoleTemplateIdsForCollection(settings, presetRules).includes(template.id)) continue;
     const resources = resourcesInAtlasSocketOrder(effectiveAtlasCollectionResources(
@@ -12886,7 +14962,7 @@ function isSupportedVaultImagePath(path) {
 function setTemplateSampleImage(template, fieldKey, imagePath, layout) {
   const field = template.fields.find((item) => item.key === fieldKey && item.type === "image");
   if (!field) return false;
-  const sample = isRecord3(template.sample) ? { ...template.sample } : {};
+  const sample = isRecord4(template.sample) ? { ...template.sample } : {};
   const current = typeof sample[fieldKey] === "string" ? sample[fieldKey] : "";
   const nextPath = typeof imagePath === "string" ? imagePath.trim() : "";
   if (!nextPath && isPinnedTemplateImage(layout, fieldKey)) return false;
@@ -12905,7 +14981,7 @@ function setPinnedTemplateImage(template, layout, fieldKey, pinned) {
   const current = Array.isArray(layout.pinnedImageFields) ? layout.pinnedImageFields : [];
   const next = new Set(current.filter((key) => typeof key === "string"));
   if (pinned) {
-    const sample = isRecord3(template.sample) ? template.sample : {};
+    const sample = isRecord4(template.sample) ? template.sample : {};
     const imagePath = sample[fieldKey];
     if (typeof imagePath !== "string" || !imagePath.trim()) return false;
     next.add(fieldKey);
@@ -12926,7 +15002,7 @@ function removePinnedTemplateImageField(layout, fieldKey) {
   layout.pinnedImageFields = layout.pinnedImageFields.filter((key) => key !== fieldKey);
 }
 function applyPinnedTemplateImages(template, layout, data) {
-  const sample = isRecord3(template.sample) ? template.sample : {};
+  const sample = isRecord4(template.sample) ? template.sample : {};
   let changed = false;
   for (const key of layout?.pinnedImageFields ?? []) {
     const field = template.fields.find((candidate) => candidate.key === key && candidate.type === "image");
@@ -12942,7 +15018,7 @@ function applyPinnedTemplateImages(template, layout, data) {
 function pinnedTemplateImageValue(template, layout, fieldKey) {
   if (!isPinnedTemplateImage(layout, fieldKey)) return null;
   const field = template.fields.find((item) => item.key === fieldKey && item.type === "image");
-  const sample = isRecord3(template.sample) ? template.sample : {};
+  const sample = isRecord4(template.sample) ? template.sample : {};
   const value = field && fieldKey !== "image" ? sample[fieldKey] : void 0;
   return typeof value === "string" && value.trim() ? value : null;
 }
@@ -13339,7 +15415,7 @@ function findBlock(blocks, id) {
   for (const block of blocks) {
     if (block.id === id) return block;
     if (Array.isArray(block.blocks)) {
-      const found = findBlock(block.blocks.filter(isRecord3), id);
+      const found = findBlock(block.blocks.filter(isRecord4), id);
       if (found) return found;
     }
   }
@@ -13353,7 +15429,7 @@ function editSlotSample(template, block, edit) {
   const field = template.fields.find((item) => item.key === edit.fieldKey && item.type !== "pairs" && item.type !== "scores");
   const linked = Array.isArray(block.fields) && block.fields.includes(edit.fieldKey);
   if (!field || !linked) return false;
-  const sample = isRecord3(template.sample) ? template.sample : {};
+  const sample = isRecord4(template.sample) ? template.sample : {};
   const previous = sample[field.key];
   let next = edit.value;
   if ((field.type === "number" || field.type === "rating") && typeof edit.value === "string" && edit.value.trim() !== "") {
@@ -13372,7 +15448,7 @@ function editScoresTable(template, blockId, edit) {
   const storageField = template.fields.find((field) => field.key === storageKey && field.type === "scores");
   if (!storageField) return false;
   if (edit.type === "remove-row" && (!Number.isInteger(edit.row) || edit.row < 1)) return false;
-  const sample = isRecord3(template.sample) ? template.sample : {};
+  const sample = isRecord4(template.sample) ? template.sample : {};
   const previous = sample[storageKey];
   if (edit.type === "remove-row" && edit.row > readForgeTableRows(previous).extraRows.length) return false;
   if (edit.type === "set-row-cell") {
@@ -13466,7 +15542,7 @@ function reconcileLayoutAfterJsonEdit(template, previous) {
   }
   ensureLayoutMetadataForTree(template, next);
   const fieldKeys = new Set(template.fields.map((field) => field.key));
-  const fieldIdSource = isRecord3(next.fieldIds) ? { ...next.fieldIds } : {};
+  const fieldIdSource = isRecord4(next.fieldIds) ? { ...next.fieldIds } : {};
   for (const field of template.fields) {
     if (typeof fieldIdSource[field.key] === "string") continue;
     const formerKeys3 = Array.isArray(field.formerKeys) ? field.formerKeys.filter((key) => typeof key === "string") : [];
@@ -13480,12 +15556,12 @@ function reconcileLayoutAfterJsonEdit(template, previous) {
     next.compendiumByFieldId,
     new Set(Object.values(next.fieldIds))
   );
-  if (isRecord3(next.fieldKinds)) {
+  if (isRecord4(next.fieldKinds)) {
     for (const key of Object.keys(next.fieldKinds)) {
       if (!fieldKeys.has(key)) delete next.fieldKinds[key];
     }
   }
-  if (isRecord3(next.abilityParts)) {
+  if (isRecord4(next.abilityParts)) {
     for (const key of Object.keys(next.abilityParts)) {
       if (!fieldKeys.has(key)) delete next.abilityParts[key];
     }
@@ -13537,18 +15613,18 @@ function isOptionalWhole(value, minimum) {
   return value === void 0 || typeof value === "number" && Number.isInteger(value) && value >= minimum && value <= MAX_RECOVERY_NUMBER;
 }
 function isMetricTarget(value) {
-  if (!isRecord3(value) || value.kind !== "resource" && value.kind !== "counters" || !isShortName(value.field)) return false;
+  if (!isRecord4(value) || value.kind !== "resource" && value.kind !== "counters" || !isShortName(value.field)) return false;
   if (value.kind !== "counters") return true;
   if (value.rows === "all") return true;
   if (!Array.isArray(value.rows) || !value.rows.every(isShortName)) return false;
   return new Set(value.rows).size <= MAX_RECOVERY_BUTTONS;
 }
 function isRecoveryRule(value) {
-  if (!isRecord3(value) || !isRecord3(value.target) || typeof value.does !== "string") return false;
+  if (!isRecord4(value) || !isRecord4(value.target) || typeof value.does !== "string") return false;
   if (!["full", "amount", "share", "set", "spend"].includes(value.does) || !isMetricTarget(value.target)) return false;
   if (value.does === "amount") return typeof value.formula === "string" && value.formula.trim().length > 0 && value.formula.length <= MAX_RECOVERY_FORMULA_LENGTH && isOptionalWhole(value.min, 0);
   if (value.does === "share") return (value.share === 0.25 || value.share === 0.5) && (value.round === "down" || value.round === "up") && isOptionalWhole(value.min, 0);
-  if (value.does === "set") return typeof value.to === "number" && Number.isInteger(value.to) && value.to >= 0 && value.to <= MAX_RECOVERY_NUMBER || isRecord3(value.to) && isShortName(value.to.field);
+  if (value.does === "set") return typeof value.to === "number" && Number.isInteger(value.to) && value.to >= 0 && value.to <= MAX_RECOVERY_NUMBER || isRecord4(value.to) && isShortName(value.to.field);
   if (value.does === "spend") return isMetricTarget(value.from) && typeof value.each === "string" && value.each.trim().length > 0 && value.each.length <= MAX_RECOVERY_FORMULA_LENGTH && isOptionalWhole(value.most, 1);
   return true;
 }
@@ -13572,7 +15648,7 @@ function parseRecoveryRules(value) {
   return value.flatMap((rule) => parseRecoveryRule(rule) ?? []).slice(0, MAX_RECOVERY_RULES);
 }
 function parseRecoveryAction(value) {
-  if (!isRecord3(value) || !isShortName(value.id) || !isShortName(value.name)) return void 0;
+  if (!isRecord4(value) || !isShortName(value.id) || !isShortName(value.name)) return void 0;
   const rules = parseRecoveryRules(value.rules);
   if (!rules) return void 0;
   const action = { ...value, id: value.id, name: value.name, rules };
@@ -13586,7 +15662,7 @@ function parseRecoveryAction(value) {
   return action;
 }
 function parseRecoveryChoice(value, allowEmptyActions = false) {
-  if (!isRecord3(value) || !isShortName(value.id) || !isShortName(value.prompt) || !Number.isInteger(value.min) || Number(value.min) < 0 || Number(value.min) > MAX_ACTION_PICKS || !Number.isInteger(value.max) || Number(value.max) < 1 || Number(value.max) > MAX_ACTION_PICKS || !Array.isArray(value.actions)) return void 0;
+  if (!isRecord4(value) || !isShortName(value.id) || !isShortName(value.prompt) || !Number.isInteger(value.min) || Number(value.min) < 0 || Number(value.min) > MAX_ACTION_PICKS || !Number.isInteger(value.max) || Number(value.max) < 1 || Number(value.max) > MAX_ACTION_PICKS || !Array.isArray(value.actions)) return void 0;
   const seen = /* @__PURE__ */ new Set();
   const actions = [];
   for (const rawAction of value.actions) {
@@ -13614,7 +15690,7 @@ function parseRecoveryChoice(value, allowEmptyActions = false) {
   return choice;
 }
 function parseRecoveryButton(value, allowIncompleteChoices = false) {
-  if (!isRecord3(value) || !isShortName(value.id) || !isShortName(value.name)) return void 0;
+  if (!isRecord4(value) || !isShortName(value.id) || !isShortName(value.name)) return void 0;
   const rules = parseRecoveryRules(value.rules);
   if (!rules) return void 0;
   const button2 = { ...value, id: value.id, name: value.name.trim(), rules };
@@ -13722,7 +15798,7 @@ function mergeChoiceRecords(raw, edited) {
   return result;
 }
 function mergeRecoveryButton(raw, edited) {
-  if (!isRecord3(raw)) return cloneJson(edited);
+  if (!isRecord4(raw)) return cloneJson(edited);
   const merged = { ...cloneJson(raw), ...cloneJson(edited) };
   merged.rules = mergeRuleRecords(raw.rules, edited.rules);
   if (raw.choices !== void 0 && !Array.isArray(raw.choices) && edited.choices === void 0) {
@@ -13765,8 +15841,8 @@ function setRecoveryButtons(template, buttons) {
   else delete template.recovery;
 }
 function recoveryRuleProblem(value) {
-  if (!isRecord3(value)) return "registro de regra n\xE3o reconhecido";
-  if (!isRecord3(value.target)) return "alvo ausente ou desconhecido";
+  if (!isRecord4(value)) return "registro de regra n\xE3o reconhecido";
+  if (!isRecord4(value.target)) return "alvo ausente ou desconhecido";
   const target = value.target;
   if (target.kind === "resource" && !isShortName(target.field)) return "campo de destino do Resource vazio ou inv\xE1lido";
   if (target.kind === "counters" && !isShortName(target.field)) return "campo de destino do Counter vazio ou inv\xE1lido";
@@ -13793,13 +15869,13 @@ function recoveryDiagnosticsOf(template) {
   };
   template.recovery.forEach((rawButton, buttonIndex) => {
     const parsed = parseRecoveryButton(rawButton, true);
-    const label = isRecord3(rawButton) && isShortName(rawButton.name) ? `Rest "${rawButton.name}"` : `Rest #${buttonIndex + 1}`;
+    const label = isRecord4(rawButton) && isShortName(rawButton.name) ? `Rest "${rawButton.name}"` : `Rest #${buttonIndex + 1}`;
     if (!parsed) {
       diagnostics.push(`${label}: bot\xE3o desconhecido ou incompleto; registro preservado no JSON.`);
       return;
     }
     rulesAt(rawButton.rules, label);
-    const rawChoices = isRecord3(rawButton) ? rawButton.choices : void 0;
+    const rawChoices = isRecord4(rawButton) ? rawButton.choices : void 0;
     if (rawChoices !== void 0 && !Array.isArray(rawChoices)) {
       diagnostics.push(`${label}: lista de etapas desconhecida ou inv\xE1lida.`);
       return;
@@ -13807,7 +15883,7 @@ function recoveryDiagnosticsOf(template) {
     if (!Array.isArray(rawChoices)) return;
     rawChoices.forEach((rawChoice, choiceIndex) => {
       const choice = parseRecoveryChoice(rawChoice, true);
-      const choiceLabel = isRecord3(rawChoice) && isShortName(rawChoice.prompt) ? `${label} / "${rawChoice.prompt}"` : `${label} / etapa ${choiceIndex + 1}`;
+      const choiceLabel = isRecord4(rawChoice) && isShortName(rawChoice.prompt) ? `${label} / "${rawChoice.prompt}"` : `${label} / etapa ${choiceIndex + 1}`;
       if (!choice) {
         diagnostics.push(`${choiceLabel}: etapa ou a\xE7\xF5es incompletas; registro preservado no JSON.`);
         return;
@@ -13816,10 +15892,10 @@ function recoveryDiagnosticsOf(template) {
         diagnostics.push(`${choiceLabel}: adicione pelo menos uma a\xE7\xE3o para que esta etapa possa ser usada.`);
         return;
       }
-      if (!isRecord3(rawChoice) || !Array.isArray(rawChoice.actions)) return;
+      if (!isRecord4(rawChoice) || !Array.isArray(rawChoice.actions)) return;
       rawChoice.actions.forEach((rawAction, actionIndex) => {
         const action = parseRecoveryAction(rawAction);
-        const actionLabel = isRecord3(rawAction) && isShortName(rawAction.name) ? `${choiceLabel} / "${rawAction.name}"` : `${choiceLabel} / a\xE7\xE3o ${actionIndex + 1}`;
+        const actionLabel = isRecord4(rawAction) && isShortName(rawAction.name) ? `${choiceLabel} / "${rawAction.name}"` : `${choiceLabel} / a\xE7\xE3o ${actionIndex + 1}`;
         if (!action) {
           diagnostics.push(`${actionLabel}: a\xE7\xE3o desconhecida ou incompleta; registro preservado no JSON.`);
           return;
@@ -15257,72 +17333,6 @@ var ATLAS_DICE_ICON_DATA_URLS = {
   20: "data:image/webp;base64,UklGRn4XAABXRUJQVlA4WAoAAAAQAAAAnwAAnwAAQUxQSIoQAAABdyAQSOEMHRERYxj4f/9/fdv6/67moOQxv+SOUXJp3Je8MkXymJIjDwprk6OcrZCCjzIO+aUMG/JL2YpJ/Jy69bW2if08Wrm2n4+qW8DwfNzzYn5l/0S7Mwd+fP0Q0f8J4P8JvWbOOehg39xiu7Ar5pIJBWmZQyKiIZO+Y+5IqykoxsQzRwTPJTosSOczhntuOGemhwyY2NaQM11zwQcymLJiMOZd87UdnQOColXSiMKp6m3FqH549k2Y5pDEYwR+rAv8KHHxzrZjpmy5m3cbCF7IEs7KsHLOrs/M7g6/N7Alin98xMnX2787EZ1V7+v2wWTX2qOxGHedNn00L7FrCzfPomC2zzZtkYt7/hjaNi4x11GxEzvkvtmTF9tsVVorM8r7OSVm8nBfoe2QlM2W4yL2rXBu0qxpwL+/tlvWOJ0RMQeUZ3Z8bkn0OSeEJs2HOlh2OrZ7DXg5MDCViM2Kb5QlRvE6IKfrO/wfjktfA0SB/Sr39CwIa9X3o8jU65A+XNtAY+5XEdAA/XvFN/PGJe7hzf8xuwmnFq6OETh7SYpVjFYDFLThnGnHLkVxgJ+Q65Ra8Xic58/EfjUMGs27w684m0XiMywkxUoi9wLzn7N6RrbupfFY+46YXRYsPjEqPnKm1M2sYnuxgp86gLcKKVG7o0T2F55PDVzKK5EOaDQOW2UzadxI/FDBOf1QYEPxkqz2d/UROv3fN+mGE32tRwzAXxcesbwz53spxnLlZJWISJvd8WVtnODprPfA3mdsdSlbAT/K3pGM6Zgp7+pWnbJ8AVFDOtW249GCtfXPBMdNAoMrPsxOiqw+YYtMJYp1M6RZhh4IRI7c06yUMrOWyM5PRr4jkBcP+QfgmGgReei0Zcf1AzMiaO3e7X/r08G2dM9Xve98munrymbVnwlcTKzhRPLVZd0nzQ3D6ongTf5ijzwwA4L2YCIjYiktImJpEREtMTie0EqbYmpDi4hYqTWHjWEpn7bABUP6uluGmpq6j/S0tTS9tOKFnSuX76x38V7vS4uWLV+x/IWu7u6u1sGkVgMjakA5p+u02fSJl98ffHwey+4DcIF/EVe+tf3lZ176otA3TYGmF5yU8i1vgMCqKxY4/Nfc6QcHfv89QNc3ldNT8o+cQQL3XvH75/HKDHNcZQVBePm6kkxzZNVvOH5r/if3OOFEByEnh1tWOOYtXPbCnVfz3zn/au87StcviRXzFr3d2tXW2tLUPWBZQyPDWTOZNaNE3Oy3xGgZOJnVxq6WzZs+XbXt0+6el+4J3VOoLl3n5KRS8nuViHXkKTq9hBIDmUTGSrQVZVJExBJliRIxa0oXlu90z8hjb21cfveCxQt3vOzg7W5ry8JNaTed5XC89dq3N7RkdMK2rIH2jV1Du+5ZdmTQVg+XjoIMG012lA83DQ8Zx0ViNxLIfjQYhf474JuhPfseJ3hAiZiiO5zBC9KbTIm4puEH03s83rQ6vC/Zl5Xvdg5Y691LczJVCWfrIWRs/Trlg7v5QKW06n1lWA31WEaUaQybZXzufeHk0BH9ujwIX/xqtn18XjmhWATS9wfPifXYwbLAgJUS1b5zdXi4W6qnA/thGjt2LHf6v05r4x6u2bDSGdgXhXAi54Ez7fAnUUXz8ZevI3Cxz7mQ97O6fFouGG9elArgzfYdBWOXm/CjHFoHR/ecqIJIygeNe7mQqAW4sHvkRi7Ynmk5W/TwpWx5qSt7MxE1MNRTlGzG5+BcU3cD+Atbdo606qlJvfeKz5RYYiim9ZS9hOA2Pak6gPGaV7ff06gS4B+5/xNxwZnEVyJ7/u+SfuAKv31z8Kt0w/Q0moYoeC97CxCSnn09b0mtg8aE+0Wpgk616Yn3ysiLl+YyGKuBZ8vxu0rmIiD1my9Yg4k6rhwVsSzx+Z1nEhejib0QFuntKeOoLuNoCpqjwbsPldHoK1WgDApxF893Fcv4UzuEXnGGCwlH4K5CsddxMQ1M6Jh46VdVNBfLCZmLR0ZcnCovWS2My9qdi4N9cGzKxdfbNqYG6wk+q8aNLYlcOf5T8vfn3YQv3U6o4Q+Qq0x2wGlfqYjCL9JgK6sOIvb9aC2ibvUv2B//bERP7r6D+WElXU6QWuhLwtmG9jvgrLdkJvRLFaET64HPU4NKugriW+CY0Ob2rT8YBlCQ24GchnzOyVh8oBLyvpJl3YTU03C+DGBcVPdmifNCIDWopc/xo3i5ZlTKgV+0m7ELZXxvZNz4bU/JrHL8BbnrC8t1RWf0+buekfUsf9988uNh/UhIljA/LBVAo5TT31FJp2FAUDlKJpUwUbCtFDzrJWy+eSQtZfjP68T2nZt+fUU3QEDX+R/Hby7Bb5bRqBugMUHp1uMfM89vicPhdYRESzIBIVsku+bG5ts/LDgJjKv0XpgwYaKaRqsWvs+WzorB93JrJkqkvZaQeW1Bagi8N5Q0kqnUq8nWfBWBUYkqFz9rL801NFtLYFyXTimIqPWFR4ioepqN5wftcvw5icu+kZRKmk0NEJLouIdOXQWvcTRTBUUpXVHcBLSxsppgwsMpkfUFD/6iGMeTK1ftfzLfpoH8yFgVITMGC8kVvCBqOirgP5VnCSyECTObVBAUNbyh9Y0TQ0+cTRbK4YzsqQPRHghMTkFATHfJbHkaRrVXAfiLe0VqoDEbN28+ZEusgXdHHoFms86CiXwdNMt30CziLVVIlAGdqnzUDXTqdks88GMyYXRI6oaIWG1mCgLaKro5GrPEyMgfYLRYug9TSiAs1V/EIJC5bX93HwQlIUrkRf6UFVNrF4yPiA/srIioahjJFl2lWuY7p92E1B+Z6Hjx/NYFur0WmlWi7xM5khkUY9OOolkF/Q2ZKmhWhta6nEChupmSu8JWJRTNzc68mOmUZH3ww7BzoXtbVkT23khERSEQbaoHFp4XESfhgjNQOh/qaZgQkY29b73Ykk4A6YfY5uJY7KTBchgXD46LQ8V7cbDQFTEgYhAu3ZqAFSMwalliHnH5X07VQEi5CLlonOx5kkXQL1UwmhWxRAxPpBZ+riZYur8c1spFv8QXXxDjHnQF9JvQeSsBe6uTN50EzTpoTonojBJRT8N4+RcFZ8lUlxIPYam7lS+1+a24INcAuZSTf3gK/7kHIZ+CQHYTPLNzzUnxQv5V+1d3yeST6Ily/FK3a/f2pEgcAvopZ1isMk6XwWADjGU8cPb1vR9LzP2p5QLbe77gLFnxztvCPsgnbenpysjfQGRyJRN1Ix7OeAkbcThtV8NnsZSY3oikIFQg/KGjZNn5t+OGMan0w0/ig1P64W/Up7UOch46Te3mJ1UDAdF7nc/an8ahOefmjKt0oSquhaNSBZxLcC056bb32E87Kfg4Zo24CWvlgIl8GThPLyF0YtzLZWfJdH91cBAi8od5jrDUQ1BMNZTsuM6J8nFai5eQ6Ar4KeoGCj6CLWfKGXeVzDpaFRAPAd2XTYqqgG9E4i3KC82mj59H5EFCGVkCAbN3s+uE5YT7ztwW0e6SmUeryVXgL5gn9a60G87Ii1/p24GCLuNoQnwE+5QJ5CWxoDUDQc+oobVnGqr4lztgQjq+bdkLFFzjYgDjhlQQNkbc9E8q7YYxSX2l4hB5NCeG7SvdT1UcjcKoSGakEiJqQP7nNgiLVlVgGk5+kV5dDc0i3swS+H4oHVtkeaclEofmxIGD2gvjEn/nfz2gezrSNXCxAfbXv/ByAwT1CEfK4Fhl5CHOeUomsiSAuAhZXV+ZgIiyDQgkVpHVcNALE0s23JpxwL9b5Mphf0WzjwulK1q1XzmKPiiKLIGg2fuhtR5wwJj4CEJoyrv6tUI5/GS4LrrhUNXlqpDlLllBVTWSq4SzIj7ol6cXWT6u+r7+W4DLDV8klN0AQaM+BYFMZXPHhJRuTD8C43XQr00HTFhFS1Vc7ezApAuCxR4tfRdHHJCXvdAsFWgRT8nOSRx+MaBZ1UEwmbQ2WKldx3tabgxJYsrw+guWrPvgwdA5D/wsNTA6VU5RJp0ly4vAZQ1BVQ2dejIpSotoreWp5T0ZycR3XMuH9tqJSoioasgVy0NidlDynKlcXLbLQftg7DXPe1qkYd6yfQNTTzk2bSiYWTFOWgPmdg0oL/yv+CKXVH3pDkmhistSCTkH6PWOoBt/emhoV0EMSyVtEUklH2e+M18OaQiZq12N5q51pSuaL6RolIchDeFLsv6NXif9k2rt0ckXbRGltwLXhgbW7l8C/wWXe7d9nLfNVOls5R5/7brtMdgB45Zxw/MFc7Mt8thhXT//0We6X9h1RIuIteeeYTgIv9ha5P/k19Llh9Z9rIyVtgsImtqyBrsypo5rNfWXqUlJJZUWUam2Vdt6z5UzHyayVnSb9bpMQ0ak/WBbsRzolI5sb1ZrpZWo/zMHLbm6OWQnmgoD9UBALNU3bIt2lSyjE1r2dFiVwFHD/RgEPs5I1mztyu65a8P2Tzd1t7TdufGtdPvKt6NAJCumSEsmOx1qsKnp/pAbCDtx4wDuYrF/4YKN8904/W6u9OPkHSAYWbzs5R0qoSn55/c7uTLk5K93UkoXV3cQPhwrHQ6uGvT8jntwlGCGB31/nX+541ocv+H4DQ8EXTPBf4X/o4cgnO3ysjCwKHj3ey1trRt3vHz3Mzu6Xl24+PlNG158fuf2W+GHrdzAm65pen/Vfs/zactyETyvxbIsLVe1tIglvzklWpXDWSu2e5vdtnV6OqdElFb2Eghamwd62rqyylI6Jeau4Z6Bd5Zt7O7ZuHl4MP8QBLQlU5MiS6aHNyaHVFf2774Dfum7CZa3bDoxNSkPHO9tTaus2rlqQgaSHQo4JdKhf51qcEwTZ1S2KiRFHwQl89SdC9rSWt75umOod2igp7s3Xcl5SY08AoGiinFc4m6mO3DQKGM0VQecFcvHF8UeH35T17kAGh+GU6Lc8K1IRVBP+piB9kOEYuKFQOJjteOwF+BksoorAz2fuH6xnwLyKsoP6lFmYqP4yGVrgbGqy2JyZTFedpXwYCsXlBPCkq0gXc/MjMT4KZ7yQKMZeE07gYCIl8Zs4uUTRqrVqAHOm+JpNlwzhPF1fnPoNSAXffyjagARFwSXnRcVt2wXPGfa9a4xLzM1JN788SYgLE/uM1MePrOVkyvfUj3Z9UDLsOHgBmbutxWXY+0A+XX7DuoyPhMpuwoXs0k3BDbY5UFm9F3+1IAb6DessrNl+K8/8tKn+/Y4wVZ1QPBc7F3fzIILqYcBCtlay0uovY0vU/o1EMsDBPSAcs20ZjV0RWdii7hoVjGI7HIQsmqA6z4zpIIZf0HdAvjtmnE3oWyCq45ZXgiu+0rWMAvz6wBGG8a90DV4lfClPmDsscLjzMZGdT0QtMbLCe2SPifwP6oSQvGJGLNzvAZg4uKeL9u7RbTquaj6XDC+RblnSSB7H9Act3RKxGxtyuhiBQSG8mXM1kbLA6TTRd3RZGpRiawD3rWjzN5jhhM65eSLDloeCw4M1gO5hGcWMVED6PTO5UcMVyhll0H/X1zMZn/RA6Om2ErZIg1A8WZmd7gWAqJew/liY74Cwrcw298F8iL2UztHBPAzJzYqPaZFapg7c/qVvKjr55CQKa8U65hLi3qyUDanHBV1ibl1srhnjhlLOeeYb9czx/r5f2sBVlA4IM4GAADQGwCdASqgAKAAPmEskkakIqGhJXLcOIAMCWduSvfYdZeOQFkR3+H/VziAMlcXf7Qzzl/of6r7APaCKktVWf4TnL4/3CowscqgDb1qsxwH9ydtjT+P//4YHG6va85lek4E8XS76hXJR3fQNdx87gktXqVLr4GW3aKoPyRlIO+Ic6hkw+oP4IwLohcHPH1g9FHdu8axdHeiOTjN51iZIEivrJGKpvWDyWsCZWU38RzFnP0hCy1RCq4AoGOr0Js/+DGes4njZRzVQm0zPgeLu23CVOqfiQeu9VAnAuSL+4rauAxO8PS8LIAA/n0X/ri5sQJv1ZX183AEZ2yBIq+oAAADlv7EK2+6qTC49+GGxdhnAw6mxoih2P9xR/Ti57oxCXaQIHyBGybcwe0HMvsxaJ9U4cxWq6dX07OfV6/QNa+v8WXmcDoE9HGTdBvFAGSP8inXOVe5ee4sJ88UJqCfTeABqwLoWNgoBf8DD7SWO5HUOKifMqcv3XqwZZVtTZbPf3Bk14aJVASJICygnvvbRccwLV58RZxzDEwddrZyHYM9wd4Tep/8qHdrx+4HnncmvxFa3TEwftCHmYCyshOi9geugpD9cS40fA0forPxVt2O2B5M5CySTD04yoem88gnWeGTVkrzpGkAUqTE7XEbwmGUrJtQNq1feymQS1nUuXE9ZMO/HSxUCB0BKuGtA4cDGPHl7BqJ/cDnNqAQvJoZJ2d2xdNi/YQbxTQ1AduUWlnX4JqBbHUvovYM42zXhH64jYw87ari8i1NOgEfNVNQ9GAMGMEVMOmtrgfDvyAt9X2fvvwcgDIv5aKcpw9TDR7hTktJcZRBnzV6uZIK3pXaV2zC5wH9l+m29u+HkiF/ROimMyBPbSgIhTq1cfbFI5UW9OCB03jdOqzb8waPltkiL7pVx2k7JZArI178XDGAfcyHQao47MDhXc7C+dEoRxubtcxidAzMUQBsyOLlc28Uhm6qT+Pzuo6YCK6Nr84nYcFGk415hcA81fDbjpK/UZDgYBwDtDVufeS/8Kkn2MB7ewLmx/s8J+q8xOt0W31RNjj+/Po0Vvk3mKs3SsvJVnNKcDSaGxVLX6UFH4D37ibyT/0UR05jxYHB5jbQSYktvEsdrLjHgkDro8y1ebC24ifX9igHHVzsaixd0tPLvhBfFT4YTuHoBJAV0Na9YwGIeqY0kQogKGdEFlh4GfoohxHxdq9OAidJE1KE1ndAbbrj2chVbkkxeQ+gz7YLMfln8gFaOiOsz61OS4Q2pXFIF2CKrfAMkVMn0P7wtQc51k7sWBnCWijSnmhn6B53JT1iS5w7iQ80MIqKQpxGH3dWKg0JxTNq1ORDDpBE/1RtgtZfx9Ia51aI6ZLFeMWQYNKITfDkxmWHgtPPgiG1RxQQUQX39LGAdzahTYDo3gF2KgR2o/YRbsa5+uqDR+SlcCL2nfzkajN6SFVv6XpIIVqXGCCtz44R3qnzXNNCLPRw+Dre1WEGhLThsBQfad0Mg0by7HG+HIUTOXmWZvE4/ed5yyLw6DKacJwZv9izmjC0KO/sBLQMeDIKFCb/HOoNnyF6mRGCIwLF34hH6WZMcehGKlwQEH9SEe8ryTvXuN5gNRZAvUOtUP7vOBDpMEk3AiE2j+ndtobc+jdPrC/GaWTZdG4PDAfOYxGDiryP/XwIB94nzg1xNjgSu0S6xtEvhCgeZZuXGNpz9LBFr/nenIY0aygn3MYnNAGuwwvK66FPOVxiLAeCNlp5KiUoDn4hK9yd9sdH7D8jt89o2Fck3M8bSoXOM8NqOsRR6oiPiS3qDT6yOu155D+VR31dPPmATUvEJVrGE1qjS1NCILDvX5OMHfWS4bhjCcgtXSy64vEnHTdIfWETgdzibKfRMWBQqLJaSZJ6AABtl1l+PBtvOz+DKuCn+XfIPW9j1m8+oWcaXj6ucHMwd27IWuVARndgwxQenAQHhFHf18uFnGi/J71GEaTyZmwf22Zk9l7pWLMzB/02gsc9EMFJnsS2qMLW90P1g7dthwfixyw0xpakh5bMCc4POnikUYobRpYZgBW3RwbNijpAZT29Vr8ct7P0k3Rm6VMkv0BsdUbXnVSGIUk8hY4LSBLUdfNHE7GcBRm3UoY19Wm528duF0jNWHBp7S9zCrEH1MoKEmv9bGd/EC2uTH0nrbMgbGfFEUEqw6aYPwWICtzXXrsSAF1akASnRkflfPFUEozdKGbgbLXeRorIj5l/hLvLvsoUexnHNl+7Qw8auF6Z2zGE7ZUlrUVafWT17xEJO7y6Vy1rgB3gsd3Lw4q5CH+wML6ZqUAAAAAAAAAAAA=="
 };
 
-// src/statblocks/postRollRules.ts
-function createDefaultPostRollRule(type, id) {
-  switch (type) {
-    case "success-count":
-      return { id, type, when: { operator: ">=", value: 6 }, successesPerDie: 1 };
-    case "cancel-successes":
-      return { id, type, successWhen: { operator: ">=", value: 6 }, failureWhen: { operator: "=", value: 1 }, successesPerSuccess: 1, cancelsPerFailure: 1 };
-    case "matching-sets":
-      return { id, type, matchSize: 2, face: null, successesPerSet: 1 };
-    case "sum-combination":
-      return { id, type, target: 10, successesPerGroup: 1 };
-    case "total-threshold":
-      return { id, type, target: 10, step: 4, successesPerStep: 1 };
-    case "highest-lowest":
-      return { id, type, pick: "highest", when: { operator: ">=", value: 6 }, successes: 1 };
-    case "sequence":
-      return { id, type, length: 3, direction: "ascending", successesPerSequence: 1 };
-  }
-}
-var MAX_RULES = 12;
-var MAX_TARGET = 1e5;
-var MAX_SUCCESS_VALUE = 1e3;
-function isRecord13(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-function isInt(value, min, max) {
-  return Number.isSafeInteger(value) && Number(value) >= min && Number(value) <= max;
-}
-function isComparison(value) {
-  return isRecord13(value) && ["=", "<", "<=", ">", ">="].includes(String(value.operator)) && isInt(value.value, 0, MAX_TARGET);
-}
-function isPostRollRules(value) {
-  if (!Array.isArray(value) || value.length > MAX_RULES) return false;
-  const ids = /* @__PURE__ */ new Set();
-  for (const raw of value) {
-    if (!isRecord13(raw) || typeof raw.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(raw.id) || ids.has(raw.id)) return false;
-    ids.add(raw.id);
-    switch (raw.type) {
-      case "success-count":
-        if (!isComparison(raw.when) || !isInt(raw.successesPerDie, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      case "cancel-successes":
-        if (!isComparison(raw.successWhen) || !isComparison(raw.failureWhen) || !isInt(raw.successesPerSuccess, 1, MAX_SUCCESS_VALUE) || !isInt(raw.cancelsPerFailure, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      case "matching-sets":
-        if (!isInt(raw.matchSize, 2, 20) || raw.face !== null && !isInt(raw.face, 1, MAX_TARGET) || !isInt(raw.successesPerSet, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      case "sum-combination":
-        if (!isInt(raw.target, 1, MAX_TARGET) || !isInt(raw.successesPerGroup, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      case "total-threshold":
-        if (!isInt(raw.target, 0, MAX_TARGET) || !isInt(raw.step, 1, MAX_TARGET) || !isInt(raw.successesPerStep, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      case "highest-lowest":
-        if (raw.pick !== "highest" && raw.pick !== "lowest" || !isComparison(raw.when) || !isInt(raw.successes, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      case "sequence":
-        if (!isInt(raw.length, 2, 20) || raw.direction !== "ascending" && raw.direction !== "descending" || !isInt(raw.successesPerSequence, 1, MAX_SUCCESS_VALUE)) return false;
-        break;
-      default:
-        return false;
-    }
-  }
-  return true;
-}
-
 // src/templates/fieldCategoryModel.ts
 var FIELD_CATEGORY_TYPES = {
   values: ["number", "rating", "dice", "counters"],
@@ -15795,7 +17805,9 @@ var POST_ROLL_RULE_TYPES = [
   { value: "sum-combination", label: "Dice combinations by sum" },
   { value: "total-threshold", label: "Total sum / raises" },
   { value: "highest-lowest", label: "Highest or lowest die" },
-  { value: "sequence", label: "Number sequences" }
+  { value: "sequence", label: "Number sequences" },
+  { value: "critical-outcomes", label: "Critical successes and failures" },
+  { value: "result-modifier", label: "Result modifier" }
 ];
 var COMPARISON_OPTIONS = [
   { value: "=", label: "=" },
@@ -15804,34 +17816,874 @@ var COMPARISON_OPTIONS = [
   { value: ">", label: ">" },
   { value: ">=", label: ">=" }
 ];
+var postRollEditorCollapseState = /* @__PURE__ */ new WeakMap();
+var postRollRuleCollapseState = /* @__PURE__ */ new WeakMap();
+var postRollGroupOpenState = /* @__PURE__ */ new WeakMap();
+var postRollGroupSaveState = /* @__PURE__ */ new WeakMap();
+function postRollGroupsForField(field) {
+  return isPostRollDieGroups(field.postRollGroups) ? field.postRollGroups : [];
+}
 function postRollRulesForField(field) {
-  return isPostRollRules(field.postRollRules) ? field.postRollRules : [];
+  return isPostRollRules(field.postRollRules, postRollGroupsForField(field)) ? field.postRollRules : [];
+}
+function postRollRuleDefinitionsForField(field) {
+  if (!Array.isArray(field.postRollRules)) return [];
+  return field.postRollRules.filter((rule) => isRecord4(rule) && typeof rule.id === "string");
+}
+function parsePostRollGroupList(value, kind) {
+  const text4 = value.trim();
+  if (!text4) return void 0;
+  const parts = text4.split(",").map((item) => item.trim()).filter(Boolean);
+  if (parts.length > 16) throw new Error("A group selector can contain at most 16 entries.");
+  if (kind === "number") {
+    const values = parts.map(Number);
+    if (values.some((entry) => !Number.isSafeInteger(entry) || entry < 2 || entry > 1e3) || new Set(values).size !== values.length) {
+      throw new Error("Die sizes must be unique whole numbers from 2 to 1000.");
+    }
+    return values;
+  }
+  const normalized = parts.map((entry) => entry.slice(0, 40));
+  if (normalized.some((entry) => !entry) || new Set(normalized.map((entry) => entry.toLocaleLowerCase())).size !== normalized.length) {
+    throw new Error("Group names and labels must be non-empty and unique.");
+  }
+  return normalized;
+}
+function createPostRollGroupExpressionEditor(initial, language, rules, context) {
+  const panel = el("div", "statblock-forge__post-roll-group-expression");
+  const enabled = el("input", "statblock-forge__checkbox");
+  enabled.type = "checkbox";
+  enabled.checked = initial !== void 0;
+  panel.append(labeledControl(translateForgeText("Use a membership expression", language), enabled));
+  const body = el("div", "statblock-forge__post-roll-group-expression-body");
+  const expression = el("textarea", "statblock-forge__post-roll-expression-input");
+  expression.rows = 4;
+  expression.spellcheck = false;
+  expression.placeholder = 'die.value >= 8 && (ruleResult("rule-id") >= 2 || ruleOutcome("rule-id", "critical-success"))';
+  expression.value = initial ?? "";
+  const detail = el("small", "statblock-forge__detail", translateForgeText(
+    'Safe formula: die.value, die.index, die.sides, die.min, die.label, die.name, fieldValue("numeric-field-key") for Number/Rating Fields; arithmetic, comparisons, &&, ||, !, parentheses, ternaries and floor/ceil/round/abs/min/max. Earlier rules: ruleResult("id"), ruleSelected("id"), ruleConsumed("id"), ruleOutcome("id", "critical-success"), ruleGroupCount("matching-set-rule-id", "hunger") to count a label in the current matching set, and the Count variants. Group statistics: groupCount, groupSum, groupAvg, groupMedian, groupMin, groupMax, groupContains. Set operations: groupIntersectionCount, groupUnionCount, groupDifferenceCount, groupSymmetricDifferenceCount, groupIntersectionSum, groupUnionSum, and groupDifferenceSum.',
+    language
+  ));
+  body.append(labeledControl(translateForgeText("Membership expression", language), expression), detail);
+  const availableRules = el("div", "statblock-forge__post-roll-expression-rule-references");
+  availableRules.append(el("small", "statblock-forge__detail", translateForgeText(
+    "Available Rule IDs. Copy the exact ID into ruleResult() or ruleSelected(). Referenced rules must appear before every rule that uses this group.",
+    language
+  )));
+  if (rules.length === 0) {
+    availableRules.append(el("small", "statblock-forge__detail", translateForgeText("Create the prerequisite rules first; their IDs will appear here.", language)));
+  } else {
+    rules.forEach((rule, index) => {
+      availableRules.append(postRollReferenceIdControl(rule.id, `Rule ${index + 1} ID`, context, language));
+    });
+  }
+  const ruleReferencesDisclosure = el("details", "statblock-forge__post-roll-reference-disclosure");
+  ruleReferencesDisclosure.append(el("summary", "", `${translateForgeText("Rule references", language)} (${rules.length})`), availableRules);
+  body.append(ruleReferencesDisclosure);
+  const numericFields = context.template.fields.filter((field) => field.type === "number" || field.type === "rating");
+  const availableFields = el("div", "statblock-forge__post-roll-expression-rule-references");
+  availableFields.append(el("small", "statblock-forge__detail", translateForgeText('Available numeric Field keys. Use fieldValue("key") to read the value captured when the roll is made.', language)));
+  if (numericFields.length === 0) availableFields.append(el("small", "statblock-forge__detail", translateForgeText("This Template has no Number or Rating Fields.", language)));
+  else numericFields.forEach((field) => availableFields.append(postRollReferenceIdControl(field.key, field.label || field.key, context, language)));
+  const fieldReferencesDisclosure = el("details", "statblock-forge__post-roll-reference-disclosure");
+  fieldReferencesDisclosure.append(el("summary", "", `${translateForgeText("Field references", language)} (${numericFields.length})`), availableFields);
+  body.append(fieldReferencesDisclosure);
+  panel.append(body);
+  const refresh = () => {
+    body.hidden = !enabled.checked;
+    expression.disabled = !enabled.checked;
+  };
+  enabled.addEventListener("change", refresh);
+  refresh();
+  return {
+    element: panel,
+    getValue: () => {
+      if (!enabled.checked) return void 0;
+      const value = expression.value.trim();
+      if (!value) throw new Error("Enter a membership expression or disable the expression filter.");
+      if (value.length > 500) throw new Error("Membership expressions are limited to 500 characters.");
+      return value;
+    }
+  };
+}
+function createPostRollGroupResultConditionEditor(initial, language) {
+  const panel = el("div", "statblock-forge__post-roll-group-condition");
+  const enabled = el("input", "statblock-forge__checkbox");
+  enabled.type = "checkbox";
+  enabled.checked = initial !== void 0;
+  panel.append(labeledControl(translateForgeText("Filter by die result", language), enabled));
+  const body = el("div", "statblock-forge__post-roll-group-condition-body");
+  const join = selectInput(
+    initial && !("operator" in initial) ? initial.join : "all",
+    [
+      { value: "all", label: translateForgeText("Match all conditions (AND)", language) },
+      { value: "any", label: translateForgeText("Match any condition (OR)", language) }
+    ]
+  );
+  const joinControl = labeledControl(translateForgeText("Combine conditions", language), join);
+  body.append(joinControl);
+  const rows = el("div", "statblock-forge__post-roll-group-condition-rows");
+  body.append(rows);
+  const add = button(translateForgeText("Add condition", language), () => {
+    if (conditionRows.length >= 8) return;
+    addConditionRow({ operator: ">=", value: 1 });
+    refresh();
+  }, true);
+  body.append(add);
+  panel.append(body);
+  const initialConditions = initial ? "operator" in initial ? [initial] : initial.conditions : [{ operator: ">=", value: 1 }];
+  const conditionRows = [];
+  const addConditionRow = (condition) => {
+    const row = el("div", "statblock-forge__post-roll-group-condition-row");
+    const operator = selectInput(condition.operator, COMPARISON_OPTIONS.map((item) => ({ value: item.value, label: item.label })));
+    const value = inputText(String(condition.value), translateForgeText("Die result", language));
+    const remove = button(translateForgeText("Remove condition", language), () => {
+      const index = conditionRows.findIndex((item) => item.row === row);
+      if (index >= 0) conditionRows.splice(index, 1);
+      if (!conditionRows.length) addConditionRow({ operator: ">=", value: 1 });
+      refresh();
+    }, true);
+    row.append(labeledControl(translateForgeText("Comparison", language), operator), labeledControl(translateForgeText("Die result", language), value), remove);
+    conditionRows.push({ operator, value, row });
+    rows.append(row);
+  };
+  const refresh = () => {
+    body.hidden = !enabled.checked;
+    joinControl.hidden = conditionRows.length < 2;
+    add.disabled = conditionRows.length >= 8;
+    for (const item of conditionRows) item.row.hidden = !enabled.checked;
+  };
+  initialConditions.slice(0, 8).forEach(addConditionRow);
+  if (initialConditions.length > 1 && initial && !("operator" in initial)) join.value = initial.join;
+  enabled.addEventListener("change", refresh);
+  refresh();
+  return {
+    element: panel,
+    getValue: () => {
+      if (!enabled.checked) return void 0;
+      const conditions = conditionRows.map((item) => {
+        const parsed = Number(item.value.value.trim());
+        if (!Number.isSafeInteger(parsed) || parsed < -1e5 || parsed > 1e5) {
+          throw new Error("Dynamic group conditions require whole-number results between -100000 and 100000.");
+        }
+        return { operator: item.operator.value, value: parsed };
+      });
+      return conditions.length === 1 ? conditions[0] : { join: join.value, conditions };
+    }
+  };
+}
+var POST_ROLL_GROUP_SOURCE_MODES = [
+  { value: "selected", label: "Selected dice" },
+  { value: "not-selected", label: "Dice not selected" },
+  { value: "die-outcome", label: "Per-die outcome" },
+  { value: "rule-result", label: "Aggregate rule result" }
+];
+var POST_ROLL_GROUP_SOURCE_OUTCOMES = [
+  { value: "matched", label: "Matched" },
+  { value: "not-matched", label: "Not matched" },
+  { value: "success", label: "Success" },
+  { value: "failure", label: "Failure" },
+  { value: "success-and-failure", label: "Matched both conditions" },
+  { value: "grouped", label: "Grouped" },
+  { value: "not-grouped", label: "Not grouped" },
+  { value: "not-selected", label: "Not selected" },
+  { value: "selected", label: "Selected" },
+  { value: "below-threshold", label: "Below threshold" },
+  { value: "critical-success", label: "Critical success" },
+  { value: "critical-failure", label: "Critical failure" },
+  { value: "group-excluded", label: "Outside selected group" },
+  { value: "group-condition-excluded", label: "Outside dynamic result condition" },
+  { value: "group-source-excluded", label: "Outside previous-rule membership source" },
+  { value: "group-expression-excluded", label: "Outside group membership expression" },
+  { value: "filtered-out", label: "Filtered out" },
+  { value: "neutral", label: "Neutral" }
+];
+function createPostRollGroupSourceEditor(initial, rules, groups, currentGroupId, language) {
+  const panel = el("div", "statblock-forge__post-roll-group-condition statblock-forge__post-roll-group-source");
+  const enabled = el("input", "statblock-forge__checkbox");
+  enabled.type = "checkbox";
+  enabled.checked = initial !== void 0;
+  enabled.disabled = false;
+  panel.append(labeledControl(translateForgeText("Derive membership from earlier rules or groups", language), enabled));
+  const body = el("div", "statblock-forge__post-roll-group-condition-body");
+  const tree = el("div", "statblock-forge__post-roll-group-source-tree");
+  const rootJoin = el("div", "statblock-forge__post-roll-group-source-root-actions");
+  body.append(tree, rootJoin);
+  panel.append(body);
+  const defaultRuleSource = () => ({
+    ruleId: rules[0]?.id ?? "",
+    mode: "die-outcome",
+    outcomes: ["success", "critical-success"]
+  });
+  const defaultGroupReference = () => ({
+    groupId: availableGroupReferences()[0]?.id ?? ""
+  });
+  const defaultSourceLeaf = () => rules.length ? defaultRuleSource() : defaultGroupReference();
+  let root = initial ? JSON.parse(JSON.stringify(initial)) : rules.length ? defaultRuleSource() : availableGroupReferences().length ? defaultGroupReference() : void 0;
+  function dependsOn(groupId, targetId, visited = /* @__PURE__ */ new Set()) {
+    if (groupId === targetId) return true;
+    if (visited.has(groupId)) return false;
+    const nextVisited = new Set(visited);
+    nextVisited.add(groupId);
+    const group = groups.find((item) => item.id === groupId);
+    return [...postRollDieGroupSourceGroupIds(group?.source), ...postRollDieGroupExpressionGroupIds(group?.expression)].some((dependency) => dependsOn(dependency, targetId, nextVisited));
+  }
+  function availableGroupReferences() {
+    return groups.filter((candidate) => candidate.id !== currentGroupId && (!currentGroupId || !dependsOn(candidate.id, currentGroupId)));
+  }
+  enabled.disabled = rules.length === 0 && availableGroupReferences().length === 0;
+  function countNodes(node2) {
+    if (!node2) return 0;
+    if ("clauses" in node2) return 1 + node2.clauses.reduce((total, child) => total + countNodes(child), 0);
+    return 1;
+  }
+  const ruleOptions = [
+    { value: "", label: translateForgeText("Choose source rule", language) },
+    ...rules.map((rule, index) => ({
+      value: rule.id,
+      label: `${translateForgeText("Rule", language)} ${index + 1} \u2014 ${translateForgeText(POST_ROLL_RULE_TYPES.find((item) => item.value === rule.type)?.label ?? rule.type, language)}`
+    }))
+  ];
+  const groupOptions = () => [
+    { value: "", label: translateForgeText("Choose named group", language) },
+    ...availableGroupReferences().map((group) => ({ value: group.id, label: group.name }))
+  ];
+  const addRootToComposite = (join, child) => {
+    if (!root) root = child;
+    else root = { join, clauses: [root, child] };
+    renderTree();
+  };
+  const renderRuleSource = (node2, container) => {
+    const row = el("div", "statblock-forge__post-roll-group-source-row");
+    const ruleSelect = selectInput(node2.ruleId, ruleOptions);
+    const modeSelect = selectInput(node2.mode, POST_ROLL_GROUP_SOURCE_MODES.map((item) => ({
+      value: item.value,
+      label: translateForgeText(item.label, language)
+    })));
+    row.append(
+      labeledControl(translateForgeText("Source rule", language), ruleSelect),
+      labeledControl(translateForgeText("Membership source", language), modeSelect)
+    );
+    ruleSelect.addEventListener("change", () => {
+      node2.ruleId = ruleSelect.value;
+    });
+    modeSelect.addEventListener("change", () => {
+      node2.mode = modeSelect.value;
+      if (node2.mode === "die-outcome") {
+        node2.outcomes = node2.outcomes?.length ? node2.outcomes : ["success", "critical-success"];
+        delete node2.condition;
+      } else if (node2.mode === "rule-result") {
+        node2.condition = node2.condition ?? { operator: ">=", value: 1 };
+        delete node2.outcomes;
+      } else {
+        delete node2.outcomes;
+        delete node2.condition;
+      }
+      renderTree();
+    });
+    if (node2.mode === "die-outcome") {
+      const outcomesPanel = el("div", "statblock-forge__post-roll-group-source-outcomes");
+      outcomesPanel.append(el("strong", "", translateForgeText("Include per-die outcomes", language)));
+      const selectedOutcomes = new Set(node2.outcomes ?? []);
+      for (const outcome of POST_ROLL_GROUP_SOURCE_OUTCOMES) {
+        const checkbox = el("input", "statblock-forge__checkbox");
+        checkbox.type = "checkbox";
+        checkbox.checked = selectedOutcomes.has(outcome.value);
+        checkbox.addEventListener("change", () => {
+          const next = new Set(node2.outcomes ?? []);
+          if (checkbox.checked) next.add(outcome.value);
+          else next.delete(outcome.value);
+          node2.outcomes = [...next];
+        });
+        outcomesPanel.append(labeledControl(translateForgeText(outcome.label, language), checkbox));
+      }
+      row.append(outcomesPanel);
+    } else if (node2.mode === "rule-result") {
+      const aggregatePanel = el("div", "statblock-forge__post-roll-group-source-aggregate");
+      const condition = node2.condition ?? { operator: ">=", value: 1 };
+      const conditionOperator = selectInput(condition.operator, COMPARISON_OPTIONS.map((item) => ({ value: item.value, label: item.label })));
+      const conditionValue = numberInput(typeof condition.value === "number" ? condition.value : 1, -1e5, 1e5);
+      conditionOperator.addEventListener("change", () => {
+        node2.condition = { operator: conditionOperator.value, value: Number(conditionValue.value) };
+      });
+      conditionValue.addEventListener("change", () => {
+        node2.condition = { operator: conditionOperator.value, value: Number(conditionValue.value) };
+      });
+      aggregatePanel.append(
+        labeledControl(translateForgeText("Previous rule result condition", language), conditionOperator),
+        labeledControl(translateForgeText("Compare result against", language), conditionValue)
+      );
+      row.append(aggregatePanel);
+    }
+    container.append(row);
+  };
+  const renderNode = (node2, container, depth) => {
+    if ("ruleId" in node2) {
+      const card2 = el("div", "statblock-forge__post-roll-group-source-leaf");
+      card2.append(el("strong", "", translateForgeText("Rule membership condition", language)));
+      renderRuleSource(node2, card2);
+      container.append(card2);
+      return;
+    }
+    if ("groupId" in node2) {
+      const card2 = el("div", "statblock-forge__post-roll-group-source-leaf");
+      const reference = selectInput(node2.groupId, groupOptions());
+      reference.addEventListener("change", () => {
+        node2.groupId = reference.value;
+      });
+      card2.append(
+        el("strong", "", translateForgeText("Named group membership", language)),
+        labeledControl(translateForgeText("Include members of group", language), reference)
+      );
+      container.append(card2);
+      return;
+    }
+    const card = el("div", `statblock-forge__post-roll-group-source-node${depth ? " is-nested" : ""}`);
+    const header = el("div", "statblock-forge__post-roll-group-source-node-header");
+    const join = selectInput(node2.join, [
+      { value: "all", label: translateForgeText("Match all (AND)", language) },
+      { value: "any", label: translateForgeText("Match any (OR)", language) }
+    ]);
+    join.addEventListener("change", () => {
+      node2.join = join.value;
+    });
+    header.append(labeledControl(translateForgeText("Combine membership sources", language), join));
+    card.append(el("small", "statblock-forge__detail", translateForgeText("Nested AND/OR expressions can combine rule results and other named groups.", language)));
+    card.append(header);
+    const children = el("div", "statblock-forge__post-roll-group-source-children");
+    node2.clauses.forEach((child, index) => {
+      const childWrap = el("div", "statblock-forge__post-roll-group-source-child");
+      renderNode(child, childWrap, depth + 1);
+      const remove = button(translateForgeText("Remove condition", language), () => {
+        if (node2.clauses.length > 2) {
+          node2.clauses.splice(index, 1);
+          renderTree();
+        }
+      }, true);
+      remove.disabled = node2.clauses.length <= 2;
+      childWrap.append(remove);
+      children.append(childWrap);
+    });
+    card.append(children);
+    const actions = el("div", "statblock-forge__post-roll-group-source-actions");
+    const addRule = button(translateForgeText("Add rule source", language), () => {
+      if (node2.clauses.length >= 8 || countNodes(root) >= 32) return;
+      node2.clauses.push(defaultRuleSource());
+      renderTree();
+    }, true);
+    const addGroup = button(translateForgeText("Add group reference", language), () => {
+      if (node2.clauses.length >= 8 || countNodes(root) >= 32 || !availableGroupReferences().length) return;
+      node2.clauses.push(defaultGroupReference());
+      renderTree();
+    }, true);
+    const addNestedAll = button(translateForgeText("Add nested AND", language), () => {
+      if (node2.clauses.length >= 8 || countNodes(root) + 3 > 32 || depth >= 3) return;
+      node2.clauses.push({ join: "all", clauses: [defaultSourceLeaf(), defaultSourceLeaf()] });
+      renderTree();
+    }, true);
+    const addNestedAny = button(translateForgeText("Add nested OR", language), () => {
+      if (node2.clauses.length >= 8 || countNodes(root) + 3 > 32 || depth >= 3) return;
+      node2.clauses.push({ join: "any", clauses: [defaultSourceLeaf(), defaultSourceLeaf()] });
+      renderTree();
+    }, true);
+    addGroup.disabled = availableGroupReferences().length === 0;
+    addRule.disabled = rules.length === 0;
+    addNestedAll.disabled = rules.length === 0 && availableGroupReferences().length === 0;
+    addNestedAny.disabled = addNestedAll.disabled;
+    actions.append(addRule, addGroup, addNestedAll, addNestedAny);
+    card.append(actions);
+    container.append(card);
+  };
+  const renderTree = () => {
+    tree.replaceChildren();
+    rootJoin.replaceChildren();
+    if (!enabled.checked) return;
+    if (root) renderNode(root, tree, 0);
+    else tree.append(el("small", "statblock-forge__detail", translateForgeText("Add at least one previous-rule source or named group reference.", language)));
+    if (root && !("clauses" in root)) {
+      const wrapAll = button(translateForgeText("Wrap in AND group", language), () => addRootToComposite("all", defaultSourceLeaf()), true);
+      const wrapAny = button(translateForgeText("Wrap in OR group", language), () => addRootToComposite("any", defaultSourceLeaf()), true);
+      const wrapGroup = button(translateForgeText("Combine with named group", language), () => {
+        const reference = defaultGroupReference();
+        if (reference.groupId) addRootToComposite("all", reference);
+      }, true);
+      wrapGroup.disabled = availableGroupReferences().length === 0;
+      wrapAll.disabled = rules.length === 0 && availableGroupReferences().length === 0;
+      wrapAny.disabled = wrapAll.disabled;
+      rootJoin.append(wrapAll, wrapAny, wrapGroup);
+    }
+  };
+  const refresh = () => {
+    body.hidden = !enabled.checked;
+    renderTree();
+  };
+  enabled.addEventListener("change", refresh);
+  refresh();
+  return {
+    element: panel,
+    getValue: () => {
+      if (!enabled.checked) return void 0;
+      if (!root) throw new Error("Add at least one previous-rule source or named group reference.");
+      return JSON.parse(JSON.stringify(root));
+    }
+  };
+}
+async function copyPostRollReferenceId(id, context, language) {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(id);
+    } else {
+      const temporaryInput = document.createElement("textarea");
+      temporaryInput.value = id;
+      temporaryInput.setAttribute("readonly", "");
+      temporaryInput.style.position = "fixed";
+      temporaryInput.style.opacity = "0";
+      document.body.append(temporaryInput);
+      temporaryInput.select();
+      const copied = document.execCommand("copy");
+      temporaryInput.remove();
+      if (!copied) throw new Error("Clipboard copy was rejected.");
+    }
+    context.showNotice(translateForgeText("Copied ID to clipboard.", language));
+  } catch {
+    context.showNotice(translateForgeText("Could not copy ID to clipboard.", language));
+  }
+}
+function postRollReferenceIdControl(id, label, context, language) {
+  const row = el("div", "statblock-forge__post-roll-id-control");
+  const value = el("code", "statblock-forge__post-roll-id-value", id);
+  value.title = id;
+  const copy = button(translateForgeText("Copy ID", language), () => {
+    void copyPostRollReferenceId(id, context, language);
+  }, true);
+  copy.title = `${translateForgeText("Copy ID", language)}: ${id}`;
+  copy.setAttribute("aria-label", `${translateForgeText("Copy ID", language)} \u2014 ${label} ${id}`);
+  row.append(el("small", "statblock-forge__post-roll-id-label", translateForgeText(label, language)), value, copy);
+  return row;
+}
+function postRollReferenceIdDisclosure(id, label, context, language) {
+  const disclosure = el("details", "statblock-forge__post-roll-reference-disclosure");
+  disclosure.append(el("summary", "", translateForgeText("Reference ID", language)));
+  disclosure.append(postRollReferenceIdControl(id, label, context, language));
+  return disclosure;
+}
+function postRollRuleHasReference(rule, ruleId) {
+  const visit = (value) => {
+    if (Array.isArray(value)) return value.some(visit);
+    if (value === null || typeof value !== "object") return false;
+    const record2 = value;
+    if (record2.ruleResult === ruleId || record2.targetRuleId === ruleId) return true;
+    if (typeof record2.expression === "string" && postRollDieGroupExpressionRuleIds(record2.expression).includes(ruleId)) return true;
+    return Object.values(record2).some(visit);
+  };
+  return visit(rule);
+}
+function postRollGroupReferencesGroup(rootGroupId, targetGroupId, groups, visited = /* @__PURE__ */ new Set()) {
+  if (rootGroupId === targetGroupId) return true;
+  if (visited.has(rootGroupId)) return false;
+  const group = groups.find((item) => item.id === rootGroupId);
+  if (!group) return false;
+  const nextVisited = new Set(visited);
+  nextVisited.add(rootGroupId);
+  const references = [
+    ...postRollDieGroupExpressionGroupIds(group.expression),
+    ...postRollDieGroupSourceGroupIds(group.source)
+  ];
+  return references.some((id) => postRollGroupReferencesGroup(id, targetGroupId, groups, nextVisited));
+}
+function postRollGroupValidationError(rules, groups, groupId) {
+  if (!isPostRollDieGroups(groups)) return "The dice group configuration is invalid. Check its expression and filters.";
+  const dependencies = postRollDieGroupDependencyRuleIds(groupId, groups);
+  const positions = new Map(rules.map((rule, index) => [rule.id, index]));
+  const missing = dependencies.filter((id) => !positions.has(id));
+  if (missing.length > 0) {
+    return `Unknown Rule ID(s): ${missing.join(", ")}. Use Copy ID on the corresponding rule card.`;
+  }
+  const consumers = rules.flatMap((rule, index) => rule.groupId && postRollGroupReferencesGroup(rule.groupId, groupId, groups) ? [index] : []);
+  if (consumers.length > 0) {
+    const firstConsumer = Math.min(...consumers);
+    const later = dependencies.filter((id) => (positions.get(id) ?? -1) >= firstConsumer);
+    if (later.length > 0) {
+      return `Referenced rules must appear before the first rule that uses this group: ${later.join(", ")}.`;
+    }
+  }
+  if (!isPostRollRules(rules, groups)) {
+    return "The group is invalid. Check that its Rule IDs exist and that referenced rules are placed before rules using this group.";
+  }
+  return null;
 }
 function renderPostRollRulesEditor(context, field) {
   const language = contextLanguage(context);
   const section2 = el("section", "statblock-forge__post-roll-rules");
+  const collapseState = postRollEditorCollapseState.get(field) ?? { rules: false, groups: false };
+  postRollEditorCollapseState.set(field, collapseState);
   const heading = el("div", "statblock-forge__post-roll-heading");
   heading.append(el("h4", "", translateForgeText("Post-Roll Rules", language)));
-  const add = button(translateForgeText("Add rule", language), () => {
-    const rules2 = postRollRulesForField(field);
-    if (rules2.length >= 12) {
-      context.renderPreviewOnly();
-      return;
-    }
-    const id = `postroll-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    field.postRollRules = [...rules2, createDefaultPostRollRule("success-count", id)];
-    context.render();
-  }, true);
-  add.disabled = postRollRulesForField(field).length >= 12;
-  heading.append(add);
   section2.append(heading);
-  section2.append(el("small", "statblock-forge__detail", translateForgeText(
-    "Rules are evaluated after the dice finish rolling. They use individual die results and are included in the GM-approved Template.",
+  const groupPanel = el("div", "statblock-forge__post-roll-groups");
+  const groupHeading = el("div", "statblock-forge__post-roll-section-heading");
+  const groupCount = postRollGroupsForField(field).length;
+  groupHeading.append(el("strong", "", `${translateForgeText("Named dice groups", language)} (${groupCount})`));
+  const groupContent = el("div", "statblock-forge__post-roll-section-content");
+  const groupToggle = button("", () => {
+    collapseState.groups = !collapseState.groups;
+    groupContent.hidden = collapseState.groups;
+    groupToggle.textContent = translateForgeText(collapseState.groups ? "Expand groups" : "Collapse groups", language);
+    groupToggle.setAttribute("aria-expanded", String(!collapseState.groups));
+  }, true);
+  groupToggle.textContent = translateForgeText(collapseState.groups ? "Expand groups" : "Collapse groups", language);
+  groupToggle.setAttribute("aria-expanded", String(!collapseState.groups));
+  groupHeading.append(groupToggle);
+  groupPanel.append(groupHeading, groupContent);
+  groupContent.hidden = collapseState.groups;
+  groupContent.append(el("small", "statblock-forge__detail", translateForgeText(
+    "Create reusable subsets of this roll. Rules can target one group or the whole pool. Groups may overlap; consuming a die removes it from every later group.",
     language
   )));
+  groupContent.append(el("small", "statblock-forge__detail", translateForgeText(
+    "Saving a group applies it to the current Template draft. Use Save in the editor toolbar to persist the Template file.",
+    language
+  )));
+  const groupNameInput = inputText("", translateForgeText("Group name", language));
+  const groupSidesInput = inputText("", translateForgeText("Die sizes, e.g. 6, 8", language));
+  const groupNamesInput = inputText("", translateForgeText("Die names / notation, e.g. d6, Fire", language));
+  const groupLabelsInput = inputText("", translateForgeText("Die labels, comma-separated", language));
+  const groupResultConditionEditor = createPostRollGroupResultConditionEditor(void 0, language);
+  const groupExpressionEditor = createPostRollGroupExpressionEditor(void 0, language, postRollRuleDefinitionsForField(field), context);
+  const groupSourceEditor = createPostRollGroupSourceEditor(void 0, postRollRuleDefinitionsForField(field), postRollGroupsForField(field), void 0, language);
+  const createGroup = button(translateForgeText("Add dice group", language), () => {
+    const name = groupNameInput.value.trim().slice(0, 40);
+    if (!name) {
+      context.showNotice(translateForgeText("Enter a name for this dice group.", language));
+      return;
+    }
+    if (postRollGroupsForField(field).length >= 8) {
+      context.showNotice(translateForgeText("A Dice Field can have at most 8 named groups.", language));
+      return;
+    }
+    try {
+      const dieSides = parsePostRollGroupList(groupSidesInput.value, "number");
+      const dieNames = parsePostRollGroupList(groupNamesInput.value, "text");
+      const dieLabels = parsePostRollGroupList(groupLabelsInput.value, "text");
+      const resultCondition = groupResultConditionEditor.getValue();
+      const expression = groupExpressionEditor.getValue();
+      const source = groupSourceEditor.getValue();
+      const filter = { ...dieSides ? { dieSides } : {}, ...dieNames ? { dieNames } : {}, ...dieLabels ? { dieLabels } : {} };
+      if (Object.keys(filter).length === 0 && !resultCondition && !source && !expression) throw new Error("Define at least one static filter, die-result condition, membership expression or previous-rule source for this group.");
+      const next = [...postRollGroupsForField(field), {
+        id: `prgroup-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        filter,
+        ...resultCondition ? { resultCondition } : {},
+        ...source ? { source } : {},
+        ...expression ? { expression } : {}
+      }];
+      if (!isPostRollDieGroups(next)) throw new Error("The dice group is invalid or duplicates an existing group. Check the expression syntax and group filters.");
+      const validationError = postRollGroupValidationError(postRollRuleDefinitionsForField(field), next, next[next.length - 1].id);
+      if (validationError) throw new Error(validationError);
+      field.postRollGroups = next;
+      const savedGroups = postRollGroupSaveState.get(field) ?? /* @__PURE__ */ new Map();
+      savedGroups.set(next[next.length - 1].id, "saved");
+      postRollGroupSaveState.set(field, savedGroups);
+      groupNameInput.value = "";
+      groupSidesInput.value = "";
+      groupNamesInput.value = "";
+      groupLabelsInput.value = "";
+      context.render();
+    } catch (error) {
+      context.showNotice(translateForgeText(error instanceof Error ? error.message : "Invalid dice group.", language));
+    }
+  }, true);
+  const groupCreator = el("div", "statblock-forge__post-roll-group-creator");
+  groupCreator.append(
+    labeledControl(translateForgeText("Group name", language), groupNameInput),
+    labeledControl(translateForgeText("Die sizes, e.g. 6, 8", language), groupSidesInput),
+    labeledControl(translateForgeText("Die names / notation, e.g. d6, Fire", language), groupNamesInput),
+    labeledControl(translateForgeText("Die labels, comma-separated", language), groupLabelsInput),
+    groupResultConditionEditor.element,
+    groupExpressionEditor.element,
+    groupSourceEditor.element,
+    createGroup
+  );
+  const groupCreatorDisclosure = el("details", "statblock-forge__post-roll-disclosure statblock-forge__post-roll-group-creator-disclosure");
+  const groupCreatorSummary = el("summary", "", translateForgeText("Create a group", language));
+  groupCreatorDisclosure.open = postRollGroupsForField(field).length === 0;
+  groupCreatorDisclosure.append(groupCreatorSummary, groupCreator);
+  groupContent.append(groupCreatorDisclosure);
+  const groupsList = el("div", "statblock-forge__post-roll-group-list");
+  for (const group of postRollGroupsForField(field)) {
+    const row = el("details", "statblock-forge__post-roll-group-row statblock-forge__post-roll-disclosure");
+    const openGroups = postRollGroupOpenState.get(field) ?? /* @__PURE__ */ new Set();
+    postRollGroupOpenState.set(field, openGroups);
+    row.open = openGroups.has(group.id);
+    row.addEventListener("toggle", () => {
+      if (row.open) openGroups.add(group.id);
+      else openGroups.delete(group.id);
+    });
+    const groupSummary = el("summary", "statblock-forge__post-roll-group-summary");
+    const groupStatus = el("span", "statblock-forge__post-roll-group-status");
+    const groupSaveStates = postRollGroupSaveState.get(field) ?? /* @__PURE__ */ new Map();
+    postRollGroupSaveState.set(field, groupSaveStates);
+    const updateGroupStatus = () => {
+      const dirty = groupSaveStates.get(group.id) === "dirty";
+      groupStatus.textContent = dirty ? `\u2022 ${translateForgeText("Unsaved group edits", language)}` : `\u2713 ${translateForgeText("Group saved in editor", language)}`;
+      groupStatus.classList.toggle("is-dirty", dirty);
+      groupStatus.classList.toggle("is-saved", !dirty);
+    };
+    groupSummary.append(el("strong", "", group.name), groupStatus);
+    updateGroupStatus();
+    row.append(groupSummary, postRollReferenceIdDisclosure(group.id, "Group ID", context, language));
+    const editFields = el("div", "statblock-forge__post-roll-group-edit");
+    const markGroupDirty = () => {
+      groupSaveStates.set(group.id, "dirty");
+      updateGroupStatus();
+    };
+    editFields.addEventListener("input", markGroupDirty);
+    editFields.addEventListener("change", markGroupDirty);
+    editFields.addEventListener("click", (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (target.closest("summary")) return;
+      const clickedButton = target.closest("button");
+      if (!clickedButton) return;
+      if (clickedButton.textContent?.trim() === translateForgeText("Copy ID", language)) return;
+      markGroupDirty();
+    });
+    const editName = inputText(group.name, translateForgeText("Group name", language));
+    const editSides = inputText(group.filter.dieSides?.join(", ") ?? "", translateForgeText("Die sizes, e.g. 6, 8", language));
+    const editNames = inputText(group.filter.dieNames?.join(", ") ?? "", translateForgeText("Die names / notation, e.g. d6, Fire", language));
+    const editLabels = inputText(group.filter.dieLabels?.join(", ") ?? "", translateForgeText("Die labels, comma-separated", language));
+    const editResultCondition = createPostRollGroupResultConditionEditor(group.resultCondition, language);
+    const editExpression = createPostRollGroupExpressionEditor(group.expression, language, postRollRuleDefinitionsForField(field), context);
+    const editSource = createPostRollGroupSourceEditor(group.source, postRollRuleDefinitionsForField(field), postRollGroupsForField(field), group.id, language);
+    editFields.append(
+      labeledControl(translateForgeText("Group name", language), editName),
+      labeledControl(translateForgeText("Die sizes, e.g. 6, 8", language), editSides),
+      labeledControl(translateForgeText("Die names / notation, e.g. d6, Fire", language), editNames),
+      labeledControl(translateForgeText("Die labels, comma-separated", language), editLabels),
+      editResultCondition.element,
+      editExpression.element,
+      editSource.element
+    );
+    const actions = el("div", "statblock-forge__post-roll-group-actions");
+    const saveGroup = button(translateForgeText("Save group", language), () => {
+      try {
+        const name = editName.value.trim().slice(0, 40);
+        const dieSides = parsePostRollGroupList(editSides.value, "number");
+        const dieNames = parsePostRollGroupList(editNames.value, "text");
+        const dieLabels = parsePostRollGroupList(editLabels.value, "text");
+        const resultCondition = editResultCondition.getValue();
+        const expression = editExpression.getValue();
+        const source = editSource.getValue();
+        const filter = { ...dieSides ? { dieSides } : {}, ...dieNames ? { dieNames } : {}, ...dieLabels ? { dieLabels } : {} };
+        if (Object.keys(filter).length === 0 && !resultCondition && !source && !expression) throw new Error("Define at least one static filter, die-result condition, membership expression or previous-rule source for this group.");
+        const next = postRollGroupsForField(field).map((item) => {
+          if (item.id !== group.id) return item;
+          const updated = { ...item, name, filter };
+          if (resultCondition) updated.resultCondition = resultCondition;
+          else delete updated.resultCondition;
+          if (expression) updated.expression = expression;
+          else delete updated.expression;
+          if (source) updated.source = source;
+          else delete updated.source;
+          return updated;
+        });
+        if (!isPostRollDieGroups(next)) throw new Error("The dice group is invalid or duplicates an existing group. Check the expression syntax and group filters.");
+        const validationError = postRollGroupValidationError(postRollRuleDefinitionsForField(field), next, group.id);
+        if (validationError) throw new Error(validationError);
+        field.postRollGroups = next;
+        groupSaveStates.set(group.id, "saved");
+        const openGroups2 = postRollGroupOpenState.get(field) ?? /* @__PURE__ */ new Set();
+        openGroups2.add(group.id);
+        postRollGroupOpenState.set(field, openGroups2);
+        context.showNotice(translateForgeText("Group saved in the current Template draft. Save the Template to persist it to the file.", language));
+        context.render();
+      } catch (error) {
+        context.showNotice(translateForgeText(error instanceof Error ? error.message : "Invalid dice group.", language));
+      }
+    }, true);
+    const referencedByGroups = postRollGroupsForField(field).filter((item) => item.id !== group.id && (postRollDieGroupSourceGroupIds(item.source).includes(group.id) || postRollDieGroupExpressionGroupIds(item.expression).includes(group.id)));
+    const remove = button(translateForgeText("Remove group", language), () => {
+      const affected = postRollRulesForField(field).filter((rule) => rule.groupId === group.id);
+      if (referencedByGroups.length) {
+        context.showNotice(translateForgeText("This group is referenced by another named group. Remove or change those references first.", language));
+        return;
+      }
+      context.confirmDelete(`Dice group \u201C${group.name}\u201D${affected.length ? ` (${affected.length} rule(s) will apply to the whole pool instead)` : ""}`, () => {
+        const existingRules = Array.isArray(field.postRollRules) ? field.postRollRules : [];
+        field.postRollGroups = postRollGroupsForField(field).filter((item) => item.id !== group.id);
+        groupSaveStates.delete(group.id);
+        if (affected.length) field.postRollRules = existingRules.map((rule) => {
+          if (rule.groupId !== group.id) return rule;
+          const next = { ...rule };
+          delete next.groupId;
+          return next;
+        });
+        context.render();
+      });
+    }, true);
+    remove.disabled = referencedByGroups.length > 0;
+    actions.append(saveGroup, remove);
+    row.append(editFields, actions);
+    if (referencedByGroups.length) row.append(el("small", "statblock-forge__detail", translateForgeText("Referenced by: ", language) + referencedByGroups.map((item) => item.name).join(", ")));
+    groupsList.append(row);
+  }
+  if (!groupsList.childElementCount) groupsList.append(el("small", "statblock-forge__detail", translateForgeText("No named groups yet. Rules currently target the whole pool unless a group is selected.", language)));
+  groupContent.append(groupsList);
+  groupContent.querySelectorAll("input").forEach((input) => {
+    input.style.minWidth = "0";
+  });
+  section2.append(groupPanel);
+  const rulesPanel = el("div", "statblock-forge__post-roll-rule-section");
+  const rulesHeading = el("div", "statblock-forge__post-roll-section-heading");
+  const currentRuleCount = postRollRulesForField(field).length;
+  rulesHeading.append(el("strong", "", `${translateForgeText("Rules", language)} (${currentRuleCount})`));
+  const add = button(translateForgeText("Add rule", language), () => {
+    const currentRules = postRollRulesForField(field);
+    if (currentRules.length >= 12) return;
+    const id = `postroll-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    field.postRollRules = [...currentRules, createDefaultPostRollRule("success-count", id)];
+    context.render();
+  }, true);
+  add.disabled = currentRuleCount >= 12;
+  const rulesContent = el("div", "statblock-forge__post-roll-section-content");
+  const rulesToggle = button("", () => {
+    collapseState.rules = !collapseState.rules;
+    rulesContent.hidden = collapseState.rules;
+    rulesToggle.textContent = translateForgeText(collapseState.rules ? "Expand rules" : "Collapse rules", language);
+    rulesToggle.setAttribute("aria-expanded", String(!collapseState.rules));
+  }, true);
+  rulesToggle.textContent = translateForgeText(collapseState.rules ? "Expand rules" : "Collapse rules", language);
+  rulesToggle.setAttribute("aria-expanded", String(!collapseState.rules));
+  rulesHeading.append(add, rulesToggle);
+  rulesPanel.append(rulesHeading, rulesContent);
+  rulesContent.hidden = collapseState.rules;
+  section2.append(rulesPanel);
+  rulesContent.append(el("small", "statblock-forge__detail", translateForgeText(
+    "Rules run from top to bottom. A rule can consume selected dice, and later rules can use its success result as a numeric input.",
+    language
+  )));
+  const layout = context.getLayout();
+  const presetPanel = el("div", "statblock-forge__post-roll-presets");
+  const presetDisclosure = el("details", "statblock-forge__post-roll-disclosure");
+  presetDisclosure.append(el("summary", "", translateForgeText("Reusable rule presets", language)));
+  presetDisclosure.append(presetPanel);
+  presetPanel.append(el("small", "statblock-forge__detail", translateForgeText("Presets are stored with this Template and can be reused by its Dice Fields. Applying a preset replaces the current rules in this Field.", language)));
+  const presets = layout?.postRollPresets ?? [];
+  let selectedPresetId = "";
+  const presetSelect = selectInput(selectedPresetId, [
+    { value: "", label: translateForgeText("Select a saved preset", language) },
+    ...presets.map((preset) => ({ value: preset.id, label: preset.name }))
+  ]);
+  presetSelect.disabled = presets.length === 0;
+  const presetName = inputText("", translateForgeText("Preset name", language));
+  presetSelect.addEventListener("change", () => {
+    selectedPresetId = presetSelect.value;
+    presetName.value = presets.find((preset) => preset.id === selectedPresetId)?.name ?? "";
+  });
+  const presetControls = el("div", "statblock-forge__post-roll-preset-controls");
+  presetControls.append(labeledControl(translateForgeText("Saved preset", language), presetSelect), labeledControl(translateForgeText("Name", language), presetName));
+  presetPanel.append(presetControls);
+  const presetActions = el("div", "statblock-forge__post-roll-preset-actions");
+  const applyPreset = button(translateForgeText("Apply preset", language), () => {
+    const preset = (layout?.postRollPresets ?? []).find((item) => item.id === selectedPresetId);
+    if (!preset) return;
+    field.postRollGroups = clonePostRollDieGroups(preset.groups ?? []);
+    field.postRollRules = clonePostRollRules(preset.rules, preset.groups ?? []);
+    context.render();
+  }, true);
+  applyPreset.disabled = selectedPresetId === "";
+  const savePreset = button(translateForgeText("Save / update preset", language), () => {
+    if (!layout) {
+      context.render();
+      return;
+    }
+    const name = presetName.value.trim().slice(0, 48);
+    const currentRules = postRollRulesForField(field);
+    if (!name) {
+      context.showNotice(translateForgeText("Enter a name for this Post-Roll preset.", language));
+      return;
+    }
+    if (currentRules.length === 0) return;
+    const normalizedName3 = name.toLocaleLowerCase();
+    const existing = (layout.postRollPresets ?? []).find((item) => item.id === selectedPresetId);
+    const duplicate = (layout.postRollPresets ?? []).find((item) => item.name.toLocaleLowerCase() === normalizedName3 && item.id !== existing?.id);
+    if (duplicate) {
+      context.showNotice(translateForgeText("A preset with this name already exists. Select it to update it, or choose another name.", language));
+      return;
+    }
+    const next = {
+      id: existing?.id ?? `pr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      name,
+      rules: clonePostRollRules(currentRules, postRollGroupsForField(field)),
+      ...postRollGroupsForField(field).length ? { groups: clonePostRollDieGroups(postRollGroupsForField(field)) } : {}
+    };
+    const current = layout.postRollPresets ?? [];
+    if (existing) layout.postRollPresets = current.map((item) => item.id === existing.id ? next : item);
+    else if (current.length < 30) layout.postRollPresets = [...current, next];
+    else {
+      context.showNotice(translateForgeText("The maximum of 30 reusable Post-Roll presets has been reached.", language));
+      return;
+    }
+    context.render();
+  }, true);
+  const deletePreset = button(translateForgeText("Delete preset", language), () => {
+    const selected = (layout?.postRollPresets ?? []).find((item) => item.id === selectedPresetId);
+    if (!layout || !selected) return;
+    context.confirmDelete(`Post-Roll preset \u201C${selected.name}\u201D`, () => {
+      layout.postRollPresets = (layout.postRollPresets ?? []).filter((item) => item.id !== selectedPresetId);
+      context.render();
+    });
+  }, true);
+  deletePreset.disabled = !selectedPresetId;
+  presetSelect.addEventListener("change", () => {
+    applyPreset.disabled = selectedPresetId === "";
+    deletePreset.disabled = selectedPresetId === "";
+  });
+  savePreset.disabled = !layout || postRollRulesForField(field).length === 0;
+  presetActions.append(applyPreset, savePreset, deletePreset);
+  presetPanel.append(presetActions);
+  if (!layout) presetPanel.append(el("small", "statblock-forge__hint is-warning", translateForgeText("The Forge layout is not available.", language)));
+  rulesContent.append(presetDisclosure);
+  const builtInPresets = getBuiltInPostRollRulePresets();
+  const builtInPanel = el("div", "statblock-forge__post-roll-presets statblock-forge__post-roll-builtins");
+  const builtInDisclosure = el("details", "statblock-forge__post-roll-disclosure");
+  builtInDisclosure.append(el("summary", "", translateForgeText("Built-in rule patterns", language)));
+  builtInDisclosure.append(builtInPanel);
+  builtInPanel.append(el("small", "statblock-forge__detail", translateForgeText(
+    "Start from a generic mechanic, then adjust its thresholds, grouping, consumption and order. Applying a pattern replaces the rules in this Field.",
+    language
+  )));
+  let selectedBuiltInId = "";
+  const builtInSelect = selectInput("", [
+    { value: "", label: translateForgeText("Choose a rule pattern", language) },
+    ...builtInPresets.map((preset) => ({
+      value: preset.id,
+      label: `${translateForgeText(preset.category === "pools" ? "Dice pools" : preset.category === "groups" ? "Groups" : preset.category === "totals" ? "Totals" : "Sequences", language)} \u2014 ${translateForgeText(preset.name, language)}`
+    }))
+  ]);
+  const builtInDescription = el("small", "statblock-forge__detail", translateForgeText(
+    "Choose a pattern to see what it does.",
+    language
+  ));
+  const applyBuiltIn = button(translateForgeText("Apply built-in pattern", language), () => {
+    const selected = builtInPresets.find((preset) => preset.id === selectedBuiltInId);
+    if (!selected) return;
+    field.postRollRules = clonePostRollRules(selected.rules);
+    context.render();
+  }, true);
+  applyBuiltIn.disabled = true;
+  builtInSelect.addEventListener("change", () => {
+    selectedBuiltInId = builtInSelect.value;
+    const selected = builtInPresets.find((preset) => preset.id === selectedBuiltInId);
+    builtInDescription.textContent = selected ? translateForgeText(selected.description, language) : translateForgeText("Choose a pattern to see what it does.", language);
+    applyBuiltIn.disabled = !selected;
+  });
+  builtInPanel.append(labeledControl(translateForgeText("Rule pattern", language), builtInSelect), builtInDescription, applyBuiltIn);
+  rulesContent.append(builtInDisclosure);
   const rules = postRollRulesForField(field);
   if (rules.length === 0) {
-    section2.append(el("small", "statblock-forge__detail", translateForgeText("No post-roll rules configured.", language)));
+    rulesContent.append(el("small", "statblock-forge__detail", translateForgeText("No post-roll rules configured.", language)));
     return section2;
   }
   const updateRule = (index, updater) => {
@@ -15842,59 +18694,606 @@ function renderPostRollRulesEditor(context, field) {
     field.postRollRules = next;
     context.renderPreviewOnly();
   };
+  const moveRule = (from, to) => {
+    const next = [...postRollRulesForField(field)];
+    if (from < 0 || to < 0 || from >= next.length || to >= next.length) return;
+    [next[from], next[to]] = [next[to], next[from]];
+    if (!isPostRollRules(next, postRollGroupsForField(field))) return;
+    field.postRollRules = next;
+    context.render();
+  };
+  const ruleLabel = (rule) => {
+    const found = POST_ROLL_RULE_TYPES.find((item) => item.value === rule.type);
+    return translateForgeText(found?.label ?? rule.type, language);
+  };
   rules.forEach((rule, index) => {
     const card = el("div", "statblock-forge__post-roll-rule");
     const toolbar = el("div", "statblock-forge__post-roll-rule-toolbar");
-    const typeSelect = selectInput(rule.type, POST_ROLL_RULE_TYPES.map((item) => ({
+    const ruleHeading = el("div", "statblock-forge__post-roll-rule-heading");
+    const ruleControls = el("div", "statblock-forge__post-roll-rule-controls");
+    const title = el("strong", "statblock-forge__post-roll-rule-title", `${translateForgeText("Rule", language)} ${index + 1}`);
+    const ruleBody = el("div", "statblock-forge__post-roll-rule-body");
+    const collapsedRules = postRollRuleCollapseState.get(field) ?? /* @__PURE__ */ new Map();
+    postRollRuleCollapseState.set(field, collapsedRules);
+    const collapseRule = button(translateForgeText(collapsedRules.get(rule.id) ? "Expand rule" : "Collapse rule", language), () => {
+      const collapsed = !collapsedRules.get(rule.id);
+      collapsedRules.set(rule.id, collapsed);
+      ruleBody.hidden = collapsed;
+      collapseRule.textContent = translateForgeText(collapsed ? "Expand rule" : "Collapse rule", language);
+      collapseRule.setAttribute("aria-expanded", String(!collapsed));
+    }, true);
+    collapseRule.setAttribute("aria-expanded", String(!collapsedRules.get(rule.id)));
+    ruleHeading.append(title, postRollReferenceIdDisclosure(rule.id, "Rule ID", context, language), collapseRule);
+    const previousRules = rules.slice(0, index);
+    const eligibleModifierTargets = previousRules.filter((previous) => previous.type !== "result-modifier");
+    const typeOptions = POST_ROLL_RULE_TYPES.filter((item) => item.value !== "result-modifier" || eligibleModifierTargets.length > 0 || rule.type === "result-modifier");
+    const typeSelect = selectInput(rule.type, typeOptions.map((item) => ({
       value: item.value,
       label: translateForgeText(item.label, language)
     })));
     typeSelect.addEventListener("change", () => {
       const nextType = typeSelect.value;
-      updateRule(index, (current) => createDefaultPostRollRule(nextType, current.id));
+      const nextRules = [...postRollRulesForField(field)];
+      const current = nextRules[index];
+      if (!current) return;
+      let replacement;
+      if (nextType === "result-modifier") {
+        const target = previousRules.filter((previous) => previous.type !== "result-modifier").at(-1);
+        replacement = createDefaultPostRollRule(nextType, current.id, target?.id ?? "");
+      } else replacement = createDefaultPostRollRule(nextType, current.id);
+      nextRules[index] = replacement;
+      if (!isPostRollRules(nextRules, postRollGroupsForField(field))) {
+        typeSelect.value = rule.type;
+        context.showNotice(translateForgeText("This type change would invalidate a later rule reference.", language));
+        return;
+      }
+      field.postRollRules = nextRules;
       context.render();
     });
-    toolbar.append(labeledControl(translateForgeText("Rule type", language), typeSelect));
-    toolbar.append(button(translateForgeText("Remove", language), () => {
+    ruleControls.append(labeledControl(translateForgeText("Rule type", language), typeSelect));
+    const reorder = el("div", "statblock-forge__post-roll-rule-actions");
+    const up = button(translateForgeText("Move up", language), () => moveRule(index, index - 1), true);
+    const down = button(translateForgeText("Move down", language), () => moveRule(index, index + 1), true);
+    up.disabled = index === 0 || !isPostRollRules([...rules.slice(0, index - 1), rule, rules[index - 1], ...rules.slice(index + 1)], postRollGroupsForField(field));
+    down.disabled = index >= rules.length - 1 || !isPostRollRules([...rules.slice(0, index), rules[index + 1], rule, ...rules.slice(index + 2)], postRollGroupsForField(field));
+    reorder.append(up, down);
+    ruleControls.append(reorder);
+    const remove = button(translateForgeText("Remove", language), () => {
       field.postRollRules = postRollRulesForField(field).filter((item) => item.id !== rule.id);
       context.render();
-    }, true));
-    card.append(toolbar);
-    const addNumber = (label, value, min, max, onChange) => {
-      const input = numberInput(value, min, max);
-      input.addEventListener("change", () => {
-        const parsed = Number(input.value);
-        if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
-          input.value = String(value);
+    }, true);
+    const groupSourceReference = postRollGroupsForField(field).some((group) => postRollDieGroupSourceRuleClauses(group.source, postRollGroupsForField(field)).some((source) => source.ruleId === rule.id || source.mode === "rule-result" && typeof source.condition?.value === "object" && source.condition.value.ruleResult === rule.id));
+    remove.disabled = rules.slice(index + 1).some((item) => postRollRuleHasReference(item, rule.id)) || groupSourceReference;
+    if (remove.disabled) remove.title = translateForgeText("Remove references from groups and later rules before deleting this rule.", language);
+    const destructiveActions = el("div", "statblock-forge__post-roll-rule-destructive-actions");
+    destructiveActions.append(remove);
+    ruleControls.append(destructiveActions);
+    toolbar.append(ruleHeading, ruleControls);
+    card.append(toolbar, ruleBody);
+    ruleBody.hidden = collapsedRules.get(rule.id) === true;
+    const addNumber = (label, value, min, max, onChange, target = card, allowDecimal = false) => {
+      const wrapper = el("div", "statblock-forge__post-roll-number-control");
+      const isRuleValue = typeof value !== "number" && "ruleResult" in value;
+      const isExpressionValue = typeof value !== "number" && "expression" in value;
+      const expressionValue = typeof value !== "number" && "expression" in value ? value.expression : "";
+      const selectedSource = typeof value === "number" ? "fixed" : "ruleResult" in value ? `rule:${value.ruleResult}` : "expression";
+      const sourceOptions = [
+        { value: "fixed", label: translateForgeText("Fixed value", language) },
+        ...previousRules.map((previous, previousIndex) => ({
+          value: `rule:${previous.id}`,
+          label: `${translateForgeText("Rule", language)} ${previousIndex + 1}: ${ruleLabel(previous)} (${translateForgeText("successes", language)})`
+        })),
+        { value: "expression", label: translateForgeText("Formula", language) }
+      ];
+      const source = selectInput(selectedSource, sourceOptions);
+      const numeric2 = numberInput(typeof value === "number" ? value : min, min, max);
+      if (allowDecimal) numeric2.step = "any";
+      numeric2.hidden = typeof value !== "number";
+      const groupHints = postRollGroupsForField(field).map((group) => `${group.name}: ${group.id}`).join(" \xB7 ");
+      const ruleHints = previousRules.map((previous, previousIndex) => `${translateForgeText("Rule", language)} ${previousIndex + 1} (${ruleLabel(previous)}): ${previous.id}`).join(" \xB7 ");
+      const fieldHints = context.template.fields.filter((candidate) => candidate.type === "number" || candidate.type === "rating").map((candidate) => `${candidate.label || candidate.key}: ${candidate.key}`).join(" \xB7 ");
+      const formula = textareaInput(expressionValue, 'groupSum("group-id") + ruleResult("rule-id") * 2', 4);
+      formula.hidden = !isExpressionValue;
+      formula.addClass("statblock-forge__post-roll-expression-input");
+      numeric2.addEventListener("change", () => {
+        if (source.value !== "fixed") return;
+        const parsed = Number(numeric2.value);
+        if (!Number.isFinite(parsed) || !allowDecimal && !Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+          numeric2.value = String(typeof value === "number" ? value : min);
           return;
         }
         updateRule(index, (current) => onChange(current, parsed));
       });
-      card.append(labeledControl(translateForgeText(label, language), input));
-    };
-    const addComparison = (prefix, comparison, onChange) => {
-      const wrapper = el("div", "statblock-forge__post-roll-comparison");
-      const operator = selectInput(comparison.operator, COMPARISON_OPTIONS);
-      const target = numberInput(comparison.value, 0, 1e5);
-      const save = () => {
-        const parsed = Number(target.value);
-        if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 1e5) {
-          target.value = String(comparison.value);
+      const commitFormula = () => {
+        const expression = formula.value.trim();
+        const currentRules = postRollRulesForField(field);
+        const current = currentRules[index];
+        if (!current || !expression) return;
+        const nextRule = onChange(current, { expression });
+        const nextRules = [...currentRules];
+        nextRules[index] = nextRule;
+        if (!isPostRollRules(nextRules, postRollGroupsForField(field))) {
+          formula.addClass("is-invalid");
+          formula.title = translateForgeText("Formula is invalid or references a group/rule that is not available yet.", language);
           return;
         }
-        updateRule(index, (current) => onChange(current, { operator: operator.value, value: parsed }));
+        formula.removeClass("is-invalid");
+        formula.title = "";
+        field.postRollRules = nextRules;
+        context.renderPreviewOnly();
       };
-      operator.addEventListener("change", save);
-      target.addEventListener("change", save);
-      wrapper.append(
-        labeledControl(translateForgeText(`${prefix} operator`, language), operator),
-        labeledControl(translateForgeText(`${prefix} value`, language), target)
-      );
-      card.append(wrapper);
+      formula.addEventListener("change", commitFormula);
+      source.addEventListener("change", () => {
+        if (source.value === "fixed") {
+          updateRule(index, (current) => onChange(current, typeof value === "number" ? value : min));
+        } else if (source.value === "expression") {
+          updateRule(index, (current) => onChange(current, { expression: isExpressionValue ? expressionValue : String(Math.max(min, Math.min(max, 1))) }));
+        } else {
+          updateRule(index, (current) => onChange(current, { ruleResult: source.value.slice(5) }));
+        }
+        context.render();
+      });
+      wrapper.append(labeledControl(translateForgeText("Value source", language), source));
+      wrapper.append(labeledControl(translateForgeText(label, language), numeric2));
+      const formulaControl = labeledControl(translateForgeText("Formula", language), formula);
+      formulaControl.addClass("statblock-forge__post-roll-number-formula");
+      wrapper.append(formulaControl);
+      if (isRuleValue) {
+        wrapper.append(el("small", "statblock-forge__detail", translateForgeText("Uses the earlier rule output (its signed success result).", language)));
+      } else if (isExpressionValue || selectedSource === "expression") {
+        wrapper.append(el("small", "statblock-forge__detail", translateForgeText('Use fieldValue("numeric-field-key") to read a Number/Rating Field, plus groupSum("group-id"), groupCount("group-id"), groupAvg("group-id"), ruleResult("rule-id"), groupOutcomeCount("group-id", "classification-rule", "success"), or groupOutcomeScore("group-id", "classification-rule"). Field values are snapshotted when rolling. Only numeric fields, earlier rules and valid groups are available.', language)));
+        if (groupHints || ruleHints || fieldHints) {
+          const references = el("details", "statblock-forge__post-roll-reference-disclosure");
+          references.append(el("summary", "", translateForgeText("Reference IDs", language)));
+          if (groupHints) references.append(el("small", "statblock-forge__detail", `${translateForgeText("Available groups", language)}: ${groupHints}`));
+          if (ruleHints) references.append(el("small", "statblock-forge__detail", `${translateForgeText("Available rules", language)}: ${ruleHints}`));
+          if (fieldHints) references.append(el("small", "statblock-forge__detail", `${translateForgeText("Available numeric Fields", language)}: ${fieldHints}`));
+          wrapper.append(references);
+        }
+      }
+      target.append(wrapper);
     };
+    const addComparison = (prefix, comparison, onChange) => {
+      const comparisonKey = Object.entries(rule).find(([, value]) => value === comparison)?.[0];
+      const readCondition = (current) => {
+        const value = comparisonKey ? current[comparisonKey] : void 0;
+        return value && typeof value === "object" ? value : comparison;
+      };
+      const clausesOf = (condition) => "join" in condition ? [...condition.conditions] : [condition];
+      const joinOf = (condition) => "join" in condition ? condition.join : "all";
+      const buildCondition = (clauses, join2) => clauses.length <= 1 ? clauses[0] : { join: join2, conditions: clauses };
+      let join = "join" in comparison ? comparison.join : "all";
+      const initialConditions = clausesOf(comparison);
+      const wrapper = el("div", "statblock-forge__post-roll-condition-group");
+      let joinSelect = null;
+      if ("join" in comparison) {
+        joinSelect = selectInput(join, [
+          { value: "all", label: translateForgeText("All conditions (AND)", language) },
+          { value: "any", label: translateForgeText("Any condition (OR)", language) }
+        ]);
+        joinSelect.addEventListener("change", () => {
+          join = joinSelect.value;
+          updateRule(index, (current) => onChange(current, buildCondition(clausesOf(readCondition(current)), join)));
+        });
+        wrapper.append(labeledControl(translateForgeText("Match mode", language), joinSelect));
+      }
+      const rows = el("div", "statblock-forge__post-roll-condition-rows");
+      const renderCondition = (clause, clauseIndex) => {
+        const row = el("div", "statblock-forge__post-roll-condition-row");
+        const operator = selectInput(clause.operator, COMPARISON_OPTIONS);
+        operator.addEventListener("change", () => updateRule(index, (current) => {
+          const currentCondition = readCondition(current);
+          const next = clausesOf(currentCondition);
+          next[clauseIndex] = { ...next[clauseIndex], operator: operator.value };
+          const currentJoin = joinSelect ? joinSelect.value : joinOf(currentCondition);
+          return onChange(current, buildCondition(next, currentJoin));
+        }));
+        const label = `${translateForgeText(prefix, language)} \u2014 ${translateForgeText("Condition", language)} ${clauseIndex + 1}`;
+        row.append(labeledControl(label, operator));
+        if (initialConditions.length > 1) {
+          row.append(button(translateForgeText("Remove condition", language), () => {
+            updateRule(index, (current) => {
+              const currentCondition = readCondition(current);
+              const next = clausesOf(currentCondition).filter((_, itemIndex) => itemIndex !== clauseIndex);
+              const currentJoin = joinSelect ? joinSelect.value : joinOf(currentCondition);
+              return onChange(current, buildCondition(next, currentJoin));
+            });
+            context.render();
+          }, true));
+        }
+        rows.append(row);
+        addNumber(`${translateForgeText("Condition", language)} ${clauseIndex + 1} \u2014 ${translateForgeText("Value", language)}`, clause.value, -1e5, 1e5, (current, value) => {
+          const currentCondition = readCondition(current);
+          const next = clausesOf(currentCondition);
+          next[clauseIndex] = { operator: operator.value, value };
+          const currentJoin = joinSelect ? joinSelect.value : joinOf(currentCondition);
+          return onChange(current, buildCondition(next, currentJoin));
+        }, rows);
+      };
+      initialConditions.forEach(renderCondition);
+      wrapper.append(rows);
+      if (initialConditions.length < 8) {
+        wrapper.append(button(translateForgeText("Add condition", language), () => {
+          updateRule(index, (current) => {
+            const currentCondition = readCondition(current);
+            const next = clausesOf(currentCondition);
+            next.push({ ...next[next.length - 1] });
+            const currentJoin = joinSelect ? joinSelect.value : joinOf(currentCondition);
+            return onChange(current, buildCondition(next, currentJoin));
+          });
+          context.render();
+        }, true));
+      }
+      ruleBody.append(wrapper);
+    };
+    const addGroupLimit = (enabled, value, onChange) => {
+      const toggle = el("input", "statblock-forge__checkbox");
+      toggle.type = "checkbox";
+      toggle.checked = enabled;
+      toggle.addEventListener("change", () => {
+        updateRule(index, (current) => onChange(current, toggle.checked ? value ?? 1 : void 0));
+        context.render();
+      });
+      ruleBody.append(labeledControl(translateForgeText("Limit the number of scoring groups", language), toggle));
+      if (enabled && value !== void 0) {
+        addNumber("Maximum scoring groups", value, 1, 500, (current, next) => onChange(current, next));
+      }
+    };
+    const addGroupOrder = (currentOrder, onChange) => {
+      const order = selectInput(currentOrder ?? "first-rolled", [
+        { value: "first-rolled", label: translateForgeText("First group encountered", language) },
+        { value: "last-rolled", label: translateForgeText("Last group encountered", language) },
+        { value: "highest-value", label: translateForgeText("Highest-value group first", language) },
+        { value: "lowest-value", label: translateForgeText("Lowest-value group first", language) }
+      ]);
+      order.addEventListener("change", () => updateRule(index, (current) => onChange(current, order.value)));
+      ruleBody.append(labeledControl(translateForgeText("Group priority", language), order));
+    };
+    if (rule.type !== "result-modifier") {
+      const consume = el("input", "statblock-forge__checkbox");
+      consume.type = "checkbox";
+      consume.checked = rule.consumeDice === true;
+      consume.addEventListener("change", () => updateRule(index, (current) => ({ ...current, consumeDice: consume.checked })));
+      ruleBody.append(labeledControl(translateForgeText("Consume selected dice before the next rule", language), consume));
+      const availableGroupScopes = postRollGroupsForField(field).filter((group) => {
+        const sources = postRollDieGroupSourceRuleClauses(group.source, postRollGroupsForField(field));
+        if (!sources.length) return true;
+        const earlierIds = new Set(previousRules.map((previous) => previous.id));
+        return sources.every((source) => earlierIds.has(source.ruleId) && !(source.mode === "rule-result" && typeof source.condition?.value === "object" && !earlierIds.has(source.condition.value.ruleResult)));
+      });
+      const groupScope = selectInput(rule.groupId ?? "", [
+        { value: "", label: translateForgeText("Entire available pool", language) },
+        ...availableGroupScopes.map((group) => ({ value: group.id, label: group.name }))
+      ]);
+      groupScope.addEventListener("change", () => {
+        updateRule(index, (current) => {
+          const next = { ...current };
+          if (groupScope.value) next.groupId = groupScope.value;
+          else delete next.groupId;
+          return next;
+        });
+        context.render();
+      });
+      ruleBody.append(labeledControl(translateForgeText("Apply rule to", language), groupScope));
+      const filterPanel = el("div", "statblock-forge__post-roll-filter");
+      filterPanel.append(el("strong", "", translateForgeText("Dice filter", language)));
+      filterPanel.append(el("small", "statblock-forge__detail", translateForgeText("Only dice matching this filter are examined by this rule. Other dice remain available for later rules.", language)));
+      const currentFilter = rule.dieFilter ?? {};
+      const minFilter = inputText(currentFilter.minValue === void 0 ? "" : String(currentFilter.minValue), translateForgeText("No minimum", language));
+      const maxFilter = inputText(currentFilter.maxValue === void 0 ? "" : String(currentFilter.maxValue), translateForgeText("No maximum", language));
+      const sidesFilter = inputText(currentFilter.dieSides?.join(", ") ?? "", translateForgeText("All die sizes", language));
+      const commitFilter = () => {
+        const parseBound = (input) => {
+          if (input.value.trim() === "") return void 0;
+          const value = Number(input.value);
+          if (!Number.isSafeInteger(value) || value < -1e5 || value > 1e5) throw new Error("Filter bounds must be whole numbers between -100000 and 100000.");
+          return value;
+        };
+        try {
+          const minValue = parseBound(minFilter);
+          const maxValue = parseBound(maxFilter);
+          if (minValue !== void 0 && maxValue !== void 0 && minValue > maxValue) throw new Error("Minimum result cannot be greater than maximum result.");
+          const sideText = sidesFilter.value.trim();
+          const dieSides = sideText ? sideText.split(",").map((part) => Number(part.trim())) : void 0;
+          if (dieSides && (dieSides.length > 16 || dieSides.some((side) => !Number.isSafeInteger(side) || side < 2 || side > 1e3) || new Set(dieSides).size !== dieSides.length)) throw new Error("Die sizes must be unique whole numbers from 2 to 1000 (up to 16 sizes).");
+          updateRule(index, (current) => {
+            const next = { ...current };
+            const nextFilter = { ...minValue === void 0 ? {} : { minValue }, ...maxValue === void 0 ? {} : { maxValue }, ...dieSides ? { dieSides } : {} };
+            if (Object.keys(nextFilter).length) next.dieFilter = nextFilter;
+            else delete next.dieFilter;
+            return next;
+          });
+        } catch (error) {
+          context.showNotice(translateForgeText(error instanceof Error ? error.message : "Invalid dice filter.", language));
+        }
+      };
+      minFilter.addEventListener("change", commitFilter);
+      maxFilter.addEventListener("change", commitFilter);
+      sidesFilter.addEventListener("change", commitFilter);
+      filterPanel.append(labeledControl(translateForgeText("Minimum result", language), minFilter));
+      filterPanel.append(labeledControl(translateForgeText("Maximum result", language), maxFilter));
+      filterPanel.append(labeledControl(translateForgeText("Die sizes (comma-separated)", language), sidesFilter));
+      ruleBody.append(filterPanel);
+    }
+    if (rule.type !== "result-modifier") {
+      const classificationPanel = el("div", "statblock-forge__post-roll-filter");
+      classificationPanel.append(el("strong", "", translateForgeText("Visual dice classification", language)));
+      const enabled = el("input", "statblock-forge__checkbox");
+      enabled.type = "checkbox";
+      enabled.checked = rule.visualClassification !== void 0;
+      enabled.addEventListener("change", () => {
+        updateRule(index, (current) => {
+          const next = { ...current };
+          if (enabled.checked) next.visualClassification = current.visualClassification ?? { label: "Special result", color: "#D97706", priority: 0 };
+          else delete next.visualClassification;
+          return next;
+        });
+        context.render();
+      });
+      classificationPanel.append(labeledControl(translateForgeText("Highlight dice selected by this rule", language), enabled));
+      if (rule.visualClassification) {
+        const classificationLabel = inputText(rule.visualClassification.label, translateForgeText("Classification label", language));
+        classificationLabel.maxLength = 40;
+        classificationLabel.addEventListener("change", () => {
+          const value = classificationLabel.value.trim().slice(0, 40);
+          if (!value) {
+            classificationLabel.value = rule.visualClassification?.label ?? "Special result";
+            context.showNotice(translateForgeText("Enter a label for this visual classification.", language));
+            return;
+          }
+          updateRule(index, (current) => ({ ...current, visualClassification: { ...current.visualClassification ?? { color: "#D97706" }, label: value } }));
+        });
+        const classificationColor = el("input", "statblock-forge__input");
+        classificationColor.type = "color";
+        classificationColor.value = /^#[0-9a-fA-F]{6}$/.test(rule.visualClassification.color) ? rule.visualClassification.color : "#D97706";
+        classificationColor.addEventListener("input", () => {
+          updateRule(index, (current) => ({ ...current, visualClassification: { ...current.visualClassification ?? { label: "Special result" }, color: classificationColor.value } }));
+        });
+        classificationPanel.append(labeledControl(translateForgeText("Classification label", language), classificationLabel));
+        classificationPanel.append(labeledControl(translateForgeText("Classification color", language), classificationColor));
+        const classificationPriority = numberInput(rule.visualClassification.priority ?? 0, -100, 100);
+        classificationPriority.step = "1";
+        classificationPriority.addEventListener("change", () => {
+          const parsed = Number(classificationPriority.value);
+          if (!Number.isSafeInteger(parsed) || parsed < -100 || parsed > 100) {
+            classificationPriority.value = String(rule.visualClassification?.priority ?? 0);
+            context.showNotice(translateForgeText("Classification priority must be an integer from -100 to 100.", language));
+            return;
+          }
+          updateRule(index, (current) => current.visualClassification ? { ...current, visualClassification: { ...current.visualClassification, priority: parsed } } : current);
+        });
+        classificationPanel.append(labeledControl(translateForgeText("Visual classification priority (-100 to 100)", language), classificationPriority));
+      }
+      classificationPanel.append(el("small", "statblock-forge__detail", translateForgeText("Higher values win when multiple classifications apply to the same die. Equal priorities use the first rule in the Template.", language)));
+      ruleBody.append(classificationPanel);
+    }
     switch (rule.type) {
+      case "result-modifier": {
+        const targetChoices = previousRules.filter((previous) => previous.type !== "result-modifier");
+        const hasOutcomeTarget = targetChoices.some((previous) => previous.type === "critical-outcomes");
+        const outcomeOperations = ["convert-outcomes", "replace-outcomes", "protect-outcomes"];
+        const outcomeOperation = outcomeOperations.includes(rule.operation);
+        const operationOptions = [
+          { value: "add", label: translateForgeText("Add", language) },
+          { value: "subtract", label: translateForgeText("Subtract", language) },
+          { value: "multiply", label: translateForgeText("Multiply", language) },
+          { value: "divide", label: translateForgeText("Divide", language) },
+          { value: "set", label: translateForgeText("Set result to", language) },
+          { value: "minimum", label: translateForgeText("Set minimum", language) },
+          { value: "maximum", label: translateForgeText("Set maximum", language) },
+          { value: "cancel-result", label: translateForgeText("Cancel result", language) },
+          ...hasOutcomeTarget || outcomeOperation ? [
+            { value: "convert-outcomes", label: translateForgeText("Convert die classifications", language) },
+            { value: "replace-outcomes", label: translateForgeText("Replace classifications", language) },
+            { value: "protect-outcomes", label: translateForgeText("Protect classifications", language) }
+          ] : []
+        ];
+        const targetChoicesForOperation = outcomeOperation ? targetChoices.filter((previous) => previous.type === "critical-outcomes") : targetChoices;
+        const targetSelect = selectInput(rule.targetRuleId, targetChoicesForOperation.map((previous) => ({
+          value: previous.id,
+          label: `${translateForgeText("Rule", language)} ${rules.indexOf(previous) + 1}: ${ruleLabel(previous)}`
+        })));
+        targetSelect.addEventListener("change", () => {
+          updateRule(index, (current) => current.type === "result-modifier" ? { ...current, targetRuleId: targetSelect.value } : current);
+          context.renderPreviewOnly();
+        });
+        ruleBody.append(labeledControl(translateForgeText("Target result", language), targetSelect));
+        const operation = selectInput(rule.operation, operationOptions);
+        operation.addEventListener("change", () => {
+          const nextOperation = operation.value;
+          updateRule(index, (current) => {
+            if (current.type !== "result-modifier") return current;
+            const target = targetChoices.find((candidate) => candidate.id === current.targetRuleId) ?? targetChoices.find((candidate) => candidate.type === "critical-outcomes");
+            if (nextOperation === "convert-outcomes") return {
+              id: current.id,
+              type: "result-modifier",
+              consumeDice: false,
+              targetRuleId: target?.id ?? "",
+              operation: nextOperation,
+              fromOutcome: "success",
+              toOutcome: "failure",
+              count: 1,
+              selection: "first-rolled",
+              priority: 0
+            };
+            if (nextOperation === "replace-outcomes") return {
+              id: current.id,
+              type: "result-modifier",
+              consumeDice: false,
+              targetRuleId: target?.id ?? "",
+              operation: nextOperation,
+              fromOutcome: "success",
+              toOutcome: "failure",
+              selection: "first-rolled",
+              priority: 0
+            };
+            if (nextOperation === "protect-outcomes") return {
+              id: current.id,
+              type: "result-modifier",
+              consumeDice: false,
+              targetRuleId: target?.id ?? "",
+              operation: nextOperation,
+              outcomes: ["critical-success", "success", "failure", "critical-failure"]
+            };
+            if (nextOperation === "cancel-result") return {
+              id: current.id,
+              type: "result-modifier",
+              consumeDice: false,
+              targetRuleId: current.targetRuleId,
+              operation: nextOperation
+            };
+            return { id: current.id, type: "result-modifier", consumeDice: false, targetRuleId: current.targetRuleId, operation: nextOperation, value: 1 };
+          });
+          context.render();
+        });
+        ruleBody.append(labeledControl(translateForgeText("Operation", language), operation));
+        const applyConditionToggle = el("input", "statblock-forge__checkbox");
+        applyConditionToggle.type = "checkbox";
+        applyConditionToggle.checked = rule.when !== void 0;
+        applyConditionToggle.addEventListener("change", () => {
+          updateRule(index, (current) => {
+            if (current.type !== "result-modifier") return current;
+            const next = { ...current };
+            if (applyConditionToggle.checked) next.when = current.when ?? { operator: ">=", value: 1 };
+            else delete next.when;
+            return next;
+          });
+          context.render();
+        });
+        ruleBody.append(labeledControl(translateForgeText("Apply only when the target result meets a condition", language), applyConditionToggle));
+        if (rule.when) addComparison("Target result", rule.when, (current, when) => current.type === "result-modifier" ? { ...current, when } : current);
+        if (rule.operation === "convert-outcomes" || rule.operation === "replace-outcomes") {
+          const outcomeOptions = [
+            { value: "critical-success", label: translateForgeText("Critical success", language) },
+            { value: "success", label: translateForgeText("Normal success", language) },
+            { value: "failure", label: translateForgeText("Normal failure", language) },
+            { value: "critical-failure", label: translateForgeText("Critical failure", language) }
+          ];
+          const from = selectInput(rule.fromOutcome, outcomeOptions);
+          const to = selectInput(rule.toOutcome, outcomeOptions);
+          from.addEventListener("change", () => {
+            if (from.value === to.value) {
+              from.value = rule.fromOutcome;
+              context.showNotice(translateForgeText("Source and destination classifications must be different.", language));
+              return;
+            }
+            updateRule(index, (current) => current.type === "result-modifier" && (current.operation === "convert-outcomes" || current.operation === "replace-outcomes") ? { ...current, fromOutcome: from.value } : current);
+          });
+          to.addEventListener("change", () => {
+            if (to.value === from.value) {
+              to.value = rule.toOutcome;
+              context.showNotice(translateForgeText("Source and destination classifications must be different.", language));
+              return;
+            }
+            updateRule(index, (current) => current.type === "result-modifier" && (current.operation === "convert-outcomes" || current.operation === "replace-outcomes") ? { ...current, toOutcome: to.value } : current);
+          });
+          ruleBody.append(labeledControl(translateForgeText("Convert from", language), from));
+          ruleBody.append(labeledControl(translateForgeText("Convert to", language), to));
+          const selection = selectInput(rule.selection ?? "first-rolled", [
+            { value: "first-rolled", label: translateForgeText("First rolled", language) },
+            { value: "last-rolled", label: translateForgeText("Last rolled", language) },
+            { value: "highest-value", label: translateForgeText("Highest value first", language) },
+            { value: "lowest-value", label: translateForgeText("Lowest value first", language) }
+          ]);
+          selection.addEventListener("change", () => updateRule(index, (current) => current.type === "result-modifier" && (current.operation === "convert-outcomes" || current.operation === "replace-outcomes") ? { ...current, selection: selection.value } : current));
+          ruleBody.append(labeledControl(translateForgeText("Choose dice by", language), selection));
+          const priority = numberInput(rule.priority ?? 0, -100, 100);
+          priority.step = "1";
+          priority.addEventListener("change", () => {
+            const parsed = Number(priority.value);
+            if (!Number.isSafeInteger(parsed) || parsed < -100 || parsed > 100) {
+              priority.value = String(rule.priority ?? 0);
+              return;
+            }
+            updateRule(index, (current) => current.type === "result-modifier" && (current.operation === "convert-outcomes" || current.operation === "replace-outcomes") ? { ...current, priority: parsed } : current);
+          });
+          ruleBody.append(labeledControl(translateForgeText("Classification priority (-100 to 100)", language), priority));
+          const dieConditionToggle = el("input", "statblock-forge__checkbox");
+          dieConditionToggle.type = "checkbox";
+          dieConditionToggle.checked = rule.dieWhen !== void 0;
+          dieConditionToggle.addEventListener("change", () => {
+            updateRule(index, (current) => {
+              if (current.type !== "result-modifier" || current.operation !== "convert-outcomes" && current.operation !== "replace-outcomes") return current;
+              const next = { ...current };
+              if (dieConditionToggle.checked) next.dieWhen = current.dieWhen ?? { operator: ">=", value: 1 };
+              else delete next.dieWhen;
+              return next;
+            });
+            context.render();
+          });
+          ruleBody.append(labeledControl(translateForgeText(rule.operation === "convert-outcomes" ? "Only convert dice whose rolled value meets a condition" : "Only change dice whose rolled value meets a condition", language), dieConditionToggle));
+          if (rule.dieWhen) addComparison("Rolled die value", rule.dieWhen, (current, dieWhen) => current.type === "result-modifier" && (current.operation === "convert-outcomes" || current.operation === "replace-outcomes") ? { ...current, dieWhen } : current);
+          if (rule.operation === "convert-outcomes") {
+            addNumber("Number of dice to convert", rule.count, 1, 500, (current, count) => current.type === "result-modifier" && current.operation === "convert-outcomes" ? { ...current, count } : current);
+          } else {
+            const limitToggle = el("input", "statblock-forge__checkbox");
+            limitToggle.type = "checkbox";
+            limitToggle.checked = rule.count !== void 0;
+            limitToggle.addEventListener("change", () => {
+              updateRule(index, (current) => {
+                if (current.type !== "result-modifier" || current.operation !== "replace-outcomes") return current;
+                const next = { ...current };
+                if (limitToggle.checked) next.count = 1;
+                else delete next.count;
+                return next;
+              });
+              context.render();
+            });
+            ruleBody.append(labeledControl(translateForgeText("Limit number of dice replaced", language), limitToggle));
+            if (rule.count !== void 0) addNumber("Number of dice to replace", rule.count, 1, 500, (current, count) => current.type === "result-modifier" && current.operation === "replace-outcomes" ? { ...current, count } : current);
+          }
+          ruleBody.append(el("small", "statblock-forge__detail", translateForgeText("A higher priority can override a lower-priority classification change. Equal priorities keep the earlier change; protected classifications cannot be changed.", language)));
+        } else if (rule.operation === "protect-outcomes") {
+          const outcomeOptions = [
+            ["critical-success", "Critical success"],
+            ["success", "Normal success"],
+            ["failure", "Normal failure"],
+            ["critical-failure", "Critical failure"]
+          ];
+          const outcomesPanel = el("div", "statblock-forge__post-roll-outcomes");
+          outcomesPanel.append(el("strong", "", translateForgeText("Protect these classifications", language)));
+          for (const [category, label] of outcomeOptions) {
+            const check = el("input", "statblock-forge__checkbox");
+            check.type = "checkbox";
+            check.checked = rule.outcomes.includes(category);
+            check.addEventListener("change", () => {
+              if (!check.checked && rule.outcomes.length <= 1) {
+                check.checked = true;
+                context.showNotice(translateForgeText("Select at least one classification to protect.", language));
+                return;
+              }
+              updateRule(index, (current) => current.type === "result-modifier" && current.operation === "protect-outcomes" ? { ...current, outcomes: check.checked ? [...current.outcomes.filter((item) => item !== category), category] : current.outcomes.filter((item) => item !== category) } : current);
+              context.render();
+            });
+            outcomesPanel.append(labeledControl(translateForgeText(label, language), check));
+          }
+          ruleBody.append(outcomesPanel);
+          const dieConditionToggle = el("input", "statblock-forge__checkbox");
+          dieConditionToggle.type = "checkbox";
+          dieConditionToggle.checked = rule.dieWhen !== void 0;
+          dieConditionToggle.addEventListener("change", () => {
+            updateRule(index, (current) => {
+              if (current.type !== "result-modifier" || current.operation !== "protect-outcomes") return current;
+              const next = { ...current };
+              if (dieConditionToggle.checked) next.dieWhen = current.dieWhen ?? { operator: ">=", value: 1 };
+              else delete next.dieWhen;
+              return next;
+            });
+            context.render();
+          });
+          ruleBody.append(labeledControl(translateForgeText("Only protect dice whose rolled value meets a condition", language), dieConditionToggle));
+          if (rule.dieWhen) addComparison("Rolled die value", rule.dieWhen, (current, dieWhen) => current.type === "result-modifier" && current.operation === "protect-outcomes" ? { ...current, dieWhen } : current);
+          ruleBody.append(el("small", "statblock-forge__detail", translateForgeText("Protected classifications are locked against all later conversion and replacement rules, regardless of priority.", language)));
+        } else if (rule.operation === "cancel-result") {
+          ruleBody.append(el("small", "statblock-forge__detail", translateForgeText("Cancels the selected earlier result completely. Later modifiers targeting that result are skipped; other rules continue normally.", language)));
+        } else {
+          addNumber("Modifier amount", rule.value, -1e5, 1e5, (current, value) => current.type === "result-modifier" && ["add", "subtract", "multiply", "divide", "set", "minimum", "maximum"].includes(current.operation) ? { ...current, value } : current, card, true);
+          ruleBody.append(el("small", "statblock-forge__detail", translateForgeText("This changes the selected earlier rule result. Optional conditions can depend on its current value and earlier rule outputs. Later rules read the updated result; the original dice and their consumption are not changed.", language)));
+        }
+        break;
+      }
       case "success-count":
-        addComparison("Success when", rule.when, (current, when) => current.type === "success-count" || current.type === "highest-lowest" ? { ...current, when } : current);
+        addComparison("Success when", rule.when, (current, when) => current.type === "success-count" ? { ...current, when } : current);
         addNumber("Successes per die", rule.successesPerDie, 1, 1e3, (current, successesPerDie) => current.type === "success-count" ? { ...current, successesPerDie } : current);
         break;
       case "cancel-successes":
@@ -15905,25 +19304,58 @@ function renderPostRollRulesEditor(context, field) {
         break;
       case "matching-sets": {
         addNumber("Dice per set", rule.matchSize, 2, 20, (current, matchSize) => current.type === "matching-sets" ? { ...current, matchSize } : current);
-        const face = numberInput(rule.face ?? 1, 1, 1e5);
-        face.value = rule.face === null ? "" : String(rule.face);
+        const face = numberInput(typeof rule.face === "number" ? rule.face : 1, 1, 1e5);
+        face.value = typeof rule.face === "number" ? String(rule.face) : "";
         face.placeholder = translateForgeText("Any face", language);
         face.addEventListener("change", () => {
           const parsed = face.value.trim() === "" ? null : Number(face.value);
           if (parsed !== null && (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 1e5)) {
-            face.value = rule.face === null ? "" : String(rule.face);
+            face.value = typeof rule.face === "number" ? String(rule.face) : "";
             return;
           }
           updateRule(index, (current) => current.type === "matching-sets" ? { ...current, face: parsed } : current);
         });
-        card.append(labeledControl(translateForgeText("Match this face (blank = any)", language), face));
+        ruleBody.append(labeledControl(translateForgeText("Match this face (blank = any)", language), face));
         addNumber("Successes per set", rule.successesPerSet, 1, 1e3, (current, successesPerSet) => current.type === "matching-sets" ? { ...current, successesPerSet } : current);
+        const selection = selectInput(rule.selection ?? "first-rolled", [
+          { value: "first-rolled", label: translateForgeText("First rolled", language) },
+          { value: "last-rolled", label: translateForgeText("Last rolled", language) }
+        ]);
+        selection.addEventListener("change", () => updateRule(index, (current) => current.type === "matching-sets" ? { ...current, selection: selection.value } : current));
+        ruleBody.append(labeledControl(translateForgeText("Which matching dice to use", language), selection));
+        addGroupLimit(rule.maxGroups !== void 0, rule.maxGroups, (current, maxGroups) => current.type === "matching-sets" ? { ...current, ...maxGroups === void 0 ? {} : { maxGroups }, ...maxGroups === void 0 ? { maxGroups: void 0 } : {} } : current);
+        addGroupOrder(rule.groupOrder, (current, groupOrder) => current.type === "matching-sets" ? { ...current, groupOrder } : current);
         break;
       }
-      case "sum-combination":
+      case "sum-combination": {
         addNumber("Target sum", rule.target, 1, 1e5, (current, target) => current.type === "sum-combination" ? { ...current, target } : current);
         addNumber("Successes per combination", rule.successesPerGroup, 1, 1e3, (current, successesPerGroup) => current.type === "sum-combination" ? { ...current, successesPerGroup } : current);
+        const selection = selectInput(rule.selection ?? "max-groups", [
+          { value: "max-groups", label: translateForgeText("Maximize number of groups", language) },
+          { value: "fewest-dice", label: translateForgeText("Use fewest dice (ties)", language) },
+          { value: "most-dice", label: translateForgeText("Use most dice (ties)", language) },
+          { value: "highest-values", label: translateForgeText("Prefer higher values (ties)", language) },
+          { value: "lowest-values", label: translateForgeText("Prefer lower values (ties)", language) }
+        ]);
+        selection.addEventListener("change", () => updateRule(index, (current) => current.type === "sum-combination" ? { ...current, selection: selection.value } : current));
+        ruleBody.append(labeledControl(translateForgeText("Combination selection strategy", language), selection));
+        addGroupLimit(rule.maxGroups !== void 0, rule.maxGroups, (current, maxGroups) => current.type === "sum-combination" ? { ...current, maxGroups } : current);
+        addGroupOrder(rule.groupOrder, (current, groupOrder) => current.type === "sum-combination" ? { ...current, groupOrder } : current);
+        {
+          const budget = numberInput(rule.searchBudget ?? DEFAULT_SUM_SEARCH_BUDGET, MIN_SUM_SEARCH_BUDGET, MAX_SUM_SEARCH_BUDGET);
+          budget.addEventListener("change", () => {
+            const parsed = Number(budget.value);
+            if (!Number.isSafeInteger(parsed) || parsed < MIN_SUM_SEARCH_BUDGET || parsed > MAX_SUM_SEARCH_BUDGET) {
+              budget.value = String(rule.searchBudget ?? DEFAULT_SUM_SEARCH_BUDGET);
+              return;
+            }
+            updateRule(index, (current) => current.type === "sum-combination" ? { ...current, searchBudget: parsed } : current);
+          });
+          ruleBody.append(labeledControl(translateForgeText("Search budget (nodes)", language), budget));
+          ruleBody.append(el("small", "statblock-forge__detail", translateForgeText("Higher budgets allow a more thorough search but may take longer. If the limit is reached, the best result found so far is returned and marked as non-optimal.", language)));
+        }
         break;
+      }
       case "total-threshold":
         addNumber("Initial threshold", rule.target, 0, 1e5, (current, target) => current.type === "total-threshold" ? { ...current, target } : current);
         addNumber("Raise step", rule.step, 1, 1e5, (current, step) => current.type === "total-threshold" ? { ...current, step } : current);
@@ -15935,7 +19367,7 @@ function renderPostRollRulesEditor(context, field) {
           { value: "lowest", label: translateForgeText("Lowest", language) }
         ]);
         pick.addEventListener("change", () => updateRule(index, (current) => current.type === "highest-lowest" ? { ...current, pick: pick.value } : current));
-        card.append(labeledControl(translateForgeText("Select die", language), pick));
+        ruleBody.append(labeledControl(translateForgeText("Select die", language), pick));
         addComparison("Result when", rule.when, (current, when) => current.type === "highest-lowest" ? { ...current, when } : current);
         addNumber("Successes", rule.successes, 1, 1e3, (current, successes) => current.type === "highest-lowest" ? { ...current, successes } : current);
         break;
@@ -15947,12 +19379,63 @@ function renderPostRollRulesEditor(context, field) {
           { value: "descending", label: translateForgeText("Descending", language) }
         ]);
         direction.addEventListener("change", () => updateRule(index, (current) => current.type === "sequence" ? { ...current, direction: direction.value } : current));
-        card.append(labeledControl(translateForgeText("Direction", language), direction));
+        ruleBody.append(labeledControl(translateForgeText("Direction", language), direction));
         addNumber("Successes per sequence", rule.successesPerSequence, 1, 1e3, (current, successesPerSequence) => current.type === "sequence" ? { ...current, successesPerSequence } : current);
+        const selection = selectInput(rule.selection ?? "first-rolled", [
+          { value: "first-rolled", label: translateForgeText("First rolled", language) },
+          { value: "last-rolled", label: translateForgeText("Last rolled", language) }
+        ]);
+        selection.addEventListener("change", () => updateRule(index, (current) => current.type === "sequence" ? { ...current, selection: selection.value } : current));
+        ruleBody.append(labeledControl(translateForgeText("Duplicate die selection", language), selection));
+        addGroupLimit(rule.maxGroups !== void 0, rule.maxGroups, (current, maxGroups) => current.type === "sequence" ? { ...current, maxGroups } : current);
+        addGroupOrder(rule.groupOrder, (current, groupOrder) => current.type === "sequence" ? { ...current, groupOrder } : current);
+        break;
+      }
+      case "critical-outcomes": {
+        addComparison("Critical success when", rule.criticalSuccessWhen, (current, criticalSuccessWhen) => current.type === "critical-outcomes" ? { ...current, criticalSuccessWhen } : current);
+        addComparison("Normal success when", rule.successWhen, (current, successWhen) => current.type === "critical-outcomes" ? { ...current, successWhen } : current);
+        addComparison("Normal failure when", rule.failureWhen, (current, failureWhen) => current.type === "critical-outcomes" ? { ...current, failureWhen } : current);
+        addComparison("Critical failure when", rule.criticalFailureWhen, (current, criticalFailureWhen) => current.type === "critical-outcomes" ? { ...current, criticalFailureWhen } : current);
+        addNumber("Critical successes per die", rule.criticalSuccessesPerDie, 0, 1e3, (current, criticalSuccessesPerDie) => current.type === "critical-outcomes" ? { ...current, criticalSuccessesPerDie } : current);
+        addNumber("Successes per die", rule.successesPerDie, 0, 1e3, (current, successesPerDie) => current.type === "critical-outcomes" ? { ...current, successesPerDie } : current);
+        addNumber("Failure penalty per die", rule.failurePenaltyPerDie, 0, 1e3, (current, failurePenaltyPerDie) => current.type === "critical-outcomes" ? { ...current, failurePenaltyPerDie } : current);
+        addNumber("Critical failure penalty per die", rule.criticalFailurePenaltyPerDie, 0, 1e3, (current, criticalFailurePenaltyPerDie) => current.type === "critical-outcomes" ? { ...current, criticalFailurePenaltyPerDie } : current);
+        const priority = [...rule.priority ?? DEFAULT_POST_ROLL_OUTCOME_PRIORITY];
+        const priorityLabels = {
+          "critical-success": "Critical success",
+          "critical-failure": "Critical failure",
+          success: "Normal success",
+          failure: "Normal failure"
+        };
+        const priorityPanel = el("div", "statblock-forge__post-roll-priority");
+        priorityPanel.append(el("strong", "", translateForgeText("Outcome priority (highest first)", language)));
+        priorityPanel.append(el("small", "statblock-forge__detail", translateForgeText("When a die matches more than one outcome, the first matching category wins.", language)));
+        priority.forEach((category, priorityIndex) => {
+          const priorityRow = el("div", "statblock-forge__post-roll-priority-row");
+          priorityRow.append(el("span", "", `${priorityIndex + 1}. ${translateForgeText(priorityLabels[category], language)}`));
+          const priorityActions = el("div", "statblock-forge__post-roll-rule-actions");
+          const movePriority = (delta) => {
+            const nextPriority = [...priority];
+            const destination = priorityIndex + delta;
+            if (destination < 0 || destination >= nextPriority.length) return;
+            [nextPriority[priorityIndex], nextPriority[destination]] = [nextPriority[destination], nextPriority[priorityIndex]];
+            updateRule(index, (current) => current.type === "critical-outcomes" ? { ...current, priority: nextPriority } : current);
+            context.render();
+          };
+          const upPriority = button(translateForgeText("Move up", language), () => movePriority(-1), true);
+          const downPriority = button(translateForgeText("Move down", language), () => movePriority(1), true);
+          upPriority.disabled = priorityIndex === 0;
+          downPriority.disabled = priorityIndex === priority.length - 1;
+          priorityActions.append(upPriority, downPriority);
+          priorityRow.append(priorityActions);
+          priorityPanel.append(priorityRow);
+        });
+        ruleBody.append(priorityPanel);
+        ruleBody.append(el("small", "statblock-forge__detail", translateForgeText("Dice that match no category are neutral. The selected category and the reason for the decision are recorded in the Roll Log.", language)));
         break;
       }
     }
-    section2.append(card);
+    rulesContent.append(card);
   });
   return section2;
 }
@@ -16332,7 +19815,7 @@ function lookupCollection(template, create = false) {
     template.lookups = {};
     return template.lookups;
   }
-  if (!isRecord3(template.lookups)) {
+  if (!isRecord4(template.lookups)) {
     if (template.lookups === void 0) return {};
     throw new Error("The template lookups property is not a valid object. Repair it in Edit JSON before changing lookup tables.");
   }
@@ -16346,7 +19829,7 @@ function assertLookupName(name) {
   return normalized;
 }
 function assertLookupTable(value, name) {
-  if (!isRecord3(value)) throw new Error(`Lookup "${name}" is not a valid key/value table.`);
+  if (!isRecord4(value)) throw new Error(`Lookup "${name}" is not a valid key/value table.`);
   for (const [key, entry] of Object.entries(value)) {
     if (typeof entry !== "string") {
       throw new Error(`Lookup "${name}" has a non-text value for key "${key}". Repair it in Edit JSON before editing this table.`);
@@ -16378,7 +19861,7 @@ function escapeRegExp2(value) {
 }
 function replaceLookupNameInBlocks(blocks, from, to) {
   for (const raw of blocks) {
-    if (!isRecord3(raw)) continue;
+    if (!isRecord4(raw)) continue;
     for (const property of ["pattern", "fallback"]) {
       const value = raw[property];
       if (typeof value !== "string") continue;
@@ -16438,7 +19921,7 @@ function renameLookupEntry(template, tableName, from, to) {
 function removeLookupEntry(template, tableName, key) {
   const tables = lookupCollection(template);
   const table = tables[tableName];
-  if (!isRecord3(table) || !Object.prototype.hasOwnProperty.call(table, key)) return;
+  if (!isRecord4(table) || !Object.prototype.hasOwnProperty.call(table, key)) return;
   const next = { ...table };
   delete next[key];
   tables[tableName] = next;
@@ -16624,7 +20107,7 @@ function isTabSection(template, blockId) {
 
 // src/templates/abilityTabsModel.ts
 function blocksOf(block) {
-  return Array.isArray(block.blocks) ? block.blocks.filter(isRecord3) : [];
+  return Array.isArray(block.blocks) ? block.blocks.filter(isRecord4) : [];
 }
 function entriesOf(section2) {
   const children = blocksOf(section2);
@@ -16655,7 +20138,7 @@ function abilityFieldsForTabs(template, tabsId) {
   return result;
 }
 function cloneEntryShape(source, target) {
-  if (!source || !isRecord3(source.entry)) return;
+  if (!source || !isRecord4(source.entry)) return;
   target.entry = cloneJson(source.entry);
 }
 function registerAbilityTabField(template, layout, heading, source) {
@@ -17211,6 +20694,20 @@ function renderCheckboxFieldOptions(context, field) {
   panel.append(multipleChoices);
   panel.append(el("p", "statblock-forge__hint", translateForgeText(
     "When enabled, more than one option can be checked in this set. Other Checkbox Fields are independent.",
+    language
+  )));
+  const uncheckAfterRoll = toggleControl(
+    translateForgeText("Uncheck after roll", language),
+    field.uncheckAfterRoll === true,
+    (enabled) => {
+      if (enabled) field.uncheckAfterRoll = true;
+      else delete field.uncheckAfterRoll;
+      context.renderPreviewOnly();
+    }
+  );
+  panel.append(uncheckAfterRoll);
+  panel.append(el("p", "statblock-forge__hint", translateForgeText(
+    "When this Checkbox Field is used by a roll formula, clear its selected options after the roll is executed.",
     language
   )));
   const optionLayout = selectInput(checkboxFieldOptionLayout(field), [
@@ -17886,7 +21383,7 @@ function findBlock2(blocks, id) {
   for (const block of blocks) {
     if (block.id === id) return block;
     if (Array.isArray(block.blocks)) {
-      const found = findBlock2(block.blocks.filter(isRecord3), id);
+      const found = findBlock2(block.blocks.filter(isRecord4), id);
       if (found) return found;
     }
   }
@@ -18056,7 +21553,7 @@ function setMetricNumberLook(template, layout, blockId, fieldKey, look) {
   const removedIndexes = originalSlots.flatMap((key, index) => key === fieldKey ? [index] : []);
   if (removedIndexes.length === 0) return false;
   const remainingIndexes = originalSlots.flatMap((key, index) => key !== fieldKey ? [index] : []);
-  const existingTracks = isRecord3(field.tracks) ? field.tracks : {};
+  const existingTracks = isRecord4(field.tracks) ? field.tracks : {};
   const counts2 = existingTracks.counts === "up" || existingTracks.counts === "down" ? existingTracks.counts : "down";
   field.tracks = { ...existingTracks, counts: counts2 };
   const newTrack = remainingIndexes.length === 0 ? { id: block.id, type: "track", field: fieldKey, look, counts: counts2 } : { ...createBlock("track", template, fieldKey), look, counts: counts2 };
@@ -18118,7 +21615,7 @@ function trackBlockForNumericField(template, fieldKey, exceptBlockId) {
         return block;
       }
       if (Array.isArray(block.blocks)) {
-        const found = visit(block.blocks.filter(isRecord3));
+        const found = visit(block.blocks.filter(isRecord4));
         if (found) return found;
       }
     }
@@ -18127,7 +21624,7 @@ function trackBlockForNumericField(template, fieldKey, exceptBlockId) {
   return visit(template.layout.blocks);
 }
 function numericFieldTracks(field, trackBlock) {
-  const storedTracks = isRecord3(field.tracks) ? field.tracks : null;
+  const storedTracks = isRecord4(field.tracks) ? field.tracks : null;
   if (storedTracks && validDirection(storedTracks.counts)) {
     return storedTracks;
   }
@@ -18145,9 +21642,9 @@ function setNumericFieldTracking(template, fieldKey, mode, trackBlockId) {
   const currentTrack = trackBlockId ? findBlock3(template.layout.blocks, trackBlockId) : null;
   if (trackBlockId && (!currentTrack || currentTrack.type !== "track" || currentTrack.field !== fieldKey || currentTrack.resource !== void 0)) return false;
   if (currentTrack && mode === "off") return false;
-  const previous = isRecord3(field.tracks) ? field.tracks : {};
+  const previous = isRecord4(field.tracks) ? field.tracks : {};
   const next = mode === "off" ? void 0 : { ...previous, counts: mode };
-  const fieldChanged = mode === "off" ? field.tracks !== void 0 : !isRecord3(field.tracks) || field.tracks.counts !== mode;
+  const fieldChanged = mode === "off" ? field.tracks !== void 0 : !isRecord4(field.tracks) || field.tracks.counts !== mode;
   const trackChanged = Boolean(currentTrack && currentTrack.counts !== mode);
   if (!fieldChanged && !trackChanged) return false;
   if (next) field.tracks = next;
@@ -18160,7 +21657,7 @@ function setNumericFieldMaximum(template, fieldKey, maxFieldKey, trackBlockId) {
   if (!field) return false;
   const currentTrack = trackBlockId ? findBlock3(template.layout.blocks, trackBlockId) : null;
   if (trackBlockId && (!currentTrack || currentTrack.type !== "track" || currentTrack.field !== fieldKey || currentTrack.resource !== void 0)) return false;
-  const storedTracks = isRecord3(field.tracks) ? field.tracks : null;
+  const storedTracks = isRecord4(field.tracks) ? field.tracks : null;
   const previousTracks = storedTracks && validDirection(storedTracks.counts) ? storedTracks : currentTrack ? {
     ...storedTracks ?? {},
     counts: validDirection(currentTrack.counts) ? currentTrack.counts : "down"
@@ -18183,7 +21680,7 @@ function findBlock3(blocks, blockId) {
   for (const block of blocks) {
     if (block.id === blockId) return block;
     if (Array.isArray(block.blocks)) {
-      const found = findBlock3(block.blocks.filter(isRecord3), blockId);
+      const found = findBlock3(block.blocks.filter(isRecord4), blockId);
       if (found) return found;
     }
   }
@@ -18446,7 +21943,7 @@ function renderCountersBlockInspector(context, panel) {
 function locateValueBlock(blocks, blockId) {
   for (let index = 0; index < blocks.length; index += 1) {
     const candidate = blocks[index];
-    if (!isRecord3(candidate) || typeof candidate.id !== "string" || typeof candidate.type !== "string") continue;
+    if (!isRecord4(candidate) || typeof candidate.id !== "string" || typeof candidate.type !== "string") continue;
     const block = candidate;
     if (block.id === blockId) return { siblings: blocks, index, block };
     if (Array.isArray(block.blocks)) {
@@ -18470,7 +21967,7 @@ function setValueDisplayMode(template, blockId, mode) {
   if (!field || !["number", "rating"].includes(field.type)) return false;
   if (valueDisplayMode(current) === mode) return false;
   if (!(current.type === "track" && current.resource !== void 0)) {
-    const previousTracks = isRecord3(field.tracks) ? field.tracks : {};
+    const previousTracks = isRecord4(field.tracks) ? field.tracks : {};
     const counts2 = previousTracks.counts === "up" || previousTracks.counts === "down" ? previousTracks.counts : current.type === "track" && current.counts === "up" ? "up" : "down";
     field.tracks = { ...previousTracks, counts: counts2 };
   }
@@ -18484,7 +21981,7 @@ function setValueDisplayMode(template, blockId, mode) {
     type: "track",
     field: fieldKey,
     look: mode,
-    counts: isRecord3(field.tracks) && (field.tracks.counts === "up" || field.tracks.counts === "down") ? field.tracks.counts : current.counts === "up" ? "up" : "down"
+    counts: isRecord4(field.tracks) && (field.tracks.counts === "up" || field.tracks.counts === "down") ? field.tracks.counts : current.counts === "up" ? "up" : "down"
   };
   found.siblings[found.index] = next;
   return true;
@@ -18531,12 +22028,12 @@ function normalizeGaugeSegmentDefinitions(value, fields, primaryFieldKey) {
   const usedFields = /* @__PURE__ */ new Set([primaryFieldKey]);
   const result = [];
   for (const candidate of value) {
-    if (!isRecord3(candidate)) continue;
+    if (!isRecord4(candidate)) continue;
     const field = typeof candidate.field === "string" ? candidate.field.trim() : "";
     const maxField = typeof candidate.maxField === "string" ? candidate.maxField.trim() : "";
     if (!field || !numberKeys.has(field) || usedFields.has(field) || !isGaugeSegmentColor(candidate.color)) continue;
     const source = fields.find((item) => item.key === field);
-    const sourceTracks = source && isRecord3(source.tracks) ? source.tracks : {};
+    const sourceTracks = source && isRecord4(source.tracks) ? source.tracks : {};
     const isSelfTracked = sourceTracks.counts === "up" || sourceTracks.counts === "down";
     if (maxField) {
       if (field === maxField || !numberKeys.has(maxField)) continue;
@@ -18637,7 +22134,7 @@ function renderGaugeSegmentsControls(context, panel) {
       const next = extras.map((item) => ({ ...item }));
       next[index].field = value.value;
       const selectedField = numberFields.find((candidate) => candidate.key === value.value);
-      const selectedTracks = selectedField && isRecord3(selectedField.tracks) ? selectedField.tracks : {};
+      const selectedTracks = selectedField && isRecord4(selectedField.tracks) ? selectedField.tracks : {};
       if (selectedTracks.counts === "up" || selectedTracks.counts === "down") {
         const configuredMaximum = typeof selectedTracks.max === "string" ? selectedTracks.max : "";
         next[index].maxField = configuredMaximum && configuredMaximum !== value.value ? configuredMaximum : "";
@@ -18649,7 +22146,7 @@ function renderGaugeSegmentsControls(context, panel) {
       context.render();
     });
     const segmentSource = numberFields.find((field) => field.key === segment.field);
-    const segmentTracks = segmentSource && isRecord3(segmentSource.tracks) ? segmentSource.tracks : {};
+    const segmentTracks = segmentSource && isRecord4(segmentSource.tracks) ? segmentSource.tracks : {};
     const segmentIsTracked = segmentTracks.counts === "up" || segmentTracks.counts === "down";
     const maximumOptions = [
       ...segmentIsTracked ? [{ value: "", label: translate("This value") }] : [],
@@ -18685,10 +22182,10 @@ function renderGaugeSegmentsControls(context, panel) {
   const add = button(translate("Add segment"), () => {
     const valueField = addableFields[0];
     if (!valueField) return;
-    const sourceTracks = isRecord3(valueField.tracks) ? valueField.tracks : {};
+    const sourceTracks = isRecord4(valueField.tracks) ? valueField.tracks : {};
     const isSelfTracked = sourceTracks.counts === "up" || sourceTracks.counts === "down";
     const primaryField2 = numberFields.find((field) => field.key === primaryKey);
-    const primaryTracks = primaryField2 && isRecord3(primaryField2.tracks) ? primaryField2.tracks : {};
+    const primaryTracks = primaryField2 && isRecord4(primaryField2.tracks) ? primaryField2.tracks : {};
     const preferredMaximumKey = typeof sourceTracks.max === "string" ? sourceTracks.max : typeof primaryTracks.max === "string" ? primaryTracks.max : primaryKey;
     const maximumField = numberFields.find((field) => field.key === preferredMaximumKey && field.key !== valueField.key) ?? numberFields.find((field) => field.key !== valueField.key);
     if (!isSelfTracked && !maximumField) return;
@@ -18768,6 +22265,80 @@ function bindImageFocalLayout(image, viewport, getOptions) {
       if (!observer && typeof window !== "undefined") window.removeEventListener("resize", update);
     }
   };
+}
+
+// src/templates/patternValueModel.ts
+function isRecord14(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function readPatternPath(sample, path) {
+  const segments = path.split(".").filter(Boolean);
+  if (segments.length === 0) return void 0;
+  let value = sample;
+  for (const segment of segments) {
+    if (Array.isArray(value)) {
+      if (!/^\d+$/.test(segment)) return void 0;
+      value = value[Number(segment)];
+    } else if (isRecord14(value) && Object.prototype.hasOwnProperty.call(value, segment)) {
+      value = value[segment];
+    } else {
+      return void 0;
+    }
+  }
+  return value;
+}
+function formatPatternValue(value, formatValue) {
+  return value === void 0 || value === null ? "" : formatValue(value);
+}
+function applyPatternFilter(value, filter, lookups, formatValue) {
+  const separator = filter.indexOf(":");
+  const name = (separator < 0 ? filter : filter.slice(0, separator)).trim().toLowerCase();
+  const argument = separator < 0 ? "" : filter.slice(separator + 1);
+  switch (name) {
+    case "lookup": {
+      const table = lookups[argument];
+      if (!table || value === void 0 || value === null) return value;
+      const key = formatPatternValue(value, formatValue);
+      return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : value;
+    }
+    case "upper":
+      return formatPatternValue(value, formatValue).toLocaleUpperCase();
+    case "lower":
+      return formatPatternValue(value, formatValue).toLocaleLowerCase();
+    case "signed": {
+      const numeric2 = typeof value === "number" ? value : Number(value);
+      return Number.isFinite(numeric2) && numeric2 > 0 ? `+${numeric2}` : value;
+    }
+    case "count":
+      return Array.isArray(value) || typeof value === "string" ? value.length : isRecord14(value) ? Object.keys(value).length : value;
+    case "avg": {
+      if (typeof value === "string") {
+        const diceAverage = parseDiceAverage(value);
+        if (diceAverage) return Math.floor(diceAverage.average);
+      }
+      if (Array.isArray(value) && value.length > 0) {
+        const numeric2 = value.map((item) => typeof item === "number" ? item : Number(item)).filter((item) => Number.isFinite(item));
+        if (numeric2.length > 0) return Math.floor(numeric2.reduce((total, item) => total + item, 0) / numeric2.length);
+      }
+      return value;
+    }
+    case "join":
+      return Array.isArray(value) ? value.map((item) => formatPatternValue(item, formatValue)).filter(Boolean).join(argument) : value;
+    default:
+      return value;
+  }
+}
+function expandStatblockPattern(pattern, sample, formatValue, rawLookups) {
+  if (typeof pattern !== "string" || !pattern.trim()) return null;
+  const lookups = isRecord14(rawLookups) ? rawLookups : {};
+  return pattern.replace(/\{([^{}]+)\}/g, (_match, expression) => {
+    const parts = expression.split("|");
+    const path = parts.shift()?.trim() ?? "";
+    if (!path || path.startsWith("=")) return "";
+    let value = readPatternPath(sample, path);
+    for (const filter of parts) value = applyPatternFilter(value, filter, lookups, formatValue);
+    return formatPatternValue(value, formatValue);
+  });
 }
 
 // src/templates/whenEmptyFallbackModel.ts
@@ -18866,6 +22437,15 @@ function whenEmptyFallbackSourceFieldKeys(block, fields = []) {
     case "stat":
       addFieldValueSources(keys, block.field, fields);
       break;
+    case "track": {
+      addFieldValueSources(keys, block.field, fields);
+      const trackField = fields.find((candidate) => candidate.key === block.field);
+      const tracks = trackField && trackField.tracks && typeof trackField.tracks === "object" && !Array.isArray(trackField.tracks) ? trackField.tracks : {};
+      if (typeof tracks.max === "string" && tracks.max !== block.field) {
+        addFieldValueSources(keys, tracks.max, fields);
+      }
+      break;
+    }
     case "scores":
       addKey(keys, block.field);
       if (Array.isArray(block.fields)) block.fields.forEach((key) => addFieldValueSources(keys, key, fields));
@@ -18880,10 +22460,68 @@ function whenEmptyFallbackSourceFieldKeys(block, fields = []) {
   }
   return [...keys];
 }
+function isWhenEmptyFieldValue(field, sample) {
+  if (field?.type === "checkboxes") {
+    const options = checkboxFieldOptions(field);
+    if (options.length > 0) {
+      return options.every((option) => !checkboxOptionIsEnabled(sample, field, option.key));
+    }
+  }
+  return isWhenEmptySourceValue(field ? sample[field.key] : void 0);
+}
 function shouldShowWhenEmptyFallback(block, sample, fields = []) {
   if (block.whenEmpty !== "fallback" || typeof block.fallback !== "string" || !block.fallback.trim()) return false;
   const sourceKeys = whenEmptyFallbackSourceFieldKeys(block, fields);
-  return sourceKeys.length > 0 && sourceKeys.every((key) => isWhenEmptySourceValue(sample[key]));
+  return sourceKeys.length > 0 && sourceKeys.every((key) => isWhenEmptyFieldValue(fields.find((field) => field.key === key), sample));
+}
+function readableWhenEmptyValue(value) {
+  if (value === void 0 || value === null || value === "") return "";
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) return value.map(readableWhenEmptyValue).filter(Boolean).join(", ");
+  if (typeof value === "object") {
+    return Object.entries(value).filter(([key]) => key !== "_atlasCounterMaxes").map(([key, item]) => `${key}: ${readableWhenEmptyValue(item)}`).filter((item) => !item.endsWith(": ")).join(" \xB7 ");
+  }
+  return String(value);
+}
+function numericWhenEmptyFallback(block, sample, lookups) {
+  const expanded = expandStatblockPattern(block.fallback, sample, readableWhenEmptyValue, lookups);
+  if (expanded === null || !expanded.trim()) return null;
+  const value = Number(expanded.trim());
+  return Number.isFinite(value) ? value : null;
+}
+function resolveWhenEmptyNumericFieldValues(blocks, fields, sample, lookups) {
+  const result = {};
+  const numericKeys = new Set(fields.filter((field) => field.type === "number" || field.type === "rating").map((field) => field.key));
+  const visit = (block) => {
+    if (block.whenEmpty === "fallback" && typeof block.fallback === "string" && shouldShowWhenEmptyFallback(block, sample, fields)) {
+      const sourceKeys = whenEmptyFallbackSourceFieldKeys(block, fields);
+      const patternDrivenBlock = ["title", "line", "stat"].includes(block.type) && typeof block.pattern === "string" && block.pattern.trim().length > 0;
+      const directKey = !patternDrivenBlock && typeof block.field === "string" && numericKeys.has(block.field) ? block.field : null;
+      const numericSources = sourceKeys.filter((key) => numericKeys.has(key));
+      const targetKey = directKey ?? (numericSources.length === 1 && sourceKeys.length === 1 ? numericSources[0] : null);
+      if (targetKey && !Object.prototype.hasOwnProperty.call(result, targetKey)) {
+        const value = numericWhenEmptyFallback(block, sample, lookups);
+        if (value !== null) result[targetKey] = value;
+      }
+    }
+    if (Array.isArray(block.blocks)) {
+      for (const child of block.blocks) {
+        if (child && typeof child === "object" && !Array.isArray(child)) visit(child);
+      }
+    }
+    if (Array.isArray(block.tabs)) {
+      for (const tab of block.tabs) {
+        if (!tab || typeof tab !== "object" || Array.isArray(tab)) continue;
+        const tabBlocks = tab.blocks;
+        if (!Array.isArray(tabBlocks)) continue;
+        for (const child of tabBlocks) {
+          if (child && typeof child === "object" && !Array.isArray(child)) visit(child);
+        }
+      }
+    }
+  };
+  for (const block of blocks) visit(block);
+  return result;
 }
 
 // src/views/templateValueBlockInspector.ts
@@ -19094,7 +22732,7 @@ function renderValueBlockInspector(context, panel) {
     if (block.shape !== "portrait") block.shape = "portrait";
     const fieldKey = typeof block.field === "string" ? block.field : "";
     const isTokenField = fieldKey === "image";
-    const sample = isRecord3(template.sample) ? template.sample : {};
+    const sample = isRecord4(template.sample) ? template.sample : {};
     const currentPath = imageReferenceText(sample[fieldKey]);
     const imageRow = el("div", "statblock-forge__image-field-actions");
     const chooseImage = button("Choose from Vault", () => context.openImagePicker(fieldKey), true);
@@ -19281,7 +22919,7 @@ function renderValueBlockInspector(context, panel) {
 }
 function hasNumericTrackingForBlock(template, block) {
   const field = template.fields.find((item) => item.key === block.field);
-  return (field?.type === "number" || field?.type === "rating") && isRecord3(field.tracks);
+  return (field?.type === "number" || field?.type === "rating") && isRecord4(field.tracks);
 }
 
 // src/templates/playerSettingsModel.ts
@@ -19313,7 +22951,7 @@ function effectivePlayerAccess(template, key) {
   const field = fieldByKey(template, key);
   if (!field) return "hidden";
   if (fixedReadField(template, field)) return "read";
-  const players = isRecord3(template.players) ? template.players : {};
+  const players = isRecord4(template.players) ? template.players : {};
   let stored;
   for (const candidate of [field.key, ...formerKeys2(field)]) {
     if (!Object.prototype.hasOwnProperty.call(players, candidate)) continue;
@@ -19340,8 +22978,8 @@ function playerKeysForBlock(block) {
     return includeHeading(fields);
   }
   if (block.type === "tabs" && Array.isArray(block.blocks) && block.blocks.length > 0) {
-    const tabs = block.blocks.filter(isRecord3);
-    const isAbilitiesTabs2 = tabs.length === block.blocks.length && tabs.every((tab) => tab.type === "section" && Array.isArray(tab.blocks) && tab.blocks.length === 1 && isRecord3(tab.blocks[0]) && tab.blocks[0].type === "entries" && typeof tab.blocks[0].field === "string");
+    const tabs = block.blocks.filter(isRecord4);
+    const isAbilitiesTabs2 = tabs.length === block.blocks.length && tabs.every((tab) => tab.type === "section" && Array.isArray(tab.blocks) && tab.blocks.length === 1 && isRecord4(tab.blocks[0]) && tab.blocks[0].type === "entries" && typeof tab.blocks[0].field === "string");
     if (isAbilitiesTabs2) {
       const abilityFields = [...new Set(tabs.map((tab) => {
         const entries = tab.blocks[0];
@@ -19361,7 +22999,7 @@ function playerAccessSetting(template, block) {
   return { keys: fields.map((field) => field.key), value, choices: playerAccessChoices(fields) };
 }
 function withPlayerAccess(template, keys, access) {
-  const players = isRecord3(template.players) ? { ...template.players } : {};
+  const players = isRecord4(template.players) ? { ...template.players } : {};
   for (const key of keys) {
     const field = fieldByKey(template, key);
     if (!field || fixedReadField(template, field)) continue;
@@ -19371,7 +23009,7 @@ function withPlayerAccess(template, keys, access) {
     if (own !== defaultPlayerAccess(field)) players[field.key] = own;
   }
   const previousCandidate = template.players;
-  const previousIsRecord = isRecord3(previousCandidate);
+  const previousIsRecord = isRecord4(previousCandidate);
   const previous = previousIsRecord ? previousCandidate : {};
   const changed = !previousIsRecord && template.players !== void 0 || Object.keys(players).length !== Object.keys(previous).length || Object.entries(players).some(([key, value]) => previous[key] !== value);
   if (!changed) return template;
@@ -19547,6 +23185,29 @@ function appendTypographyControls(parent, title, scope, appearance, context, dis
     context.renderPreviewOnly();
   });
   group.append(labeledControl(translateForgeText("Letter spacing (px)", context.language), spacing), spacingToggle);
+  const lineHeightKey = typographyKey(scope, "lineHeight");
+  const currentLineHeight = typeof record2[lineHeightKey] === "number" ? Number(record2[lineHeightKey]) : void 0;
+  const lineHeight = numberInput(currentLineHeight ?? 1.4, 0.8, 3, 0.05);
+  lineHeight.disabled = currentLineHeight === void 0;
+  lineHeight.setAttribute("aria-label", `${title} line spacing`);
+  const lineHeightEnabled = checkboxInput(currentLineHeight !== void 0, (enabled) => {
+    if (enabled) {
+      record2[lineHeightKey] = 1.4;
+      lineHeight.value = "1.4";
+    } else {
+      delete record2[lineHeightKey];
+    }
+    lineHeight.disabled = !enabled;
+    context.renderPreviewOnly();
+  });
+  const lineHeightToggle = el("label", "statblock-forge__inline-toggle");
+  lineHeightToggle.append(lineHeightEnabled, document.createTextNode(translateForgeText("Customize line spacing", context.language)));
+  lineHeight.addEventListener("change", () => {
+    const parsed = Number(lineHeight.value);
+    if (Number.isFinite(parsed)) record2[lineHeightKey] = Math.max(0.8, Math.min(3, parsed));
+    context.renderPreviewOnly();
+  });
+  group.append(labeledControl(translateForgeText("Line spacing", context.language), lineHeight), lineHeightToggle);
   parent.append(group);
 }
 function renderBlockAppearanceInspector(options) {
@@ -19851,7 +23512,7 @@ function cloneValue(value) {
   if (value === void 0) return value;
   return JSON.parse(JSON.stringify(value));
 }
-function isRecord14(value) {
+function isRecord15(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function appendFieldCompendiumItemValue(fieldType, currentValue, compendiumValue, compendiumItemId) {
@@ -19864,11 +23525,11 @@ function appendFieldCompendiumItemValue(fieldType, currentValue, compendiumValue
     return [...inlineListItems(currentValue), String(compendiumValue ?? "")].filter((item) => item.trim().length > 0);
   }
   if (fieldType === "pairs") {
-    const rows2 = Array.isArray(currentValue) ? cloneValue(currentValue) : isRecord14(currentValue) ? [cloneValue(currentValue)] : [];
+    const rows2 = Array.isArray(currentValue) ? cloneValue(currentValue) : isRecord15(currentValue) ? [cloneValue(currentValue)] : [];
     rows2.push(cloneValue(compendiumValue));
     return rows2;
   }
-  const rows = Array.isArray(currentValue) ? cloneValue(currentValue) : isRecord14(currentValue) ? Object.entries(currentValue).map(([key, value]) => ({ [key]: cloneValue(value) })) : currentValue === void 0 || currentValue === null || currentValue === "" ? [] : [cloneValue(currentValue)];
+  const rows = Array.isArray(currentValue) ? cloneValue(currentValue) : isRecord15(currentValue) ? Object.entries(currentValue).map(([key, value]) => ({ [key]: cloneValue(value) })) : currentValue === void 0 || currentValue === null || currentValue === "" ? [] : [cloneValue(currentValue)];
   const incoming = Array.isArray(compendiumValue) ? cloneValue(compendiumValue) : [cloneValue(compendiumValue)];
   return [...rows, ...incoming];
 }
@@ -19942,9 +23603,21 @@ function alignTargetAtViewportY(target, scrollports, targetTop, tolerance = 0.75
   return target.getBoundingClientRect().top - targetTop;
 }
 
+// src/statblocks/statblockAutoHeight.ts
+function rowsForIntrinsicContentHeight(contentHeight, rowHeight, rowGap, minimumRows = 1, maximumRows = MAX_BLOCK_ROWS) {
+  const min = Math.max(1, Math.min(MAX_BLOCK_ROWS, Math.trunc(Number.isFinite(minimumRows) ? minimumRows : 1)));
+  const max = Math.max(min, Math.min(MAX_BLOCK_ROWS, Math.trunc(Number.isFinite(maximumRows) ? maximumRows : MAX_BLOCK_ROWS)));
+  const height = Number.isFinite(contentHeight) ? Math.max(0, contentHeight) : 0;
+  const track = Number.isFinite(rowHeight) ? Math.max(1, rowHeight) : 56;
+  const gap = Number.isFinite(rowGap) ? Math.max(0, rowGap) : 8;
+  const pitch = track + gap;
+  const rows = Math.ceil(Math.max(0, height + gap - 0.5) / pitch);
+  return Math.max(min, Math.min(max, rows || 1));
+}
+
 // src/render/statblockRenderModel.ts
 function createStatblockRenderModel(template, layout, data) {
-  if (!isRecord3(data)) {
+  if (!isRecord4(data)) {
     throw new Error("Os dados do statblock precisam ser um objeto JSON.");
   }
   if (layout.format !== "statblock-forge-layout" || layout.templateId !== template.id) {
@@ -19953,7 +23626,7 @@ function createStatblockRenderModel(template, layout, data) {
   return { template, layout, data };
 }
 function templatePreviewData(template) {
-  const preview = isRecord3(template.sample) ? cloneJson(template.sample) : {};
+  const preview = isRecord4(template.sample) ? cloneJson(template.sample) : {};
   for (const field of template.fields) {
     if (field.type === "checkboxes") preview[field.key] = normalizeCheckboxFieldValue(field, preview[field.key]);
   }
@@ -19961,7 +23634,7 @@ function templatePreviewData(template) {
 }
 function withTemplateImagePreviewFallback(template, data) {
   const result = { ...data };
-  const sample = isRecord3(template.sample) ? template.sample : {};
+  const sample = isRecord4(template.sample) ? template.sample : {};
   for (const field of template.fields) {
     if (field.type !== "image") continue;
     if (Object.prototype.hasOwnProperty.call(result, field.key)) continue;
@@ -20165,19 +23838,6 @@ function moveInlineEntryBetweenFields(sourceValue, destinationValue, from, to) {
   return { sourceBefore, destinationBefore, sourceAfter, destinationAfter, destinationIndex };
 }
 
-// src/statblocks/gaugeStepModel.ts
-function steppedGaugeValue(current, maximum, direction, amount) {
-  if (!Number.isFinite(current) || !Number.isFinite(maximum) || !Number.isFinite(amount) || amount <= 0) return null;
-  const safeMaximum = Math.max(0, Math.floor(maximum));
-  return Math.max(0, Math.min(safeMaximum, current + direction * amount));
-}
-function gaugePointerReleaseStep(longPressTriggered) {
-  return longPressTriggered ? null : 1;
-}
-function gaugeClickStepAfterPointerRelease(pointerReleasePending) {
-  return pointerReleasePending ? null : 1;
-}
-
 // src/statblocks/fieldDependencyModel.ts
 function fieldFormulaDependencyKeys(field, fields, layout) {
   const dependencies = /* @__PURE__ */ new Set();
@@ -20222,6 +23882,46 @@ function affectedFieldKeys(changedKeys, dependentsIndex) {
   return affected;
 }
 
+// src/statblocks/checkboxRollReset.ts
+var FORGE_DICE_ROLL_EXECUTED_EVENT = "forge:dice-roll-executed";
+function checkboxFieldsToUncheckAfterRoll(formula, fields, sourceFieldKey) {
+  const fieldsByKey = new Map(fields.map((field) => [field.key, field]));
+  const pending = [
+    ...sourceFieldKey && fieldsByKey.has(sourceFieldKey) ? [sourceFieldKey] : [],
+    ...diceFieldFormulaReferences(formula, fields).map((reference) => reference.split(".")[0] ?? "")
+  ];
+  const visited = /* @__PURE__ */ new Set();
+  const result = /* @__PURE__ */ new Set();
+  while (pending.length > 0) {
+    const key = pending.shift();
+    if (!key || visited.has(key)) continue;
+    visited.add(key);
+    const field = fieldsByKey.get(key);
+    if (!field) continue;
+    if (field.type === "checkboxes" && field.uncheckAfterRoll === true) {
+      result.add(field.key);
+      continue;
+    }
+    for (const dependency of fieldFormulaDependencyKeys(field, fields)) {
+      if (!visited.has(dependency)) pending.push(dependency);
+    }
+  }
+  return [...result];
+}
+
+// src/statblocks/gaugeStepModel.ts
+function steppedGaugeValue(current, maximum, direction, amount) {
+  if (!Number.isFinite(current) || !Number.isFinite(maximum) || !Number.isFinite(amount) || amount <= 0) return null;
+  const safeMaximum = Math.max(0, Math.floor(maximum));
+  return Math.max(0, Math.min(safeMaximum, current + direction * amount));
+}
+function gaugePointerReleaseStep(longPressTriggered) {
+  return longPressTriggered ? null : 1;
+}
+function gaugeClickStepAfterPointerRelease(pointerReleasePending) {
+  return pointerReleasePending ? null : 1;
+}
+
 // src/statblocks/trackedNumberDisplayModel.ts
 function sampleWithTrackedNumberValues(sample, fields, readNumber2, sourceBlocks = [], sourceHeader) {
   const result = { ...sample };
@@ -20246,80 +23946,6 @@ function trackedNumberDisplayForField(field, fields, sample, readNumber2, source
   return { current, maximum, maxField, counts: counts2 };
 }
 
-// src/templates/patternValueModel.ts
-function isRecord15(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function readPatternPath(sample, path) {
-  const segments = path.split(".").filter(Boolean);
-  if (segments.length === 0) return void 0;
-  let value = sample;
-  for (const segment of segments) {
-    if (Array.isArray(value)) {
-      if (!/^\d+$/.test(segment)) return void 0;
-      value = value[Number(segment)];
-    } else if (isRecord15(value) && Object.prototype.hasOwnProperty.call(value, segment)) {
-      value = value[segment];
-    } else {
-      return void 0;
-    }
-  }
-  return value;
-}
-function formatPatternValue(value, formatValue) {
-  return value === void 0 || value === null ? "" : formatValue(value);
-}
-function applyPatternFilter(value, filter, lookups, formatValue) {
-  const separator = filter.indexOf(":");
-  const name = (separator < 0 ? filter : filter.slice(0, separator)).trim().toLowerCase();
-  const argument = separator < 0 ? "" : filter.slice(separator + 1);
-  switch (name) {
-    case "lookup": {
-      const table = lookups[argument];
-      if (!table || value === void 0 || value === null) return value;
-      const key = formatPatternValue(value, formatValue);
-      return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : value;
-    }
-    case "upper":
-      return formatPatternValue(value, formatValue).toLocaleUpperCase();
-    case "lower":
-      return formatPatternValue(value, formatValue).toLocaleLowerCase();
-    case "signed": {
-      const numeric2 = typeof value === "number" ? value : Number(value);
-      return Number.isFinite(numeric2) && numeric2 > 0 ? `+${numeric2}` : value;
-    }
-    case "count":
-      return Array.isArray(value) || typeof value === "string" ? value.length : isRecord15(value) ? Object.keys(value).length : value;
-    case "avg": {
-      if (typeof value === "string") {
-        const diceAverage = parseDiceAverage(value);
-        if (diceAverage) return Math.floor(diceAverage.average);
-      }
-      if (Array.isArray(value) && value.length > 0) {
-        const numeric2 = value.map((item) => typeof item === "number" ? item : Number(item)).filter((item) => Number.isFinite(item));
-        if (numeric2.length > 0) return Math.floor(numeric2.reduce((total, item) => total + item, 0) / numeric2.length);
-      }
-      return value;
-    }
-    case "join":
-      return Array.isArray(value) ? value.map((item) => formatPatternValue(item, formatValue)).filter(Boolean).join(argument) : value;
-    default:
-      return value;
-  }
-}
-function expandStatblockPattern(pattern, sample, formatValue, rawLookups) {
-  if (typeof pattern !== "string" || !pattern.trim()) return null;
-  const lookups = isRecord15(rawLookups) ? rawLookups : {};
-  return pattern.replace(/\{([^{}]+)\}/g, (_match, expression) => {
-    const parts = expression.split("|");
-    const path = parts.shift()?.trim() ?? "";
-    if (!path || path.startsWith("=")) return "";
-    let value = readPatternPath(sample, path);
-    for (const filter of parts) value = applyPatternFilter(value, filter, lookups, formatValue);
-    return formatPatternValue(value, formatValue);
-  });
-}
-
 // src/statblocks/statblockImageFraming.ts
 var FORGE_STATBLOCK_IMAGE_FRAMES_KEY = "statblock-forge-image-frames";
 var DEFAULT_STATBLOCK_IMAGE_FRAME = Object.freeze({
@@ -20332,7 +23958,7 @@ function boundedNumber2(value, fallback, min, max) {
   return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
 }
 function normalizeStatblockImageFrame(value) {
-  const record2 = isRecord3(value) ? value : {};
+  const record2 = isRecord4(value) ? value : {};
   return {
     zoom: Math.round(boundedNumber2(record2.zoom, DEFAULT_STATBLOCK_IMAGE_FRAME.zoom, 100, 300)),
     x: Math.round(boundedNumber2(record2.x, DEFAULT_STATBLOCK_IMAGE_FRAME.x, 0, 100)),
@@ -20340,10 +23966,10 @@ function normalizeStatblockImageFrame(value) {
   };
 }
 function readStatblockImageFrames(source) {
-  if (!isRecord3(source) || !isRecord3(source[FORGE_STATBLOCK_IMAGE_FRAMES_KEY])) return {};
+  if (!isRecord4(source) || !isRecord4(source[FORGE_STATBLOCK_IMAGE_FRAMES_KEY])) return {};
   const result = {};
   for (const [blockId, rawFrame] of Object.entries(source[FORGE_STATBLOCK_IMAGE_FRAMES_KEY])) {
-    if (!blockId.trim() || blockId.length > 160 || !isRecord3(rawFrame)) continue;
+    if (!blockId.trim() || blockId.length > 160 || !isRecord4(rawFrame)) continue;
     result[blockId] = normalizeStatblockImageFrame(rawFrame);
   }
   return result;
@@ -20953,11 +24579,12 @@ function node(tag, className, text4) {
   return element12;
 }
 var ForgeDiceRollResultModal = class extends import_obsidian9.Modal {
-  constructor(app, result, language, footerMessage) {
+  constructor(app, result, language, footerMessage, summaryOnly = false) {
     super(app);
     this.result = result;
     this.language = language;
     this.footerMessage = footerMessage;
+    this.summaryOnly = summaryOnly;
   }
   onOpen() {
     const pt = this.language === "pt-BR";
@@ -20965,18 +24592,108 @@ var ForgeDiceRollResultModal = class extends import_obsidian9.Modal {
     this.modalEl.classList.add("statblock-forge__dice-roll-modal");
     this.contentEl.replaceChildren();
     this.contentEl.classList.add("statblock-forge__dice-roll-content");
-    this.setTitle(label("Dice roll", "Rolagem de dados"));
+    this.setTitle(this.summaryOnly ? label("Post-Roll result", "Resultado p\xF3s-rolagem") : label("Dice roll", "Rolagem de dados"));
+    const visualOutcomeByDie = /* @__PURE__ */ new Map();
+    const visualStatusesByDie = /* @__PURE__ */ new Map();
+    const visualClassificationByDie = /* @__PURE__ */ new Map();
+    const visualClassifications = /* @__PURE__ */ new Map();
+    const statusesFor = (dieIndex) => {
+      let statuses = visualStatusesByDie.get(dieIndex);
+      if (!statuses) {
+        statuses = /* @__PURE__ */ new Set();
+        visualStatusesByDie.set(dieIndex, statuses);
+      }
+      return statuses;
+    };
+    const classificationClassName = (kind) => {
+      if (kind === "critical-failure") return "is-postroll-critical-failure";
+      if (kind === "critical-success") return "is-postroll-critical-success";
+      if (kind === "failure") return "is-postroll-failure";
+      if (kind === "success") return "is-postroll-success";
+      return "";
+    };
+    const outcomeLabels = {
+      success: label("Success", "Sucesso"),
+      "critical-success": label("Critical success", "Sucesso cr\xEDtico"),
+      failure: label("Failure", "Falha"),
+      "critical-failure": label("Critical failure", "Falha cr\xEDtica")
+    };
+    const statusLabels = {
+      matched: label("Matched / grouped", "Correspondente / agrupado"),
+      consumed: label("Consumed", "Consumido"),
+      protected: label("Protected", "Protegido"),
+      modified: label("Modified", "Modificado"),
+      filtered: label("Filtered out", "Exclu\xEDdo pelo filtro")
+    };
+    for (const rule of this.result.postRoll?.rules ?? []) {
+      for (const index of rule.selectedDiceIndices ?? []) statusesFor(index).add("matched");
+      const classification = rule.visualClassification;
+      if (classification && typeof classification.label === "string" && classification.label.trim() && typeof classification.color === "string" && /^#[0-9a-fA-F]{6}$/.test(classification.color)) {
+        const classifiedIndices = classification.outcomes?.length ? (rule.dieTrace ?? []).filter((trace) => classification.outcomes?.includes(trace.outcome)).map((trace) => trace.dieIndex) : [...rule.selectedDiceIndices ?? []];
+        if (classifiedIndices.length) visualClassifications.set(rule.id, {
+          label: classification.label.trim(),
+          color: classification.color,
+          priority: classification.priority ?? 0,
+          ...classification.outcomes?.length ? { outcomes: [...classification.outcomes] } : {}
+        });
+      }
+      for (const index of rule.consumedDiceIndices ?? []) statusesFor(index).add("consumed");
+      for (const trace of rule.dieTrace ?? []) {
+        const die = this.result.rolls[trace.dieIndex];
+        const statuses = statusesFor(trace.dieIndex);
+        if (trace.consumed) statuses.add("consumed");
+        if (trace.classificationProtected) statuses.add("protected");
+        if (/changed from|converted |replaced /i.test(trace.reason)) statuses.add("modified");
+        if (["matched", "grouped", "selected"].includes(trace.outcome)) statuses.add("matched");
+        if (["filtered-out", "group-excluded", "group-condition-excluded", "group-source-excluded", "group-expression-excluded"].includes(trace.outcome)) statuses.add("filtered");
+        if (["success", "critical-success", "failure", "critical-failure"].includes(trace.outcome)) {
+          let kind = trace.outcome;
+          if (rule.type === "critical-outcomes" || !visualOutcomeByDie.has(trace.dieIndex)) {
+            visualOutcomeByDie.set(trace.dieIndex, kind);
+          }
+        }
+      }
+    }
+    const presentationRules = this.result.postRoll?.rules ?? [];
+    for (let dieIndex = 0; dieIndex < this.result.rolls.length; dieIndex += 1) {
+      const classification = resolvePostRollVisualClassificationForDie(presentationRules, dieIndex);
+      if (classification) visualClassificationByDie.set(dieIndex, {
+        label: classification.label.trim(),
+        color: classification.color,
+        priority: classification.priority ?? 0
+      });
+    }
+    for (const statuses of visualStatusesByDie.values()) if (statuses.has("matched")) statuses.delete("filtered");
+    const classesForDie = (dieIndex) => {
+      const classes = [];
+      const classification = classificationClassName(visualOutcomeByDie.get(dieIndex));
+      if (classification) classes.push(classification);
+      if (visualClassificationByDie.has(dieIndex)) classes.push("is-postroll-custom-classification");
+      const statuses = visualStatusesByDie.get(dieIndex);
+      if (statuses?.has("matched")) classes.push("is-postroll-matched");
+      if (statuses?.has("consumed")) classes.push("is-postroll-consumed");
+      if (statuses?.has("protected")) classes.push("is-postroll-protected");
+      if (statuses?.has("modified")) classes.push("is-postroll-modified");
+      if (statuses?.has("filtered")) classes.push("is-postroll-filtered");
+      return classes;
+    };
+    const applyVisualClassificationStyle = (element12, dieIndex) => {
+      const classification = visualClassificationByDie.get(dieIndex);
+      if (classification) element12.style.setProperty("--forge-postroll-classification-color", classification.color);
+    };
     const source = this.result.source;
     const heading = node("div", "statblock-forge__dice-roll-source");
     heading.append(node("strong", "", source.tokenName || source.statblockPath));
     if (source.abilityName) heading.append(node("span", "", source.abilityName));
     this.contentEl.append(heading);
-    const setLine = node("p", "statblock-forge__dice-roll-set", `${label("Dice Set", "Conjunto de dados")}: ${this.result.diceSet.name}`);
-    this.contentEl.append(setLine);
-    const formula = node("code", "statblock-forge__dice-roll-formula", this.result.formula);
-    this.contentEl.append(formula);
+    if (!this.summaryOnly) {
+      const setLine = node("p", "statblock-forge__dice-roll-set", `${label("Dice Set", "Conjunto de dados")}: ${this.result.diceSet.name}`);
+      this.contentEl.append(setLine);
+      const formula = node("code", "statblock-forge__dice-roll-formula", this.result.formula);
+      this.contentEl.append(formula);
+    }
     const dice = node("div", "statblock-forge__dice-roll-dice");
-    for (const die of this.result.rolls) {
+    for (const die of this.summaryOnly ? [] : this.result.rolls) {
       const classes = [
         "statblock-forge__dice-roll-die",
         ...die.dropped ? ["is-dropped"] : [],
@@ -20985,30 +24702,210 @@ var ForgeDiceRollResultModal = class extends import_obsidian9.Modal {
         ...die.advantage ? ["is-bonus"] : [],
         ...die.negative ? ["is-negative"] : [],
         ...die.success ? ["is-success"] : [],
-        ...die.failure ? ["is-failure"] : []
+        ...die.failure ? ["is-failure"] : [],
+        ...classesForDie(this.result.rolls.indexOf(die))
       ];
       const chip = node("div", classes.join(" "));
       if (die.colour) chip.style.setProperty("--forge-die-colour", die.colour);
+      applyVisualClassificationStyle(chip, this.result.rolls.indexOf(die));
       chip.append(node("span", "statblock-forge__dice-roll-die-value", `${die.negative ? "\u2212" : ""}${die.value}`));
       const detail = die.name || die.label || die.die;
       chip.append(node("small", "statblock-forge__dice-roll-die-label", detail));
-      if (die.dropped) chip.title = label("Not kept", "N\xE3o mantido");
-      else if (die.rerolled) chip.title = label("Rerolled", "Re-rolado");
-      else if (die.exploded) chip.title = label("Explosion", "Explos\xE3o");
+      const dieIndex = this.result.rolls.indexOf(die);
+      const visualDetails = [
+        visualClassificationByDie.get(dieIndex)?.label ?? (visualOutcomeByDie.has(dieIndex) ? outcomeLabels[visualOutcomeByDie.get(dieIndex)] : ""),
+        ...[...visualStatusesByDie.get(dieIndex) ?? []].map((status) => statusLabels[status])
+      ].filter(Boolean);
+      chip.title = [
+        die.dropped ? label("Not kept", "N\xE3o mantido") : "",
+        die.rerolled ? label("Rerolled", "Re-rolado") : "",
+        die.exploded ? label("Explosion", "Explos\xE3o") : "",
+        ...visualDetails
+      ].filter(Boolean).join(" \xB7 ");
       dice.append(chip);
     }
-    if (this.result.rolls.length) this.contentEl.append(dice);
-    const total = node("div", `statblock-forge__dice-roll-total${this.result.crit ? ` is-${this.result.crit}-crit` : ""}`);
-    total.append(node("span", "statblock-forge__dice-roll-total-label", label("Total", "Total")));
-    total.append(node("strong", "", String(this.result.total)));
-    this.contentEl.append(total);
-    if (this.result.crit) {
+    if (!this.summaryOnly && this.result.rolls.length) this.contentEl.append(dice);
+    if (!this.summaryOnly) {
+      const total = node("div", `statblock-forge__dice-roll-total${this.result.crit ? ` is-${this.result.crit}-crit` : ""}`);
+      total.append(node("span", "statblock-forge__dice-roll-total-label", label("Total", "Total")));
+      total.append(node("strong", "", String(this.result.total)));
+      this.contentEl.append(total);
+    }
+    if (this.result.postRoll) {
+      const postRoll = this.result.postRoll;
+      const postRollPanel = node("section", "statblock-forge__dice-roll-postroll");
+      const postRollHeading = node("div", "statblock-forge__dice-roll-postroll-heading");
+      postRollHeading.append(
+        node("span", "statblock-forge__dice-roll-postroll-label", label("Post-Roll successes", "Sucessos p\xF3s-rolagem")),
+        node("strong", "statblock-forge__dice-roll-postroll-successes", String(postRoll.successes))
+      );
+      if (postRoll.netSuccesses !== postRoll.successes) {
+        postRollHeading.append(node("small", "statblock-forge__dice-roll-postroll-net", `${label("Net result", "Resultado l\xEDquido")}: ${postRoll.netSuccesses}`));
+      }
+      postRollPanel.append(postRollHeading);
+      const poolMeta = [
+        `${label("Dice", "Dados")}: ${postRoll.diceCount}`,
+        ...postRoll.consumedDice !== void 0 ? [`${label("Consumed", "Consumidos")}: ${postRoll.consumedDice}`] : [],
+        ...postRoll.remainingDice !== void 0 ? [`${label("Remaining", "Restantes")}: ${postRoll.remainingDice}`] : []
+      ].join(" \xB7 ");
+      postRollPanel.append(node("small", "statblock-forge__dice-roll-postroll-net", poolMeta));
+      const colorLegend = node("details", "statblock-forge__dice-roll-color-legend");
+      colorLegend.append(node("summary", "", label("Color legend", "Legenda de cores")));
+      const legendItems = [
+        ["is-success", label("Success", "Sucesso"), "success"],
+        ["is-critical-success", label("Critical success", "Sucesso cr\xEDtico"), "critical-success"],
+        ["is-failure", label("Failure", "Falha"), "failure"],
+        ["is-critical-failure", label("Critical failure", "Falha cr\xEDtica"), "critical-failure"],
+        ["is-matched", label("Matched / grouped", "Correspondente / agrupado"), "matched"],
+        ["is-consumed", label("Consumed", "Consumido"), "consumed"],
+        ["is-protected", label("Protected", "Protegido"), "protected"],
+        ["is-modified", label("Modified", "Modificado"), "modified"],
+        ["is-filtered", label("Filtered out", "Exclu\xEDdo pelo filtro"), "filtered"]
+      ];
+      const legendList = node("div", "statblock-forge__dice-roll-color-legend-items");
+      for (const [className, text4] of legendItems) legendList.append(node("span", `statblock-forge__dice-roll-color-legend-item ${className}`, text4));
+      for (const [ruleId, classification] of visualClassifications) {
+        const item = node("span", "statblock-forge__dice-roll-color-legend-item is-custom", classification.label);
+        item.style.setProperty("--forge-postroll-classification-color", classification.color);
+        item.title = ruleId;
+        legendList.append(item);
+      }
+      colorLegend.append(legendList);
+      postRollPanel.append(colorLegend);
+      const criticalRules = postRoll.rules.filter((rule) => rule.type === "critical-outcomes");
+      const criticalSuccesses = criticalRules.reduce((sum, rule) => sum + (rule.criticalSuccessDice ?? 0), 0);
+      const criticalFailures = criticalRules.reduce((sum, rule) => sum + (rule.criticalFailureDice ?? 0), 0);
+      const outcomeBadges = node("div", "statblock-forge__dice-roll-postroll-outcomes");
+      for (const classification of visualClassifications.values()) {
+        const badge = node("span", "statblock-forge__dice-roll-postroll-badge is-custom", classification.label);
+        badge.style.setProperty("--forge-postroll-classification-color", classification.color);
+        outcomeBadges.append(badge);
+      }
+      const hasCustomCriticalSuccess = [...visualClassifications.values()].some((item) => item.outcomes?.includes("critical-success"));
+      const hasCustomCriticalFailure = [...visualClassifications.values()].some((item) => item.outcomes?.includes("critical-failure"));
+      if (criticalSuccesses > 0 && !hasCustomCriticalSuccess) outcomeBadges.append(node("span", "statblock-forge__dice-roll-postroll-badge is-success", label("Critical success detected", "Sucesso cr\xEDtico identificado")));
+      if (criticalFailures > 0 && !hasCustomCriticalFailure) outcomeBadges.append(node("span", "statblock-forge__dice-roll-postroll-badge is-failure", label("Critical failure detected", "Falha cr\xEDtica identificada")));
+      if (outcomeBadges.childElementCount) postRollPanel.append(outcomeBadges);
+      const rulesSection = node("section", "statblock-forge__dice-roll-postroll-rules");
+      rulesSection.append(node("strong", "statblock-forge__dice-roll-postroll-rules-title", `${label("Rules", "Regras")} \xB7 ${postRoll.rules.length}`));
+      const ruleList = node("div", "statblock-forge__dice-roll-postroll-rule-list");
+      const ruleLabels = {
+        "success-count": label("Success counting", "Contagem de sucessos"),
+        "cancel-successes": label("Success/failure cancellation", "Cancelamento de sucessos/falhas"),
+        "matching-sets": label("Matching sets", "Conjuntos correspondentes"),
+        "sum-combination": label("Sum combinations", "Combina\xE7\xF5es de soma"),
+        "total-threshold": label("Total threshold / raises", "Limite total / aumentos"),
+        "highest-lowest": label("Highest / lowest die", "Maior / menor dado"),
+        sequence: label("Sequences", "Sequ\xEAncias"),
+        "critical-outcomes": label("Critical outcomes", "Resultados cr\xEDticos"),
+        "result-modifier": label("Result modifier", "Modificador de resultado")
+      };
+      for (const rule of postRoll.rules) {
+        const ruleDisclosure = node("details", "statblock-forge__dice-roll-postroll-rule");
+        const ruleSummary = node("summary", "statblock-forge__dice-roll-postroll-rule-summary");
+        ruleSummary.append(
+          node("strong", "", ruleLabels[rule.type] ?? rule.type),
+          node("span", "statblock-forge__dice-roll-postroll-rule-value", `${rule.successes >= 0 ? "+" : ""}${rule.successes}${(rule.selectedDiceIndices?.length ?? 0) > 0 ? ` \xB7 ${rule.selectedDiceIndices.length} ${label("selected", "selecionados")}` : ""}${(rule.consumedDiceIndices?.length ?? 0) > 0 ? ` \xB7 ${rule.consumedDiceIndices.length} ${label("consumed", "consumidos")}` : ""}${rule.cancelled ? ` \xB7 ${label("Cancelled", "Cancelada")}` : ""}`)
+        );
+        ruleDisclosure.append(ruleSummary);
+        const ruleBody = node("div", "statblock-forge__dice-roll-postroll-rule-body");
+        ruleBody.append(node("p", "", rule.detail));
+        if (rule.groupName) ruleBody.append(node("small", "", `${label("Group", "Grupo")}: ${rule.groupName}`));
+        const counts2 = [
+          ["Critical successes", rule.criticalSuccessDice],
+          ["Normal successes", rule.normalSuccessDice],
+          ["Normal failures", rule.failureDice],
+          ["Critical failures", rule.criticalFailureDice]
+        ];
+        const metrics = node("div", "statblock-forge__dice-roll-postroll-metrics");
+        for (const [metric, count] of counts2) {
+          if (Number.isSafeInteger(count) && Number(count) > 0) metrics.append(node("span", "", `${label(metric, { "Critical successes": "Sucessos cr\xEDticos", "Normal successes": "Sucessos normais", "Normal failures": "Falhas normais", "Critical failures": "Falhas cr\xEDticas" }[metric] ?? metric)}: ${count}`));
+        }
+        if (metrics.childElementCount) ruleBody.append(metrics);
+        const selectedIndices = rule.selectedDiceIndices ?? [];
+        const renderSelectedDie = (index) => {
+          const die = this.result.rolls[index];
+          if (!die) return null;
+          const item = node("span", classesForDie(index).join(" "), `${die.die}: ${die.value}${die.label ? ` \xB7 ${die.label}` : ""}`);
+          applyVisualClassificationStyle(item, index);
+          return item;
+        };
+        const logicalGroups = (rule.groups ?? []).filter((group) => Array.isArray(group) && group.length > 0);
+        if (logicalGroups.length) {
+          const groupsPanel = node("div", "statblock-forge__dice-roll-postroll-groups");
+          groupsPanel.append(node("small", "", label("Matched groups", "Conjuntos correspondentes")));
+          const groupedIndices = /* @__PURE__ */ new Set();
+          logicalGroups.forEach((group, groupIndex) => {
+            const groupItems = group.filter((index) => Number.isSafeInteger(index) && index >= 0 && index < this.result.rolls.length);
+            if (!groupItems.length) return;
+            const groupPanel = node("div", "statblock-forge__dice-roll-postroll-group");
+            groupPanel.append(node("small", "statblock-forge__dice-roll-postroll-group-label", `${label("Group", "Grupo")} ${groupIndex + 1}`));
+            const groupDice = node("div", "statblock-forge__dice-roll-postroll-group-dice");
+            for (const index of groupItems) {
+              groupedIndices.add(index);
+              const item = renderSelectedDie(index);
+              if (item) groupDice.append(item);
+            }
+            if (groupDice.childElementCount) {
+              groupPanel.append(groupDice);
+              groupsPanel.append(groupPanel);
+            }
+          });
+          const ungroupedSelection = selectedIndices.filter((index) => !groupedIndices.has(index));
+          if (ungroupedSelection.length) {
+            const otherGroup = node("div", "statblock-forge__dice-roll-postroll-group is-ungrouped");
+            otherGroup.append(node("small", "statblock-forge__dice-roll-postroll-group-label", label("Other selected dice", "Outros dados selecionados")));
+            const otherDice = node("div", "statblock-forge__dice-roll-postroll-group-dice");
+            for (const index of ungroupedSelection) {
+              const item = renderSelectedDie(index);
+              if (item) otherDice.append(item);
+            }
+            if (otherDice.childElementCount) {
+              otherGroup.append(otherDice);
+              groupsPanel.append(otherGroup);
+            }
+          }
+          if (groupsPanel.childElementCount > 1) ruleBody.append(groupsPanel);
+        } else if (selectedIndices.length) {
+          const selectedDice = node("div", "statblock-forge__dice-roll-postroll-dice");
+          selectedDice.append(node("small", "", label("Matched dice", "Dados correspondentes")));
+          for (const index of selectedIndices) {
+            const item = renderSelectedDie(index);
+            if (item) selectedDice.append(item);
+          }
+          ruleBody.append(selectedDice);
+        }
+        const trace = rule.dieTrace ?? [];
+        if (trace.length) {
+          const tracePanel = node("div", "statblock-forge__dice-roll-postroll-dice");
+          tracePanel.append(node("small", "", label("Die decisions", "Decis\xF5es por dado")));
+          for (const item of trace) {
+            const die = this.result.rolls[item.dieIndex];
+            if (!die) continue;
+            const decision = node("span", classesForDie(item.dieIndex).join(" "), `${die.die}: ${die.value} \xB7 ${item.outcome}${item.consumed ? ` \xB7 ${label("consumed", "consumido")}` : ""}`);
+            applyVisualClassificationStyle(decision, item.dieIndex);
+            decision.title = item.reason;
+            tracePanel.append(decision);
+          }
+          if (tracePanel.childElementCount > 1) ruleBody.append(tracePanel);
+        }
+        for (const modification of rule.modifications ?? []) {
+          ruleBody.append(node("small", "statblock-forge__dice-roll-postroll-change", modification.detail || `${modification.before} \u2192 ${modification.after}`));
+        }
+        ruleDisclosure.append(ruleBody);
+        ruleList.append(ruleDisclosure);
+      }
+      if (postRoll.rules.length) rulesSection.append(ruleList);
+      postRollPanel.append(rulesSection);
+      this.contentEl.append(postRollPanel);
+    }
+    if (!this.summaryOnly && this.result.crit) {
       this.contentEl.append(node("div", `statblock-forge__dice-roll-crit is-${this.result.crit}`, this.result.crit === "high" ? label("Critical success", "Sucesso cr\xEDtico") : label("Critical failure", "Falha cr\xEDtica")));
     }
-    if (this.result.advantage) {
+    if (!this.summaryOnly && this.result.advantage) {
       this.contentEl.append(node("p", "statblock-forge__dice-roll-advantage", this.result.advantage === "advantage" ? label("Rolled with advantage", "Rolagem com vantagem") : label("Rolled with disadvantage", "Rolagem com desvantagem")));
     }
-    if (this.result.modifiers !== 0 || this.result.namedModifiers?.length) {
+    if (!this.summaryOnly && (this.result.modifiers !== 0 || this.result.namedModifiers?.length)) {
       const modifier = node("div", "statblock-forge__dice-roll-modifiers");
       modifier.append(node("span", "", label("Modifiers", "Modificadores")));
       modifier.append(node("strong", "", `${this.result.modifiers > 0 ? "+" : ""}${this.result.modifiers}`));
@@ -21629,6 +25526,57 @@ function diceSetForAtlas(set) {
     ...set.disadvantage ? { disadvantage: { ...set.disadvantage } } : {}
   };
 }
+function rolledDiceFromAtlasResult(result) {
+  const raw = Array.isArray(result.rolls) ? result.rolls : Array.isArray(result.dice) ? result.dice : null;
+  if (!raw || raw.length > 120) return null;
+  const dice = [];
+  for (const item of raw) {
+    if (!isRecord19(item) || typeof item.die !== "string" || !item.die.trim() || typeof item.value !== "number" || !Number.isFinite(item.value) || typeof item.max !== "number" || !Number.isFinite(item.max) || item.max < 2 || item.value < 0 || item.value > item.max) return null;
+    dice.push({
+      die: item.die,
+      value: Number(item.value),
+      max: Number(item.max),
+      ...typeof item.min === "number" && Number.isFinite(item.min) ? { min: item.min } : {},
+      ...item.negative === true ? { negative: true } : {},
+      ...item.exploded === true ? { exploded: true } : {},
+      ...item.rerolled === true ? { rerolled: true } : {},
+      ...item.dropped === true ? { dropped: true } : {},
+      ...item.success === true ? { success: true } : {},
+      ...item.failure === true ? { failure: true } : {},
+      ...typeof item.label === "string" ? { label: item.label } : {},
+      ...typeof item.name === "string" ? { name: item.name } : {},
+      ...typeof item.colour === "string" ? { colour: item.colour } : {},
+      ...item.advantage === true ? { advantage: true } : {},
+      ...item.sharedUnits === true ? { sharedUnits: true } : {}
+    });
+  }
+  return dice;
+}
+function detailsFromAtlasResult(result, formula, set, source, advantage) {
+  const rolls = rolledDiceFromAtlasResult(result);
+  if (!rolls) return void 0;
+  const timestamp = Number.isFinite(result.timestamp) ? Number(result.timestamp) : Date.now();
+  return {
+    id: typeof result.id === "string" && result.id.trim() ? result.id : `atlas-${timestamp}`,
+    timestamp,
+    formula: typeof result.formula === "string" && result.formula.trim() ? result.formula : formula,
+    rolls,
+    modifiers: typeof result.modifiers === "number" && Number.isFinite(result.modifiers) ? result.modifiers : 0,
+    total: Math.trunc(result.total),
+    crit: result.crit === "high" || result.crit === "low" ? result.crit : null,
+    diceSet: set ? { id: set.id, name: set.name } : { id: "atlas-native", name: "Atlas Dice Set" },
+    ...advantage === "advantage" || advantage === "disadvantage" ? { advantage } : {},
+    player: "Statblock Forge",
+    source: {
+      type: "statblock",
+      statblockPath: source.statblockPath,
+      ...source.tokenId ? { tokenId: source.tokenId } : {},
+      ...source.tokenName ? { tokenName: source.tokenName } : {},
+      ...source.tokenImagePath ? { tokenImagePath: source.tokenImagePath } : {},
+      ...source.abilityName ? { abilityName: source.abilityName } : {}
+    }
+  };
+}
 function rollSourceOf(source) {
   return {
     type: "statblock",
@@ -21901,6 +25849,7 @@ function rollForgeStatblockWithAtlasDiceTool(app, formula, source, explicitSet, 
       if (!result || !Number.isFinite(result.total)) return { available: true, engine: "atlas", roll: null };
       const recipe2 = recipeFor("atlas", rollSource, effectiveSet, effectiveAdvantage, target.context);
       recordSuccessfulRoll(app, result, rollSource, recipe2, "atlas");
+      const details = detailsFromAtlasResult(result, formula, effectiveSet, rollSource, effectiveAdvantage);
       return {
         available: true,
         engine: "atlas",
@@ -21908,7 +25857,8 @@ function rollForgeStatblockWithAtlasDiceTool(app, formula, source, explicitSet, 
           formula: typeof result.formula === "string" ? result.formula : formula,
           total: Math.trunc(result.total),
           ...typeof result.id === "string" ? { id: result.id } : {}
-        }
+        },
+        ...details ? { details } : {}
       };
     }
     const localSet = effectiveSet;
@@ -22085,6 +26035,213 @@ async function dispatchDiceRollTogetherForgeRoll(pluginRegistry2, request) {
   return handled === true;
 }
 
+// src/render/statblockDataModel.ts
+function bindStatblockData(template, source) {
+  if (!isRecord4(source)) throw new Error("A fonte do statblock precisa conter um objeto de propriedades.");
+  const declared = new Set(template.fields.map((field) => field.key));
+  const data = {};
+  const missingKeys = [];
+  for (const field of template.fields) {
+    if (field.type === "checkboxes") {
+      data[field.key] = normalizeCheckboxFieldValue(field, source[field.key]);
+      if (!Object.prototype.hasOwnProperty.call(source, field.key)) missingKeys.push(field.key);
+    } else if (Object.prototype.hasOwnProperty.call(source, field.key) && source[field.key] !== void 0) {
+      data[field.key] = source[field.key];
+    } else {
+      missingKeys.push(field.key);
+    }
+  }
+  const ignoredKeys = Object.keys(source).filter(
+    (key) => !declared.has(key) && key !== FORGE_STATBLOCK_LINK_KEY && key !== FORGE_RESOURCE_VALUES_KEY && key !== FORGE_BOX_STATES_KEY && key !== FORGE_BOX_FORMULA_REFERENCES_KEY
+  );
+  return { data, missingKeys, ignoredKeys };
+}
+function unwrapStatblockJson(value) {
+  if (!isRecord4(value)) throw new Error("O JSON precisa ter um objeto na raiz.");
+  if (value.format === "statblock-forge-data" && isRecord4(value.data)) return value.data;
+  return value;
+}
+
+// src/atlas/atlasTemplateAdapter.ts
+function clampCounterMax(value, fallback) {
+  const numeric2 = typeof value === "number" && Number.isFinite(value) ? Math.floor(value) : fallback;
+  return Math.max(MIN_ABILITY_COUNTER_MAX, Math.min(MAX_ABILITY_COUNTER_MAX, numeric2));
+}
+function counterParts(field) {
+  if (field.type !== "entries") return [];
+  return abilityPartsForField(field).filter((part) => part.type === "counter");
+}
+function entriesAsList(value) {
+  if (Array.isArray(value)) return { rows: value, wasArray: true };
+  if (isRecord4(value)) return { rows: [value], wasArray: false };
+  return null;
+}
+function isBooleanMarks(value) {
+  return Array.isArray(value) && value.every((mark) => typeof mark === "boolean");
+}
+function marksToLegacyNoteText(marks, max, look) {
+  const safe = normalizeAbilityCounterMarks(marks, max);
+  const used = safe.filter(Boolean).length;
+  const isPrefix = safe.every((mark, index) => mark === index < used);
+  if (isPrefix) return `${used}/${max}`;
+  const [filled, empty] = look === "checkboxes" ? ["\u2611", "\u2610"] : ["\u25CF", "\u25CB"];
+  return safe.map((mark) => mark ? filled : empty).join("");
+}
+function parseLegacyNoteCounterText(value) {
+  if (typeof value !== "string") return null;
+  const text4 = value.trim();
+  const ratio = /^(\d{1,2})\s*\/\s*(\d{1,2})$/.exec(text4);
+  if (ratio) {
+    const used = Number(ratio[1]);
+    const max = Number(ratio[2]);
+    if (!Number.isInteger(used) || !Number.isInteger(max) || max < MIN_ABILITY_COUNTER_MAX || max > MAX_ABILITY_COUNTER_MAX || used < 0 || used > max) return null;
+    return { marks: Array.from({ length: max }, (_, index) => index < used), max };
+  }
+  if (/^[●○]{1,12}$/u.test(text4)) {
+    return { marks: Array.from(text4, (mark) => mark === "\u25CF"), max: Array.from(text4).length };
+  }
+  if (/^[☑☐]{1,12}$/u.test(text4)) {
+    return { marks: Array.from(text4, (mark) => mark === "\u2611"), max: Array.from(text4).length };
+  }
+  return null;
+}
+function cloneEntryRows(value, transform) {
+  const list2 = entriesAsList(value);
+  if (!list2) return { value, changed: 0 };
+  let changed = 0;
+  const rows = list2.rows.map((row) => {
+    if (!isRecord4(row)) return row;
+    const next = transform(row);
+    if (next !== row) changed += 1;
+    return next;
+  });
+  if (changed === 0) return { value, changed: 0 };
+  return { value: list2.wasArray ? rows : rows[0], changed };
+}
+function formatCounterPartForLegacyNote(entry, part) {
+  const value = entry[part.key];
+  if (value === void 0 || value === null || value === "") return entry;
+  let marks = null;
+  let max = abilityCounterMaxForRow(entry, part);
+  if (isBooleanMarks(value)) {
+    marks = value;
+  } else {
+    const parsed = parseLegacyNoteCounterText(value);
+    if (parsed) {
+      marks = parsed.marks;
+      max = parsed.max;
+    }
+  }
+  if (!marks) return entry;
+  return { ...entry, [part.key]: marksToLegacyNoteText(marks, max, part.look) };
+}
+function projectForgeStatblockDataForLegacyNote(template, source) {
+  const data = { ...source };
+  let convertedCounters = 0;
+  for (const field of template.fields) {
+    const parts = counterParts(field);
+    if (parts.length === 0 || !Object.prototype.hasOwnProperty.call(data, field.key)) continue;
+    const projected = cloneEntryRows(data[field.key], (entry) => {
+      let next = entry;
+      for (const part of parts) {
+        const before = next[part.key];
+        next = formatCounterPartForLegacyNote(next, part);
+        if (next !== entry && next[part.key] !== before) convertedCounters += 1;
+      }
+      if (parts.length > 0 && Object.prototype.hasOwnProperty.call(next, ABILITY_COUNTER_MAXES_KEY)) {
+        next = { ...next };
+        delete next[ABILITY_COUNTER_MAXES_KEY];
+      }
+      return next;
+    });
+    data[field.key] = projected.value;
+  }
+  return { data, convertedCounters };
+}
+function restoreForgeStatblockDataFromLegacyNote(template, source) {
+  const data = { ...source };
+  for (const field of template.fields) {
+    const parts = counterParts(field);
+    if (parts.length === 0 || !Object.prototype.hasOwnProperty.call(data, field.key)) continue;
+    const restored = cloneEntryRows(data[field.key], (entry) => {
+      let next = entry;
+      let overrides = isRecord4(next[ABILITY_COUNTER_MAXES_KEY]) ? { ...next[ABILITY_COUNTER_MAXES_KEY] } : {};
+      let changed = false;
+      for (const part of parts) {
+        const value = next[part.key];
+        if (isBooleanMarks(value)) continue;
+        const parsed = parseLegacyNoteCounterText(value);
+        if (!parsed) continue;
+        next = { ...next, [part.key]: parsed.marks };
+        const defaultMax = clampCounterMax(part.max ?? DEFAULT_ABILITY_COUNTER_MAX, DEFAULT_ABILITY_COUNTER_MAX);
+        if (parsed.max !== defaultMax) overrides[part.key] = parsed.max;
+        else delete overrides[part.key];
+        changed = true;
+      }
+      if (!changed) return entry;
+      if (Object.keys(overrides).length > 0) next[ABILITY_COUNTER_MAXES_KEY] = overrides;
+      else delete next[ABILITY_COUNTER_MAXES_KEY];
+      return next;
+    });
+    data[field.key] = restored.value;
+  }
+  return data;
+}
+
+// src/statblocks/statblockDataSources.ts
+function normalizeObsidianImageLink(field, value, resolveImageLink) {
+  if (field.type !== "image" || typeof value !== "string" || !resolveImageLink) return value;
+  const match = value.trim().match(/^!?(?:\[\[)([^\]|]+)(?:\|[^\]]*)?\]\]$/);
+  if (!match) return value;
+  return resolveImageLink(match[1].trim()) ?? value;
+}
+function createLoadedStatblockSource(input) {
+  const forgeData = restoreForgeStatblockDataFromLegacyNote(input.template, input.raw);
+  const binding = bindStatblockData(input.template, forgeData);
+  const templateSample = isRecord4(input.template.sample) ? input.template.sample : {};
+  for (const field of input.template.fields) {
+    if (field.type !== "scores" || field.forgeInternal !== "table-storage") continue;
+    if (forgeTableStructureFromSample(binding.data[field.key])) continue;
+    if (!Object.prototype.hasOwnProperty.call(templateSample, field.key)) continue;
+    const structure = forgeTableStructureFromSample(templateSample[field.key]);
+    if (structure) binding.data[field.key] = structure;
+  }
+  for (const field of input.template.fields) {
+    if (Object.prototype.hasOwnProperty.call(binding.data, field.key)) {
+      binding.data[field.key] = normalizeObsidianImageLink(field, binding.data[field.key], input.resolveImageLink);
+    }
+  }
+  return {
+    path: input.path,
+    basename: input.basename,
+    format: input.format,
+    raw: input.raw,
+    binding
+  };
+}
+async function loadStatblockSource(app, file, template) {
+  let raw;
+  let format;
+  if (file.extension.toLowerCase() === "md") {
+    raw = await readMarkdownFrontmatter(app, file);
+    format = "markdown-frontmatter";
+  } else if (file.extension.toLowerCase() === "json") {
+    const parsed = JSON.parse(await app.vault.read(file));
+    raw = unwrapStatblockJson(parsed);
+    format = "json";
+  } else {
+    throw new Error("A fonte precisa ser uma nota Markdown (.md) ou um registro JSON (.json).");
+  }
+  return createLoadedStatblockSource({
+    path: file.path,
+    basename: file.basename,
+    format,
+    raw,
+    template,
+    resolveImageLink: (linkPath) => app.metadataCache.getFirstLinkpathDest(linkPath, file.path)?.path
+  });
+}
+
 // src/render/statblockDiceLinks.ts
 var LINK_CLASS = FORGE_STATBLOCK_DICE_LINK_CLASS;
 var SKIPPED_TAGS = /* @__PURE__ */ new Set(["SCRIPT", "STYLE", "INPUT", "TEXTAREA", "BUTTON", "SELECT", "OPTION", "A"]);
@@ -22251,6 +26408,84 @@ function addStatblockRollHistoryItem(menu, app, statblockPath, at, language) {
   if (!hasForgeStatblockRollHistory(app)) return;
   menu.addItem((item) => item.setTitle(language === "pt-BR" ? "Hist\xF3rico de rolagens" : "Roll history").setIcon("history").onClick(() => showStatblockRollHistory(app, statblockPath, at, language)));
 }
+function postRollPresentationFromResults(evaluation) {
+  return {
+    successes: evaluation.successes,
+    netSuccesses: evaluation.netSuccesses,
+    diceCount: evaluation.diceCount,
+    remainingDice: evaluation.remainingDice,
+    consumedDice: evaluation.consumedDice,
+    rules: evaluation.rules.map((rule) => ({
+      id: rule.id,
+      type: rule.type,
+      successes: rule.successes,
+      detail: rule.detail,
+      ...rule.groupName ? { groupName: rule.groupName } : {},
+      ...rule.visualClassification ? { visualClassification: { ...rule.visualClassification } } : {},
+      ...rule.cancelled ? { cancelled: true } : {},
+      selectedDiceIndices: [...rule.selectedDiceIndices],
+      ...rule.groups.length ? { groups: rule.groups.map((group) => [...group]) } : {},
+      consumedDiceIndices: [...rule.consumedDiceIndices],
+      ...rule.criticalSuccessDice !== void 0 ? { criticalSuccessDice: rule.criticalSuccessDice } : {},
+      ...rule.normalSuccessDice !== void 0 ? { normalSuccessDice: rule.normalSuccessDice } : {},
+      ...rule.failureDice !== void 0 ? { failureDice: rule.failureDice } : {},
+      ...rule.criticalFailureDice !== void 0 ? { criticalFailureDice: rule.criticalFailureDice } : {},
+      ...rule.modifications?.length ? { modifications: rule.modifications.map((item) => ({
+        ruleId: item.ruleId,
+        operation: item.operation,
+        before: item.before,
+        after: item.after,
+        detail: item.detail
+      })) } : {},
+      dieTrace: rule.dieTrace.map((item) => ({
+        dieIndex: item.dieIndex,
+        outcome: item.outcome,
+        reason: item.reason,
+        consumed: item.consumed,
+        ...item.groupIndex !== void 0 ? { groupIndex: item.groupIndex } : {},
+        ...item.classificationProtected ? { classificationProtected: true } : {},
+        ...item.classificationPriority !== void 0 ? { classificationPriority: item.classificationPriority } : {}
+      }))
+    }))
+  };
+}
+async function evaluateNativePostRoll(app, template, statblockPath, fieldKey, rolls) {
+  if (!fieldKey || !statblockPath) return null;
+  const field = template.fields.find((candidate) => candidate.key === fieldKey && candidate.type === "dice");
+  if (!field || !Array.isArray(field.postRollRules) || field.postRollRules.length === 0) return null;
+  const rawGroups = field.postRollGroups ?? [];
+  if (!isPostRollDieGroups(rawGroups)) throw new Error(`Post-Roll Groups for ${field.label || field.key} are invalid.`);
+  const groups = rawGroups;
+  if (!isPostRollRules(field.postRollRules, groups)) {
+    throw new Error(`Post-Roll Rules for ${field.label || field.key} are invalid.`);
+  }
+  const file = app.vault.getAbstractFileByPath(statblockPath);
+  if (!(file instanceof import_obsidian11.TFile)) throw new Error("The statblock file is not available for native Post-Roll evaluation.");
+  const loaded = await loadStatblockSource(app, file, template);
+  const tableReferences = tableCellReferenceIndex(template.layout.blocks ?? []);
+  const numericValues = resolveDisplayedNumericFieldValues(
+    template.fields,
+    loaded.binding.data,
+    tableReferences,
+    loaded.binding.data
+  );
+  Object.assign(numericValues, resolveWhenEmptyNumericFieldValues(
+    template.layout.blocks ?? [],
+    template.fields,
+    loaded.binding.data,
+    template.lookups
+  ));
+  const fieldValues = {};
+  for (const [key, value] of Object.entries(numericValues)) {
+    if (typeof value === "number" && Number.isFinite(value)) fieldValues[key] = value;
+  }
+  return postRollPresentationFromResults(evaluatePostRollRules(
+    rolls,
+    field.postRollRules,
+    groups,
+    fieldValues
+  ));
+}
 function attachForgeStatblockDiceRolling(root, options) {
   linkForgeStatblockDice(root);
   const rollLinkHint = options.language === "pt-BR" ? "Clique para rolar. Mantenha N pressionado e clique para adicionar ou remover esta f\xF3rmula da pr\xF3xima rolagem." : "Click to roll. Hold N and click to add or remove this formula from the next roll.";
@@ -22294,11 +26529,24 @@ function attachForgeStatblockDiceRolling(root, options) {
     const queued = takeNextRollModifiers(options.app, statblockKey);
     const forgeFieldKey = forgeFieldKeyForRollLink(link, options.template);
     const isLiveCharacterSheet = !options.templatePreview && !options.statblockPath.startsWith("template-preview:");
+    const notifyCheckboxesAfterRoll = () => {
+      if (!isLiveCharacterSheet) return;
+      const fieldKeys = checkboxFieldsToUncheckAfterRoll(formula, options.template.fields, forgeFieldKey);
+      if (fieldKeys.length === 0) return;
+      const EventConstructor = ownerWindow?.CustomEvent ?? CustomEvent;
+      root.dispatchEvent(new EventConstructor(FORGE_DICE_ROLL_EXECUTED_EVENT, {
+        bubbles: true,
+        detail: { fieldKeys }
+      }));
+    };
     if (queued.length === 0 && isLiveCharacterSheet) {
       const rollFieldKey = forgeFieldKey || GENERIC_FORGE_ROLL_LINK_FIELD_KEY;
       const fieldLabel3 = abilityNameFor(link) || (forgeFieldKey ? options.template.fields.find((field) => field.key === forgeFieldKey)?.label : void 0) || (options.language === "pt-BR" ? "Rolagem da ficha" : "Statblock roll");
       try {
-        if (await requestDiceRollTogetherFieldRoll(options.app, options.statblockPath, rollFieldKey, formula, fieldLabel3, false, false, side ?? void 0)) return;
+        if (await requestDiceRollTogetherFieldRoll(options.app, options.statblockPath, rollFieldKey, formula, fieldLabel3, false, false, side ?? void 0)) {
+          notifyCheckboxesAfterRoll();
+          return;
+        }
       } catch (error) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
         new import_obsidian11.Notice(options.language === "pt-BR" ? `N\xE3o foi poss\xEDvel enviar a rolagem ao Dice Roll Together: ${error instanceof Error ? error.message : String(error)}` : `Could not send the roll to Dice Roll Together: ${error instanceof Error ? error.message : String(error)}`);
@@ -22326,7 +26574,10 @@ function attachForgeStatblockDiceRolling(root, options) {
           fieldLabel3,
           true,
           composition.prependTemplateDefaultDice
-        )) return;
+        )) {
+          notifyCheckboxesAfterRoll();
+          return;
+        }
       } catch (error) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
         new import_obsidian11.Notice(options.language === "pt-BR" ? `N\xE3o foi poss\xEDvel enviar a rolagem combinada ao GM: ${error instanceof Error ? error.message : String(error)}` : `Could not send the combined roll to the GM: ${error instanceof Error ? error.message : String(error)}`);
@@ -22351,8 +26602,30 @@ function attachForgeStatblockDiceRolling(root, options) {
         tokenName: options.statblockName,
         abilityName: abilityNameFor(link)
       }, set, side, collectionSet);
-      if (attempt.engine === "forge" && attempt.details) {
-        new ForgeDiceRollResultModal(options.app, attempt.details, options.language).open();
+      if (attempt.details) {
+        let details = attempt.details;
+        try {
+          const postRoll = await evaluateNativePostRoll(
+            options.app,
+            options.template,
+            options.statblockPath,
+            forgeFieldKey,
+            details.rolls
+          );
+          if (postRoll) details = { ...details, postRoll };
+        } catch (error) {
+          new import_obsidian11.Notice(options.language === "pt-BR" ? `A rolagem foi realizada, mas as regras p\xF3s-rolagem n\xE3o puderam ser avaliadas: ${error instanceof Error ? error.message : String(error)}` : `The roll succeeded, but Post-Roll rules could not be evaluated: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (attempt.engine === "forge" || details.postRoll) {
+          const summaryOnly = attempt.engine === "atlas";
+          new ForgeDiceRollResultModal(
+            options.app,
+            details,
+            options.language,
+            summaryOnly ? options.language === "pt-BR" ? "Resultados p\xF3s-rolagem calculados pelo Statblock Forge" : "Post-Roll results calculated by Statblock Forge" : void 0,
+            summaryOnly
+          ).open();
+        }
       }
       if (!attempt.available) {
         restoreNextRollModifiers(options.app, statblockKey, queued);
@@ -22363,6 +26636,8 @@ function attachForgeStatblockDiceRolling(root, options) {
         const detail = errorCode === "advantage" ? options.language === "pt-BR" ? "o Dice Set ativo n\xE3o define uma regra aplic\xE1vel para essa vantagem/desvantagem." : "the active Dice Set does not define a rule for this advantage/disadvantage request." : errorCode;
         const localRoll = attempt.engine === "forge";
         new import_obsidian11.Notice(options.language === "pt-BR" ? detail ? `A rolagem n\xE3o foi executada: ${detail}` : localRoll ? "O Forge n\xE3o conseguiu executar esta f\xF3rmula de dados." : "O Atlas n\xE3o conseguiu executar esta f\xF3rmula de dados." : detail || (localRoll ? "Forge could not roll this dice formula." : "Atlas could not roll this dice formula."));
+      } else {
+        notifyCheckboxesAfterRoll();
       }
     } catch (error) {
       restoreNextRollModifiers(options.app, statblockKey, queued);
@@ -22494,10 +26769,10 @@ function localizeRendererUiText(root, language) {
   }
 }
 function object(value) {
-  return isRecord3(value) ? value : {};
+  return isRecord4(value) ? value : {};
 }
 function list(value) {
-  return Array.isArray(value) ? value.filter((item) => isRecord3(item) && typeof item.id === "string" && typeof item.type === "string") : [];
+  return Array.isArray(value) ? value.filter((item) => isRecord4(item) && typeof item.id === "string" && typeof item.type === "string") : [];
 }
 function valueOf(sample, key) {
   return typeof key === "string" ? sample[key] : void 0;
@@ -22587,12 +26862,12 @@ function appendFieldCompendiumPicker(parent, field, layout, sample, runtime, lan
         copy.append(element6("strong", "", item.name));
         const description = item.value;
         if (field.type === "list" && typeof description === "string") summaryText = description;
-        else if (field.type === "pairs" && isRecord3(description)) {
+        else if (field.type === "pairs" && isRecord4(description)) {
           summaryText = Object.entries(description).map(([key, value]) => `${key}: ${String(value ?? "")}`).join(" \xB7 ");
         } else if (field.type === "spells" && Array.isArray(description)) {
           summaryText = description.map((part) => {
             if (typeof part === "string") return part;
-            if (!isRecord3(part)) return "";
+            if (!isRecord4(part)) return "";
             return Object.entries(part).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : String(value ?? "")}`).join(" \xB7 ");
           }).filter(Boolean).join(" \xB7 ");
         }
@@ -22756,7 +27031,7 @@ function readablePreviewValue(value) {
   if (value === void 0 || value === null || value === "") return "";
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
   if (Array.isArray(value)) return value.map(readablePreviewValue).filter(Boolean).join(", ");
-  if (isRecord3(value)) {
+  if (isRecord4(value)) {
     return Object.entries(value).filter(([key]) => key !== "_atlasCounterMaxes").map(([key, item]) => `${key}: ${readablePreviewValue(item)}`).filter((item) => !item.endsWith(": ")).join(" \xB7 ");
   }
   return String(value);
@@ -24195,16 +28470,19 @@ function applyBlockAppearance(node2, block, layout) {
     ["fontStyle", "customTextFontStyle"],
     ["textDecoration", "customTextTextDecoration"],
     ["letterSpacing", "customTextLetterSpacing"],
+    ["lineHeight", "customTextLineHeight"],
     ["labelFontSize", "customLabelFontSize"],
     ["labelFontWeight", "customLabelFontWeight"],
     ["labelFontStyle", "customLabelFontStyle"],
     ["labelTextDecoration", "customLabelTextDecoration"],
     ["labelLetterSpacing", "customLabelLetterSpacing"],
+    ["labelLineHeight", "customLabelLineHeight"],
     ["valueFontSize", "customValueFontSize"],
     ["valueFontWeight", "customValueFontWeight"],
     ["valueFontStyle", "customValueFontStyle"],
     ["valueTextDecoration", "customValueTextDecoration"],
-    ["valueLetterSpacing", "customValueLetterSpacing"]
+    ["valueLetterSpacing", "customValueLetterSpacing"],
+    ["valueLineHeight", "customValueLineHeight"]
   ];
   for (const [key, flag] of typographyFlags) {
     if (appearance[key] !== void 0) node2.dataset[flag] = "true";
@@ -26403,7 +30681,7 @@ function openInlineEntryEditor(row, field, rawEntry, initialIndex, sample, runti
       }
       await runtime.setBaseValue(field.key, nextRows);
       const saved = nextRows[savedIndex];
-      if (!isRecord3(saved)) throw new Error("A habilidade salva possui um formato inv\xE1lido.");
+      if (!isRecord4(saved)) throw new Error("A habilidade salva possui um formato inv\xE1lido.");
       rowIndex = savedIndex;
       afterIndex = savedIndex - 1;
       currentRaw = saved;
@@ -28494,6 +32772,8 @@ function renderCheckboxes(block, field, data, onFieldValueChange, numericRuntime
       if (optionKey) input.checked = checkboxOptionIsEnabled(data, field, optionKey);
     }
   };
+  const persistViaRuntime = !onFieldValueChange && numericRuntime?.canEdit === true;
+  const persistFieldValue = onFieldValueChange ?? (persistViaRuntime ? (fieldKey, value) => numericRuntime.setBaseValue(fieldKey, value) : void 0);
   for (const option of options) {
     const optionLabel = element6("label", "statblock-forge__preview-checkbox-option");
     const checkbox = element6("input");
@@ -28506,17 +32786,19 @@ function renderCheckboxes(block, field, data, onFieldValueChange, numericRuntime
       const hadPrevious = Object.prototype.hasOwnProperty.call(data, field.key);
       const previous = data[field.key];
       const next = withCheckboxOptionValue(data, field, option.key, checkbox.checked);
-      data[field.key] = next;
-      syncCheckboxInputs();
+      if (!persistViaRuntime) data[field.key] = next;
       const refreshDependentFields = () => numericRuntime?.refreshFields([field.key]);
       const rollbackCheckboxValue = () => {
-        if (hadPrevious) data[field.key] = previous;
-        else delete data[field.key];
+        if (!persistViaRuntime) {
+          if (hadPrevious) data[field.key] = previous;
+          else delete data[field.key];
+        }
         syncCheckboxInputs();
         refreshDependentFields();
       };
       try {
-        const result = onFieldValueChange?.(field.key, next);
+        const result = persistFieldValue?.(field.key, next);
+        syncCheckboxInputs();
         if (result && typeof result.then === "function") {
           void Promise.resolve(result).then(
             refreshDependentFields,
@@ -28533,6 +32815,7 @@ function renderCheckboxes(block, field, data, onFieldValueChange, numericRuntime
     optionLabel.title = `${field.key}.${option.key}`;
     list2.append(optionLabel);
   }
+  numericRuntime?.subscribe(field.key, syncCheckboxInputs);
   wrapper.append(list2);
   return wrapper;
 }
@@ -28624,6 +32907,7 @@ function renderLeafBlock(app, markdownComponent, sourcePath, block, fields, samp
     case "text": {
       const wrapper = element6("div", "statblock-forge__preview-text");
       const isFieldSource = typeof block.field === "string" && block.field.trim().length > 0;
+      const computedLookup = isFieldSource && isForgeLookupField(layout, field);
       const textHeading = visibleFieldBlockLabel(block, block.heading, isFieldSource ? field : void 0, key, false, false);
       if (textHeading) wrapper.append(markInlineFieldNameForEdit(
         element6("strong", "statblock-forge__preview-block-heading", textHeading),
@@ -28632,7 +32916,6 @@ function renderLeafBlock(app, markdownComponent, sourcePath, block, fields, samp
         isFieldSource && !computedLookup && isInlineTextField(field)
       ));
       const pattern = expandBlockPattern(block.pattern, sample, templateLookups, fields, sourceBlocks, header, numericRuntime);
-      const computedLookup = isFieldSource && isForgeLookupField(layout, field);
       const value = pattern ?? (isFieldSource ? readablePreviewValue(valueOf(sample, key)) : block.text);
       const content = element6("div", "atlas-sb-prose statblock-forge__preview-text-content");
       if (pattern !== null) {
@@ -28826,11 +33109,12 @@ function renderBlockNode(block, template, layout, sample, options, placement, in
   node2.tabIndex = -1;
   applyBlockAppearance(node2, block, layout);
   applyGridPlacement(node2, placement);
-  if (block.type === "section") node2.append(renderSection(block, template, layout, sample, options, false, uiState, nestingDepth));
-  else if (block.type === "row") node2.append(renderRow(block, template, layout, sample, options, uiState, nestingDepth));
-  else if (block.type === "tabs") node2.append(renderTabs(block, template, layout, sample, options, uiState, nestingDepth));
+  let contentNode;
+  if (block.type === "section") contentNode = renderSection(block, template, layout, sample, options, false, uiState, nestingDepth);
+  else if (block.type === "row") contentNode = renderRow(block, template, layout, sample, options, uiState, nestingDepth);
+  else if (block.type === "tabs") contentNode = renderTabs(block, template, layout, sample, options, uiState, nestingDepth);
   else {
-    const source = renderLeafBlock(
+    contentNode = renderLeafBlock(
       options.app,
       options.markdownComponent,
       options.sourcePath ?? "",
@@ -28854,22 +33138,95 @@ function renderBlockNode(block, template, layout, sample, options, placement, in
       template.layout.blocks,
       template.lookups
     );
-    node2.append(source);
+    node2.append(contentNode);
     applyFieldTypographyToNode(node2, layout, boundField?.key);
-    appendWhenEmptyFallback(node2, source, block, sample, options);
+    appendWhenEmptyFallback(node2, contentNode, block, sample, options);
   }
-  if (layout.blocks[block.id]?.adjustableHeight === true && options.onBlockHeightChange && uiState) {
-    attachStatblockBlockHeightHandle(node2, block, layout, options, uiState, nestingDepth);
+  if (block.type === "section" || block.type === "row" || block.type === "tabs") node2.append(contentNode);
+  const heightMetadata = layout.blocks[block.id];
+  if (heightMetadata?.adjustableHeight === true && uiState) {
+    if (heightMetadata.heightMode === "auto") {
+      attachStatblockBlockAutoHeight(node2, contentNode, block, layout, uiState);
+    } else if (options.onBlockHeightChange) {
+      attachStatblockBlockHeightHandle(
+        node2,
+        block,
+        layout,
+        options,
+        uiState,
+        nestingDepth,
+        block.type === "tabs" ? "tabs" : "default"
+      );
+    }
   }
   return node2;
 }
-function attachStatblockBlockHeightHandle(node2, block, layout, options, uiState, nestingDepth = 0) {
+function attachStatblockBlockAutoHeight(node2, contentNode, block, layout, uiState) {
+  node2.classList.add("is-statblock-height-auto");
+  node2.dataset.forgeHeightMode = "auto";
+  if (block.type === "section" || block.type === "row" || block.type === "tabs") return;
+  const baseRows = Math.max(1, Number(layout.blocks[block.id]?.rows) || 1);
+  const metadataForBlock = () => layout.blocks[block.id] ?? (layout.blocks[block.id] = { span: 12, rows: baseRows, appearance: {} });
+  const intrinsicSources = [
+    contentNode,
+    ...Array.from(node2.children).filter(
+      (child) => child instanceof HTMLElement && child.classList.contains("statblock-forge__preview-when-empty-fallback")
+    )
+  ];
+  let pendingFrame = 0;
+  let disposed = false;
+  let observer;
+  const measure = () => {
+    if (disposed) return;
+    if (!node2.isConnected) {
+      disposed = true;
+      observer?.disconnect();
+      return;
+    }
+    const rootGrid = node2.closest(".statblock-forge__statblock")?.querySelector(".statblock-forge__preview-grid.is-root") ?? node2.closest(".statblock-forge__preview-grid");
+    if (!rootGrid) return;
+    const geometry = readTemplateGridGeometry(rootGrid);
+    const intrinsicHeight = intrinsicSources.reduce((height, source) => {
+      if (source.hidden) return height;
+      const rectHeight = source.getBoundingClientRect().height;
+      return Math.max(height, rectHeight, source.scrollHeight || 0);
+    }, 0);
+    const nextRows = rowsForIntrinsicContentHeight(
+      intrinsicHeight,
+      geometry.rowHeight,
+      geometry.rowGap,
+      baseRows,
+      MAX_BLOCK_ROWS
+    );
+    const metadata = metadataForBlock();
+    if (metadata.rows === nextRows) return;
+    metadata.rows = nextRows;
+    for (const update of uiState.gridUpdates) update();
+  };
+  const scheduleMeasure = () => {
+    if (disposed || pendingFrame) return;
+    const view = node2.ownerDocument.defaultView;
+    if (view?.requestAnimationFrame) {
+      pendingFrame = view.requestAnimationFrame(() => {
+        pendingFrame = 0;
+        measure();
+      });
+    } else measure();
+  };
+  if (typeof ResizeObserver !== "undefined") {
+    observer = new ResizeObserver(scheduleMeasure);
+    for (const source of intrinsicSources) observer.observe(source);
+    observer.observe(node2);
+  }
+  scheduleMeasure();
+}
+function attachStatblockBlockHeightHandle(node2, block, layout, options, uiState, nestingDepth = 0, handleContext = "default") {
   if (node2.querySelector(":scope > .statblock-forge__statblock-height-handle")) return;
   const metadataForBlock = () => layout.blocks[block.id] ?? (layout.blocks[block.id] = { span: 12, rows: 1, appearance: {} });
   node2.classList.add("has-statblock-height-handle", "is-statblock-height-adjustable");
   const handle = element6("button", "statblock-forge__statblock-height-handle");
-  const handlePositions = ["bottom-right", "top-right", "top-left", "bottom-left"];
-  const handlePosition = handlePositions[Math.abs(Math.trunc(nestingDepth)) % handlePositions.length] ?? "bottom-right";
+  const handlePositions = ["bottom-right", "top-right", "center-right"];
+  const handlePosition = handleContext === "tabs" ? "tabs" : handleContext === "tab-panel" ? "tab-panel" : handlePositions[Math.abs(Math.trunc(nestingDepth)) % handlePositions.length] ?? "bottom-right";
   handle.classList.add(`is-height-handle-${handlePosition}`);
   handle.dataset.forgeHeightHandleDepth = String(Math.max(0, Math.trunc(nestingDepth)));
   handle.type = "button";
@@ -28986,9 +33343,30 @@ function appendWhenEmptyFallback(blockNode, sourceNode, block, sample, options) 
   if (whenEmptyFallbackSourceFieldKeys(block, options.template.fields).length === 0) return;
   const fieldKey = typeof block.field === "string" ? block.field : "";
   const field = fieldOf2(options.template.fields, fieldKey);
-  const overlay = element6("div", `statblock-forge__preview-when-empty-fallback${block.type === "title" ? " atlas-sb-heading statblock-forge__preview-title" : ""}${block.type === "line" ? " statblock-forge__preview-line" : ""}`);
-  overlay.setAttribute("aria-hidden", "true");
+  const keepsInteractiveSource = block.type === "track" || block.type === "counters" || block.type === "checkboxes";
+  const overlay = element6("div", `statblock-forge__preview-when-empty-fallback${keepsInteractiveSource ? " is-interactive-hint" : ""}${block.type === "title" ? " atlas-sb-heading statblock-forge__preview-title" : ""}${block.type === "line" ? " statblock-forge__preview-line" : ""}`);
   overlay.hidden = true;
+  if (keepsInteractiveSource) sourceNode.classList.add("is-when-empty-fallback-interactive-source");
+  else {
+    overlay.setAttribute("role", "button");
+    overlay.tabIndex = 0;
+    overlay.setAttribute("aria-label", options.language === "pt-BR" ? "Editar campo vazio" : "Edit empty field");
+    const activateEditor = () => {
+      const MouseEventConstructor = blockNode.ownerDocument.defaultView?.MouseEvent ?? MouseEvent;
+      blockNode.dispatchEvent(new MouseEventConstructor("click", { bubbles: true, cancelable: true, view: blockNode.ownerDocument.defaultView }));
+    };
+    overlay.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      activateEditor();
+    });
+    overlay.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      activateEditor();
+    });
+  }
   let heading = "";
   let headingClass = "statblock-forge__preview-block-heading";
   let stacked = false;
@@ -29014,7 +33392,7 @@ function appendWhenEmptyFallback(blockNode, sourceNode, block, sample, options) 
     case "track":
     case "counters":
     case "checkboxes":
-      heading = visibleFieldBlockLabel(block, block.label, field, fieldKey, true, false);
+      heading = "";
       stacked = true;
       break;
     case "text":
@@ -29041,7 +33419,8 @@ function appendWhenEmptyFallback(blockNode, sourceNode, block, sample, options) 
   }
   if (stacked && !statValue) overlay.classList.add("is-stacked");
   if (statValue && !heading) overlay.classList.add("is-value-only");
-  blockNode.append(overlay);
+  if (keepsInteractiveSource) blockNode.insertBefore(overlay, sourceNode);
+  else blockNode.append(overlay);
   let lastRenderedText = null;
   let wasActive = false;
   const sync = () => {
@@ -29296,9 +33675,15 @@ function renderTabs(block, template, layout, sample, options, uiState, nestingDe
       applyBlockAppearance(sectionNode, section2, layout);
       const tabSectionPlacement = packPhysicalGrid([section2], { ...layout, dense: true }, true, sample)[0];
       applyGridPlacement(sectionNode, tabSectionPlacement);
-      sectionNode.append(renderSection(section2, template, layout, sample, options, true, uiState, nestingDepth + 1));
-      if (layout.blocks[section2.id]?.adjustableHeight === true && options.onBlockHeightChange && uiState) {
-        attachStatblockBlockHeightHandle(sectionNode, section2, layout, options, uiState, nestingDepth + 1);
+      const sectionContent = renderSection(section2, template, layout, sample, options, true, uiState, nestingDepth + 1);
+      sectionNode.append(sectionContent);
+      const sectionHeightMetadata = layout.blocks[section2.id];
+      if (sectionHeightMetadata?.adjustableHeight === true && uiState) {
+        if (sectionHeightMetadata.heightMode === "auto") {
+          attachStatblockBlockAutoHeight(sectionNode, sectionContent, section2, layout, uiState);
+        } else if (options.onBlockHeightChange) {
+          attachStatblockBlockHeightHandle(sectionNode, section2, layout, options, uiState, nestingDepth + 1, "tab-panel");
+        }
       }
       panel.append(sectionNode);
       tab.addEventListener("click", (event) => {
@@ -29396,15 +33781,17 @@ function renderStatblock(options) {
   const sourceModel = createStatblockRenderModel(options.template, options.layout, options.data);
   const sourceLayout = sourceModel.layout;
   const visualDenseLayout = sourceLayout.dense;
-  const hasAdjustableBlocks = typeof options.onBlockHeightChange === "function" && Object.values(sourceLayout.blocks).some((metadata) => metadata.adjustableHeight === true);
-  const layout = hasAdjustableBlocks ? {
+  const hasManagedHeightBlocks = Object.values(sourceLayout.blocks).some(
+    (metadata) => metadata.adjustableHeight === true && (metadata.heightMode === "auto" || typeof options.onBlockHeightChange === "function")
+  );
+  const layout = hasManagedHeightBlocks ? {
     ...sourceLayout,
     blocks: Object.fromEntries(Object.entries(sourceLayout.blocks).map(([id, metadata]) => [id, {
       ...metadata,
       appearance: { ...metadata.appearance }
     }]))
   } : sourceLayout;
-  if (hasAdjustableBlocks) {
+  if (hasManagedHeightBlocks) {
     captureGridPlacementAnchors(
       list(sourceModel.template.layout.blocks),
       layout,
@@ -29412,7 +33799,7 @@ function renderStatblock(options) {
       visualDenseLayout
     );
     for (const [blockId, rows] of Object.entries(options.blockHeightOverrides ?? {})) {
-      if (layout.blocks[blockId]?.adjustableHeight !== true || !Number.isFinite(rows)) continue;
+      if (layout.blocks[blockId]?.adjustableHeight !== true || layout.blocks[blockId]?.heightMode === "auto" || !Number.isFinite(rows)) continue;
       layout.blocks[blockId].rows = Math.max(1, Math.min(MAX_BLOCK_ROWS, Math.round(rows)));
     }
     layout.dense = false;
@@ -29449,6 +33836,18 @@ function renderStatblock(options) {
   const card = element6("div", "atlas-statblock atlas-sb-sheet atlas-sb-sheet--full statblock-forge__statblock statblock-forge__preview-card");
   card.addEventListener(FORGE_STATBLOCK_SOURCE_DATA_CHANGED_EVENT, () => {
     numericRuntime.refreshCompendiumAvailability();
+  });
+  card.addEventListener(FORGE_DICE_ROLL_EXECUTED_EVENT, (event) => {
+    if (!numericRuntime.canEdit) return;
+    const detail = event.detail;
+    const fieldKeys = Array.isArray(detail?.fieldKeys) ? [...new Set(detail.fieldKeys.filter((key) => typeof key === "string"))] : [];
+    const changes = {};
+    for (const fieldKey of fieldKeys) {
+      const field = template.fields.find((candidate) => candidate.key === fieldKey);
+      if (field?.type !== "checkboxes" || field.uncheckAfterRoll !== true) continue;
+      changes[fieldKey] = checkboxFieldValueAfterRoll(field, data[fieldKey]);
+    }
+    if (Object.keys(changes).length > 0) void numericRuntime.setBaseValues(changes).catch(() => void 0);
   });
   card.dataset.templateId = template.id;
   card.dataset.template = template.id;
@@ -30000,7 +34399,7 @@ function readCanvasDragPayload(dataTransfer) {
 function layoutSiblings(template, parentId) {
   if (!parentId) return template.layout.blocks;
   const parent = findLayoutBlock(template, parentId);
-  return parent && Array.isArray(parent.blocks) ? parent.blocks.filter(isRecord3) : [];
+  return parent && Array.isArray(parent.blocks) ? parent.blocks.filter(isRecord4) : [];
 }
 function gridCellAtPointer(grid, point) {
   const rect = grid.getBoundingClientRect();
@@ -30080,7 +34479,7 @@ function findFirstBlockForField(template, fieldKey) {
     for (const block of blocks) {
       if (block.field === fieldKey || Array.isArray(block.fields) && block.fields.includes(fieldKey)) return block;
       if (Array.isArray(block.blocks)) {
-        const found = visit(block.blocks.filter(isRecord3));
+        const found = visit(block.blocks.filter(isRecord4));
         if (found) return found;
       }
     }
@@ -31394,9 +35793,9 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
     add(block.rollFrom);
     add(block.introField);
     if (Array.isArray(block.fields)) block.fields.forEach(add);
-    if (isRecord3(block.showWhen)) add(block.showWhen.field);
+    if (isRecord4(block.showWhen)) add(block.showWhen.field);
     if (block.type !== "scores" && Array.isArray(block.columns)) {
-      for (const column of block.columns) if (isRecord3(column)) add(column.field);
+      for (const column of block.columns) if (isRecord4(column)) add(column.field);
     }
     return keys;
   }
@@ -31598,7 +35997,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
     const entryDraft = field.type === "entries" ? inlineEntryDraftValue(field, existing?.value ?? {}) : null;
     if (entryDraft) name.value = entryDraft.name || existing?.name || "";
     const listValue = field.type === "list" && typeof existing?.value === "string" ? existing.value : "";
-    const pair = field.type === "pairs" && isRecord3(existing?.value) ? Object.entries(existing.value)[0] ?? ["", ""] : ["", ""];
+    const pair = field.type === "pairs" && isRecord4(existing?.value) ? Object.entries(existing.value)[0] ?? ["", ""] : ["", ""];
     let spellGroups = field.type === "spells" ? inlineSpellGroupsDraftValue(existing?.value ?? []) : [];
     if (field.type === "spells" && spellGroups.length === 0) {
       spellGroups = [{ heading: "", lines: [{ level: pt ? "Geral" : "General", spells: "" }] }];
@@ -31977,9 +36376,63 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
     }
     const columns = el("div", "statblock-forge__editor-columns");
     const sidebar = this.renderSidebar();
+    const resizeHandle = el("div", "statblock-forge__editor-sidebar-resize");
+    const initialSidebarWidth = Math.max(220, Math.min(560, Math.round(Number(this.plugin.settings.templateEditorSidebarWidth) || 300)));
+    columns.style.setProperty("--statblock-forge-editor-sidebar-width", `${initialSidebarWidth}px`);
+    resizeHandle.setAttribute("role", "separator");
+    resizeHandle.setAttribute("aria-orientation", "vertical");
+    resizeHandle.setAttribute("aria-label", normalizeForgeLanguage(this.plugin.settings.language) === "pt-BR" ? "Redimensionar largura da aba lateral" : "Resize sidebar width");
+    resizeHandle.setAttribute("aria-valuemin", "220");
+    resizeHandle.setAttribute("aria-valuemax", "560");
+    resizeHandle.setAttribute("aria-valuenow", String(initialSidebarWidth));
+    resizeHandle.tabIndex = 0;
+    const resizeGrid = () => resizeHandle.closest(".statblock-forge__editor-columns");
+    const setSidebarWidth = (requestedWidth, persist = false) => {
+      const grid = resizeGrid();
+      if (!grid) return;
+      const availableWidth = grid.getBoundingClientRect().width;
+      const maxWidth = Math.max(220, Math.min(560, Math.floor(availableWidth - 280)));
+      const width = Math.max(220, Math.min(maxWidth, Math.round(requestedWidth)));
+      grid.style.setProperty("--statblock-forge-editor-sidebar-width", `${width}px`);
+      resizeHandle.setAttribute("aria-valuenow", String(width));
+      this.plugin.settings.templateEditorSidebarWidth = width;
+      if (persist) void this.plugin.saveSettings();
+    };
+    let resizingSidebar = false;
+    resizeHandle.addEventListener("pointerdown", (event) => {
+      if (!event.isPrimary || event.pointerType === "mouse" && event.button !== 0) return;
+      const grid = resizeGrid();
+      if (!grid || grid.getBoundingClientRect().width < 560) return;
+      resizingSidebar = true;
+      resizeHandle.classList.add("is-dragging");
+      grid.classList.add("is-sidebar-resizing");
+      resizeHandle.setPointerCapture?.(event.pointerId);
+      event.preventDefault();
+    });
+    resizeHandle.addEventListener("pointermove", (event) => {
+      if (!resizingSidebar) return;
+      const grid = resizeGrid();
+      if (!grid) return;
+      setSidebarWidth(event.clientX - grid.getBoundingClientRect().left);
+    });
+    const finishSidebarResize = () => {
+      if (!resizingSidebar) return;
+      resizingSidebar = false;
+      resizeHandle.classList.remove("is-dragging");
+      resizeGrid()?.classList.remove("is-sidebar-resizing");
+      void this.plugin.saveSettings();
+    };
+    resizeHandle.addEventListener("pointerup", finishSidebarResize);
+    resizeHandle.addEventListener("pointercancel", finishSidebarResize);
+    resizeHandle.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const current = Number(resizeHandle.getAttribute("aria-valuenow")) || initialSidebarWidth;
+      setSidebarWidth(current + (event.key === "ArrowRight" ? 12 : -12), true);
+    });
     const canvas = el("div", "statblock-forge__editor-preview-column");
     canvas.append(this.renderCanvas());
-    columns.append(sidebar, canvas);
+    columns.append(sidebar, resizeHandle, canvas);
     root.append(columns);
     localizeForgeElement(root, normalizeForgeLanguage(this.plugin.settings.language));
     const nextHeader = root.querySelector(".statblock-forge__editor-header");
@@ -32003,6 +36456,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
       currentSidebar.replaceChildren(...Array.from(nextSidebar.childNodes));
       currentCanvas.replaceChildren(...Array.from(nextCanvas.childNodes));
       currentColumns.className = nextColumns.className;
+      currentColumns.style.cssText = nextColumns.style.cssText;
       existingRoot.className = root.className;
       if (previousSidebarScrollTop !== null) currentSidebar.scrollTop = previousSidebarScrollTop;
       this.restoreCanvasScrollPosition(previousCanvasScrollPosition);
@@ -33037,7 +37491,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
     return picker;
   }
   openImageSampleActions(template, fieldKey, socket) {
-    const sample = isRecord3(template.sample) ? template.sample : {};
+    const sample = isRecord4(template.sample) ? template.sample : {};
     const currentPath = typeof sample[fieldKey] === "string" ? String(sample[fieldKey]).trim() : "";
     const language = normalizeForgeLanguage(this.plugin.settings.language);
     const isPortuguese = language === "pt-BR";
@@ -33276,8 +37730,13 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
       translateForgeText("Adjustable height in statblock", inspectorLanguage),
       meta.adjustableHeight === true,
       (enabled) => {
-        if (enabled) meta.adjustableHeight = true;
-        else delete meta.adjustableHeight;
+        if (enabled) {
+          meta.adjustableHeight = true;
+          meta.heightMode ?? (meta.heightMode = "manual");
+        } else {
+          delete meta.adjustableHeight;
+          delete meta.heightMode;
+        }
         this.renderPreviewOnly();
       }
     );
@@ -33285,7 +37744,21 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
       "Drag vertically to increase or decrease this block height. Other blocks keep their columns and are pushed down only when they collide.",
       inspectorLanguage
     );
-    panel.append(labeledControl(widthLabel, span), labeledControl(heightLabel, rows), adjustableHeight);
+    panel.append(labeledControl(widthLabel, span), adjustableHeight);
+    if (meta.adjustableHeight === true) {
+      const heightMode = selectInput(meta.heightMode === "auto" ? "auto" : "manual", [
+        { value: "manual", label: translateForgeText("Manual", inspectorLanguage) },
+        { value: "auto", label: translateForgeText("Automatic", inspectorLanguage) }
+      ]);
+      heightMode.addEventListener("change", () => {
+        meta.heightMode = heightMode.value === "auto" ? "auto" : "manual";
+        this.renderPreviewOnly();
+      });
+      const modeDescription = meta.heightMode === "auto" ? "Automatic height follows the rendered content and expands or contracts as content changes." : "Manual height is controlled with the resize handle in each statblock.";
+      panel.append(labeledControl(translateForgeText("Height behavior", inspectorLanguage), heightMode, translateForgeText(modeDescription, inspectorLanguage)));
+    }
+    const resolvedHeightLabel = meta.heightMode === "auto" ? translateForgeText("Minimum height (rows)", inspectorLanguage) : heightLabel;
+    panel.append(labeledControl(resolvedHeightLabel, rows));
     panel.append(renderBlockAppearanceInspector({
       context: blockInspectorContext,
       metadata: meta,
@@ -33456,7 +37929,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
   }
   treeUsesField(block, key) {
     if (this.blockDirectlyUsesField(block, key)) return true;
-    return Array.isArray(block.blocks) && block.blocks.some((child) => isRecord3(child) && this.treeUsesField(child, key));
+    return Array.isArray(block.blocks) && block.blocks.some((child) => isRecord4(child) && this.treeUsesField(child, key));
   }
   renderCanvas() {
     const template = this.template;
@@ -33644,7 +38117,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
       for (const block of blocks) {
         blocksById.set(block.id, block);
         parentByBlockId.set(block.id, parentId);
-        if (Array.isArray(block.blocks)) indexTree(block.blocks.filter(isRecord3), block.id);
+        if (Array.isArray(block.blocks)) indexTree(block.blocks.filter(isRecord4), block.id);
       }
     };
     indexTree(template.layout.blocks, null);
@@ -33778,7 +38251,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
             this.attachResizeHandle(node2, block);
           }
         }
-        if (Array.isArray(block.blocks)) annotateParents(block.blocks.filter(isRecord3), block.id);
+        if (Array.isArray(block.blocks)) annotateParents(block.blocks.filter(isRecord4), block.id);
       }
     };
     annotateParents(template.layout.blocks, null);
@@ -33892,7 +38365,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
       const rowBlockNode = isRow ? parent.closest(".statblock-forge__preview-block.is-row[data-block-id]") : null;
       const rowBlockId = rowBlockNode?.dataset.blockId ?? "";
       const rowBlock = rowBlockId ? findLayoutBlock(this.template, rowBlockId) : null;
-      const rowLines = isRow && rowBlock?.type === "row" && Array.isArray(rowBlock.blocks) ? groupRowChildrenBySpan(rowBlock.blocks.filter(isRecord3), layout) : [];
+      const rowLines = isRow && rowBlock?.type === "row" && Array.isArray(rowBlock.blocks) ? groupRowChildrenBySpan(rowBlock.blocks.filter(isRecord4), layout) : [];
       const activeRowLine = rowLines.find((line) => line.some((child) => child.id === block.id)) ?? null;
       const activeLineIds = activeRowLine ? new Set(activeRowLine.map((child) => child.id)) : null;
       const rowChildren = isRow ? Array.from(parent.children).filter(
@@ -34117,7 +38590,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
         tableDataFields.add(block.field);
       }
       if (Array.isArray(block.blocks)) {
-        block.blocks.filter(isRecord3).forEach((child) => collectTableDataFields(child));
+        block.blocks.filter(isRecord4).forEach((child) => collectTableDataFields(child));
       }
     };
     let removedCount = 0;
@@ -34134,7 +38607,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
         if (block.type === "scores" && typeof block.field === "string" && block.field) {
           remainingTableDataFields.add(block.field);
         }
-        if (Array.isArray(block.blocks)) collectRemainingTableDataFields(block.blocks.filter(isRecord3));
+        if (Array.isArray(block.blocks)) collectRemainingTableDataFields(block.blocks.filter(isRecord4));
       }
     };
     collectRemainingTableDataFields(this.template.layout.blocks);
@@ -34409,132 +38882,6 @@ var import_obsidian17 = require("obsidian");
 
 // src/views/StatblockRenderSurface.ts
 var import_obsidian16 = require("obsidian");
-
-// src/atlas/atlasTemplateAdapter.ts
-function clampCounterMax(value, fallback) {
-  const numeric2 = typeof value === "number" && Number.isFinite(value) ? Math.floor(value) : fallback;
-  return Math.max(MIN_ABILITY_COUNTER_MAX, Math.min(MAX_ABILITY_COUNTER_MAX, numeric2));
-}
-function counterParts(field) {
-  if (field.type !== "entries") return [];
-  return abilityPartsForField(field).filter((part) => part.type === "counter");
-}
-function entriesAsList(value) {
-  if (Array.isArray(value)) return { rows: value, wasArray: true };
-  if (isRecord3(value)) return { rows: [value], wasArray: false };
-  return null;
-}
-function isBooleanMarks(value) {
-  return Array.isArray(value) && value.every((mark) => typeof mark === "boolean");
-}
-function marksToLegacyNoteText(marks, max, look) {
-  const safe = normalizeAbilityCounterMarks(marks, max);
-  const used = safe.filter(Boolean).length;
-  const isPrefix = safe.every((mark, index) => mark === index < used);
-  if (isPrefix) return `${used}/${max}`;
-  const [filled, empty] = look === "checkboxes" ? ["\u2611", "\u2610"] : ["\u25CF", "\u25CB"];
-  return safe.map((mark) => mark ? filled : empty).join("");
-}
-function parseLegacyNoteCounterText(value) {
-  if (typeof value !== "string") return null;
-  const text4 = value.trim();
-  const ratio = /^(\d{1,2})\s*\/\s*(\d{1,2})$/.exec(text4);
-  if (ratio) {
-    const used = Number(ratio[1]);
-    const max = Number(ratio[2]);
-    if (!Number.isInteger(used) || !Number.isInteger(max) || max < MIN_ABILITY_COUNTER_MAX || max > MAX_ABILITY_COUNTER_MAX || used < 0 || used > max) return null;
-    return { marks: Array.from({ length: max }, (_, index) => index < used), max };
-  }
-  if (/^[●○]{1,12}$/u.test(text4)) {
-    return { marks: Array.from(text4, (mark) => mark === "\u25CF"), max: Array.from(text4).length };
-  }
-  if (/^[☑☐]{1,12}$/u.test(text4)) {
-    return { marks: Array.from(text4, (mark) => mark === "\u2611"), max: Array.from(text4).length };
-  }
-  return null;
-}
-function cloneEntryRows(value, transform) {
-  const list2 = entriesAsList(value);
-  if (!list2) return { value, changed: 0 };
-  let changed = 0;
-  const rows = list2.rows.map((row) => {
-    if (!isRecord3(row)) return row;
-    const next = transform(row);
-    if (next !== row) changed += 1;
-    return next;
-  });
-  if (changed === 0) return { value, changed: 0 };
-  return { value: list2.wasArray ? rows : rows[0], changed };
-}
-function formatCounterPartForLegacyNote(entry, part) {
-  const value = entry[part.key];
-  if (value === void 0 || value === null || value === "") return entry;
-  let marks = null;
-  let max = abilityCounterMaxForRow(entry, part);
-  if (isBooleanMarks(value)) {
-    marks = value;
-  } else {
-    const parsed = parseLegacyNoteCounterText(value);
-    if (parsed) {
-      marks = parsed.marks;
-      max = parsed.max;
-    }
-  }
-  if (!marks) return entry;
-  return { ...entry, [part.key]: marksToLegacyNoteText(marks, max, part.look) };
-}
-function projectForgeStatblockDataForLegacyNote(template, source) {
-  const data = { ...source };
-  let convertedCounters = 0;
-  for (const field of template.fields) {
-    const parts = counterParts(field);
-    if (parts.length === 0 || !Object.prototype.hasOwnProperty.call(data, field.key)) continue;
-    const projected = cloneEntryRows(data[field.key], (entry) => {
-      let next = entry;
-      for (const part of parts) {
-        const before = next[part.key];
-        next = formatCounterPartForLegacyNote(next, part);
-        if (next !== entry && next[part.key] !== before) convertedCounters += 1;
-      }
-      if (parts.length > 0 && Object.prototype.hasOwnProperty.call(next, ABILITY_COUNTER_MAXES_KEY)) {
-        next = { ...next };
-        delete next[ABILITY_COUNTER_MAXES_KEY];
-      }
-      return next;
-    });
-    data[field.key] = projected.value;
-  }
-  return { data, convertedCounters };
-}
-function restoreForgeStatblockDataFromLegacyNote(template, source) {
-  const data = { ...source };
-  for (const field of template.fields) {
-    const parts = counterParts(field);
-    if (parts.length === 0 || !Object.prototype.hasOwnProperty.call(data, field.key)) continue;
-    const restored = cloneEntryRows(data[field.key], (entry) => {
-      let next = entry;
-      let overrides = isRecord3(next[ABILITY_COUNTER_MAXES_KEY]) ? { ...next[ABILITY_COUNTER_MAXES_KEY] } : {};
-      let changed = false;
-      for (const part of parts) {
-        const value = next[part.key];
-        if (isBooleanMarks(value)) continue;
-        const parsed = parseLegacyNoteCounterText(value);
-        if (!parsed) continue;
-        next = { ...next, [part.key]: parsed.marks };
-        const defaultMax = clampCounterMax(part.max ?? DEFAULT_ABILITY_COUNTER_MAX, DEFAULT_ABILITY_COUNTER_MAX);
-        if (parsed.max !== defaultMax) overrides[part.key] = parsed.max;
-        else delete overrides[part.key];
-        changed = true;
-      }
-      if (!changed) return entry;
-      if (Object.keys(overrides).length > 0) next[ABILITY_COUNTER_MAXES_KEY] = overrides;
-      else delete next[ABILITY_COUNTER_MAXES_KEY];
-      return next;
-    });
-    data[field.key] = restored.value;
-  }
-  return data;
-}
 
 // src/atlas/atlasTokenWorkflow.ts
 var ATLAS_CREATE_TOKEN_FROM_STATBLOCK_COMMAND = "atlas-vtt:create-token-from-statblock";
@@ -34826,6 +39173,21 @@ function readAtlasTokenStateFromContext(context) {
     }
   }
   return readAtlasTokenState(context.atlasStore, tokenAssets);
+}
+
+// src/atlas/atlasStatblockTokenImageModel.ts
+function linkedAtlasTokenImagePathForStatblock(statblockPath, selectedTokens, tokens) {
+  const target = statblockPath.trim();
+  if (!target) return null;
+  const findMatch = (candidates) => {
+    for (const candidate of candidates) {
+      if (candidate.resolvedStatblockPath !== target) continue;
+      const imagePath = typeof candidate.imagePath === "string" ? candidate.imagePath.trim() : "";
+      if (imagePath) return imagePath;
+    }
+    return null;
+  };
+  return findMatch(selectedTokens) ?? findMatch(tokens);
 }
 
 // src/atlas/atlasTokenLinkAdapter.ts
@@ -35496,87 +39858,6 @@ function forgeTokenAssetAssessmentMessage(assessment, language) {
   return messages[assessment.status];
 }
 
-// src/render/statblockDataModel.ts
-function bindStatblockData(template, source) {
-  if (!isRecord3(source)) throw new Error("A fonte do statblock precisa conter um objeto de propriedades.");
-  const declared = new Set(template.fields.map((field) => field.key));
-  const data = {};
-  const missingKeys = [];
-  for (const field of template.fields) {
-    if (field.type === "checkboxes") {
-      data[field.key] = normalizeCheckboxFieldValue(field, source[field.key]);
-      if (!Object.prototype.hasOwnProperty.call(source, field.key)) missingKeys.push(field.key);
-    } else if (Object.prototype.hasOwnProperty.call(source, field.key) && source[field.key] !== void 0) {
-      data[field.key] = source[field.key];
-    } else {
-      missingKeys.push(field.key);
-    }
-  }
-  const ignoredKeys = Object.keys(source).filter(
-    (key) => !declared.has(key) && key !== FORGE_STATBLOCK_LINK_KEY && key !== FORGE_RESOURCE_VALUES_KEY && key !== FORGE_BOX_STATES_KEY && key !== FORGE_BOX_FORMULA_REFERENCES_KEY
-  );
-  return { data, missingKeys, ignoredKeys };
-}
-function unwrapStatblockJson(value) {
-  if (!isRecord3(value)) throw new Error("O JSON precisa ter um objeto na raiz.");
-  if (value.format === "statblock-forge-data" && isRecord3(value.data)) return value.data;
-  return value;
-}
-
-// src/statblocks/statblockDataSources.ts
-function normalizeObsidianImageLink(field, value, resolveImageLink) {
-  if (field.type !== "image" || typeof value !== "string" || !resolveImageLink) return value;
-  const match = value.trim().match(/^!?(?:\[\[)([^\]|]+)(?:\|[^\]]*)?\]\]$/);
-  if (!match) return value;
-  return resolveImageLink(match[1].trim()) ?? value;
-}
-function createLoadedStatblockSource(input) {
-  const forgeData = restoreForgeStatblockDataFromLegacyNote(input.template, input.raw);
-  const binding = bindStatblockData(input.template, forgeData);
-  const templateSample = isRecord3(input.template.sample) ? input.template.sample : {};
-  for (const field of input.template.fields) {
-    if (field.type !== "scores" || field.forgeInternal !== "table-storage") continue;
-    if (forgeTableStructureFromSample(binding.data[field.key])) continue;
-    if (!Object.prototype.hasOwnProperty.call(templateSample, field.key)) continue;
-    const structure = forgeTableStructureFromSample(templateSample[field.key]);
-    if (structure) binding.data[field.key] = structure;
-  }
-  for (const field of input.template.fields) {
-    if (Object.prototype.hasOwnProperty.call(binding.data, field.key)) {
-      binding.data[field.key] = normalizeObsidianImageLink(field, binding.data[field.key], input.resolveImageLink);
-    }
-  }
-  return {
-    path: input.path,
-    basename: input.basename,
-    format: input.format,
-    raw: input.raw,
-    binding
-  };
-}
-async function loadStatblockSource(app, file, template) {
-  let raw;
-  let format;
-  if (file.extension.toLowerCase() === "md") {
-    raw = await readMarkdownFrontmatter(app, file);
-    format = "markdown-frontmatter";
-  } else if (file.extension.toLowerCase() === "json") {
-    const parsed = JSON.parse(await app.vault.read(file));
-    raw = unwrapStatblockJson(parsed);
-    format = "json";
-  } else {
-    throw new Error("A fonte precisa ser uma nota Markdown (.md) ou um registro JSON (.json).");
-  }
-  return createLoadedStatblockSource({
-    path: file.path,
-    basename: file.basename,
-    format,
-    raw,
-    template,
-    resolveImageLink: (linkPath) => app.metadataCache.getFirstLinkpathDest(linkPath, file.path)?.path
-  });
-}
-
 // src/render/statblockCardActionsMenu.ts
 function iconFor2(name) {
   switch (name) {
@@ -35757,7 +40038,7 @@ function statblockFieldEditorMode(field, value) {
   if (field.type === "number") return "number";
   if (field.type === "markdown") return "multiline";
   if (field.type === "list") return "list";
-  if (JSON_FIELD_TYPES.has(field.type) || Array.isArray(value) || isRecord3(value)) return "json";
+  if (JSON_FIELD_TYPES.has(field.type) || Array.isArray(value) || isRecord4(value)) return "json";
   return "text";
 }
 function statblockFieldEditorInitialValue(mode, value, fieldType) {
@@ -35790,7 +40071,7 @@ function parseStatblockFieldEditorValue(field, mode, rawValue) {
     } catch {
       throw new Error(`O campo "${field.label || field.key}" cont\xE9m JSON inv\xE1lido.`);
     }
-    if (field.type === "pairs" && !isRecord3(parsed)) {
+    if (field.type === "pairs" && !isRecord4(parsed)) {
       throw new Error(`O campo "${field.label || field.key}" precisa receber um objeto JSON.`);
     }
     if (["scores", "entries", "spells", "counters"].includes(field.type) && !Array.isArray(parsed)) {
@@ -35818,13 +40099,13 @@ function nestedValue(data, path) {
   if (Object.prototype.hasOwnProperty.call(data, path)) return data[path];
   let value = data;
   for (const part of path.split(".")) {
-    if (!isRecord3(value) || !Object.prototype.hasOwnProperty.call(value, part)) return void 0;
+    if (!isRecord4(value) || !Object.prototype.hasOwnProperty.call(value, part)) return void 0;
     value = value[part];
   }
   return value;
 }
 function lookupValue(template, data, path) {
-  const boxReferences = isRecord3(data[FORGE_BOX_FORMULA_REFERENCES_KEY]) ? data[FORGE_BOX_FORMULA_REFERENCES_KEY] : null;
+  const boxReferences = isRecord4(data[FORGE_BOX_FORMULA_REFERENCES_KEY]) ? data[FORGE_BOX_FORMULA_REFERENCES_KEY] : null;
   if (boxReferences && Object.prototype.hasOwnProperty.call(boxReferences, path)) return boxReferences[path];
   const [rootKey, ...segments] = path.split(".");
   const rootField = template.fields.find((candidate) => candidate.key === rootKey);
@@ -35980,7 +40261,7 @@ function evaluateRestFormula(formula, template, data, label, roll) {
 
 // src/statblocks/restRecoveryModel.ts
 function parseCounterRow(value, preset = false) {
-  if (!isRecord3(value) || typeof value.name !== "string" || !Number.isInteger(value.max) || Number(value.max) < 0) return null;
+  if (!isRecord4(value) || typeof value.name !== "string" || !Number.isInteger(value.max) || Number(value.max) < 0) return null;
   if (value.startFull !== void 0 && typeof value.startFull !== "boolean") return null;
   const max = Number(value.max);
   const used = preset ? counterPresetInitialUsed(max, value.startFull) : value.used === void 0 ? 0 : value.used;
@@ -36009,7 +40290,7 @@ function effectiveRestCounterRows(raw, field) {
   if (field.type !== "counters") return null;
   const isEmpty = raw === void 0 || raw === null || Array.isArray(raw) && raw.length === 0;
   if (!isEmpty && !Array.isArray(raw)) return null;
-  const presetValues = Array.isArray(field.counterRows) ? field.counterRows.filter(isRecord3) : [];
+  const presetValues = Array.isArray(field.counterRows) ? field.counterRows.filter(isRecord4) : [];
   const presets = presetValues.map((value) => parseCounterRow(value, true));
   if (presets.some((row) => row === null)) return null;
   const ownValues = isEmpty ? [] : raw;
@@ -37021,7 +41302,7 @@ function boundedRows(value) {
   return Math.max(1, Math.min(MAX_BLOCK_ROWS, Math.round(parsed)));
 }
 function readStatblockBlockHeights(source) {
-  if (!isRecord3(source) || !isRecord3(source[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY])) return {};
+  if (!isRecord4(source) || !isRecord4(source[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY])) return {};
   const result = {};
   for (const [blockId, rawRows] of Object.entries(source[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY])) {
     const rows = boundedRows(rawRows);
@@ -37465,7 +41746,7 @@ function el2(tag, className, text4) {
 }
 function stableValue2(value) {
   if (Array.isArray(value)) return value.map(stableValue2);
-  if (isRecord3(value)) return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableValue2(value[key])]));
+  if (isRecord4(value)) return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableValue2(value[key])]));
   return value;
 }
 function sameStoredValue3(left, right) {
@@ -37687,9 +41968,26 @@ var StatblockRenderSurface = class {
         ];
       }
     });
-    const statblockData = forgeRestDataWithResources(source.binding.data, source.raw);
+    const statblockData = { ...forgeRestDataWithResources(source.binding.data, source.raw) };
+    const nativeTokenArtField = headerFieldForPart(template.fields, "image");
+    const tokenArtField = nativeTokenArtField?.type === "image" ? nativeTokenArtField : template.fields.find((field) => field.type === "image" && ["token-image", "token"].includes(field.key));
+    if (tokenArtField && pinnedTemplateImageValue(template, layout, tokenArtField.key) === null && !imageReferenceText(statblockData[tokenArtField.key])) {
+      const contexts = getAtlasTokenAdapterContexts(this.app);
+      const selectedTokens = [];
+      const linkedTokens = [];
+      for (const context of contexts) {
+        try {
+          const snapshot = readAtlasTokenStateFromContext(context);
+          selectedTokens.push(...snapshot.selectedTokens);
+          linkedTokens.push(...snapshot.tokens);
+        } catch {
+        }
+      }
+      const linkedImagePath = linkedAtlasTokenImagePathForStatblock(source.path, selectedTokens, linkedTokens);
+      if (linkedImagePath) statblockData[tokenArtField.key] = linkedImagePath;
+    }
     const renderData = withTemplateImagePreviewFallback(template, statblockData);
-    const templateSample = isRecord3(template.sample) ? template.sample : {};
+    const templateSample = isRecord4(template.sample) ? template.sample : {};
     for (const field of template.fields) {
       if (field.type !== "image") continue;
       const isTemplateFallback = !Object.prototype.hasOwnProperty.call(statblockData, field.key);
@@ -37852,16 +42150,16 @@ var StatblockRenderSurface = class {
       try {
         if (source.format === "markdown-frontmatter") {
           await this.app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
-            if (!isRecord3(frontmatter)) throw new Error("O frontmatter do statblock n\xE3o cont\xE9m um objeto v\xE1lido.");
+            if (!isRecord4(frontmatter)) throw new Error("O frontmatter do statblock n\xE3o cont\xE9m um objeto v\xE1lido.");
             if (width === null) delete frontmatter[FORGE_STATBLOCK_SHEET_WIDTH_KEY];
             else frontmatter[FORGE_STATBLOCK_SHEET_WIDTH_KEY] = width;
           });
         } else {
           await this.app.vault.process(sourceFile, (contents) => {
             const parsed = JSON.parse(contents);
-            if (!isRecord3(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
+            if (!isRecord4(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
             const root = parsed;
-            const target = root.format === "statblock-forge-data" && isRecord3(root.data) ? root.data : root;
+            const target = root.format === "statblock-forge-data" && isRecord4(root.data) ? root.data : root;
             if (width === null) delete target[FORGE_STATBLOCK_SHEET_WIDTH_KEY];
             else target[FORGE_STATBLOCK_SHEET_WIDTH_KEY] = width;
             return `${JSON.stringify(root, null, 2)}
@@ -37894,7 +42192,7 @@ var StatblockRenderSurface = class {
           this.sourceMetadataRefreshGate.expect(source.path);
           try {
             await this.app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
-              if (!isRecord3(frontmatter)) throw new Error("O frontmatter do statblock n\xE3o cont\xE9m um objeto v\xE1lido.");
+              if (!isRecord4(frontmatter)) throw new Error("O frontmatter do statblock n\xE3o cont\xE9m um objeto v\xE1lido.");
               if (Object.keys(heights).length === 0) delete frontmatter[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY];
               else frontmatter[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY] = heights;
             });
@@ -37905,8 +42203,8 @@ var StatblockRenderSurface = class {
         } else {
           await this.app.vault.process(sourceFile, (contents) => {
             const parsed = JSON.parse(contents);
-            if (!isRecord3(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
-            const target = parsed.format === "statblock-forge-data" && isRecord3(parsed.data) ? parsed.data : parsed;
+            if (!isRecord4(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
+            const target = parsed.format === "statblock-forge-data" && isRecord4(parsed.data) ? parsed.data : parsed;
             if (Object.keys(heights).length === 0) delete target[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY];
             else target[FORGE_STATBLOCK_BLOCK_HEIGHTS_KEY] = heights;
             return `${JSON.stringify(parsed, null, 2)}
@@ -38082,7 +42380,7 @@ var StatblockRenderSurface = class {
       await runRestNotePersistenceWithAtlasRollback(async (registerAtlasReceipt) => {
         if (source.format === "markdown-frontmatter") {
           await this.app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
-            if (!isRecord3(frontmatter)) throw new Error("O frontmatter do statblock n\xE3o cont\xE9m um objeto v\xE1lido.");
+            if (!isRecord4(frontmatter)) throw new Error("O frontmatter do statblock n\xE3o cont\xE9m um objeto v\xE1lido.");
             const calculated = calculate(frontmatter, registerAtlasReceipt);
             resultState.value = calculated;
             const keys = changedRecoveryKeys(calculated, frontmatter);
@@ -38092,9 +42390,9 @@ var StatblockRenderSurface = class {
         } else {
           await this.app.vault.process(sourceFile, (contents) => {
             const parsed = JSON.parse(contents);
-            if (!isRecord3(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
+            if (!isRecord4(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
             const root = parsed;
-            const target = root.format === "statblock-forge-data" && isRecord3(root.data) ? root.data : root;
+            const target = root.format === "statblock-forge-data" && isRecord4(root.data) ? root.data : root;
             const calculated = calculate(target, registerAtlasReceipt);
             resultState.value = calculated;
             const keys = changedRecoveryKeys(calculated, target);
@@ -38443,6 +42741,7 @@ var StatblockRenderSurface = class {
       const action = result.status === "linked" ? isPortuguese ? "Tokens vinculados" : "Tokens linked" : isPortuguese ? "Tokens desvinculados" : "Tokens unlinked";
       const summary = isPortuguese ? `${action}: ${result.changedCount}. Ignorados: ${result.skippedCount}.` : `${action}: ${result.changedCount}. Skipped: ${result.skippedCount}.`;
       this.showNotice(summary, 7e3);
+      await this.refresh();
     } catch (error) {
       this.showNotice(isPortuguese ? `Falha ao atualizar os v\xEDnculos dos tokens: ${error instanceof Error ? error.message : String(error)}` : `Could not update token links: ${error instanceof Error ? error.message : String(error)}`, 9e3);
     }
@@ -38514,14 +42813,14 @@ var StatblockRenderSurface = class {
       try {
         if (pending.source.format === "markdown-frontmatter") {
           await this.app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
-            if (!isRecord3(frontmatter)) throw new Error("O frontmatter do statblock n\xE3o cont\xE9m um objeto v\xE1lido.");
+            if (!isRecord4(frontmatter)) throw new Error("O frontmatter do statblock n\xE3o cont\xE9m um objeto v\xE1lido.");
             frontmatter[FORGE_STATBLOCK_IMAGE_FRAMES_KEY] = frames;
           });
         } else {
           await this.app.vault.process(sourceFile, (contents) => {
             const parsed = JSON.parse(contents);
-            if (!isRecord3(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
-            const target = parsed.format === "statblock-forge-data" && isRecord3(parsed.data) ? parsed.data : parsed;
+            if (!isRecord4(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
+            const target = parsed.format === "statblock-forge-data" && isRecord4(parsed.data) ? parsed.data : parsed;
             target[FORGE_STATBLOCK_IMAGE_FRAMES_KEY] = frames;
             return `${JSON.stringify(parsed, null, 2)}
 `;
@@ -38578,9 +42877,9 @@ var StatblockRenderSurface = class {
         } else {
           await this.app.vault.process(sourceFile, (contents) => {
             const parsed = JSON.parse(contents);
-            if (!isRecord3(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
+            if (!isRecord4(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
             const root = parsed;
-            const target = root.format === "statblock-forge-data" && isRecord3(root.data) ? root.data : root;
+            const target = root.format === "statblock-forge-data" && isRecord4(root.data) ? root.data : root;
             for (const [fieldKey, value] of entries) {
               if (value === void 0) delete target[fieldKey];
               else target[fieldKey] = value;
@@ -38637,7 +42936,7 @@ var StatblockRenderSurface = class {
         }
         if (source.format === "markdown-frontmatter") {
           await this.app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
-            if (!isRecord3(frontmatter)) throw new Error("O frontmatter do statblock n\xE3o cont\xE9m um objeto v\xE1lido.");
+            if (!isRecord4(frontmatter)) throw new Error("O frontmatter do statblock n\xE3o cont\xE9m um objeto v\xE1lido.");
             for (const field of changedFields) {
               if (!sameStoredValue3(frontmatter[field.key], source.raw[field.key])) {
                 throw new Error(`O campo "${field.label || field.key}" mudou desde que o editor foi aberto. Reabra o editor e tente novamente.`);
@@ -38649,9 +42948,9 @@ var StatblockRenderSurface = class {
         } else {
           await this.app.vault.process(sourceFile, (contents) => {
             const parsed = JSON.parse(contents);
-            if (!isRecord3(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
+            if (!isRecord4(parsed)) throw new Error("O JSON do statblock n\xE3o cont\xE9m um objeto na raiz.");
             const root = parsed;
-            const target = root.format === "statblock-forge-data" && isRecord3(root.data) ? root.data : root;
+            const target = root.format === "statblock-forge-data" && isRecord4(root.data) ? root.data : root;
             for (const field of changedFields) {
               if (!sameStoredValue3(target[field.key], source.raw[field.key])) {
                 throw new Error(`O campo "${field.label || field.key}" mudou desde que o editor foi aberto. Reabra o editor e tente novamente.`);
@@ -39255,12 +43554,12 @@ var StatblockNotePanels = class {
       malformedSourceDeclaresStatblock = error instanceof MarkdownFrontmatterReadError && frontmatterSourceDeclaresStatblock(error.sourceText);
     }
     if (generation !== this.generation || view.file?.path !== file.path) return;
-    const hasExplicitForgeLink = isRecord3(noteFrontmatter) && Object.prototype.hasOwnProperty.call(noteFrontmatter, "statblock-forge");
+    const hasExplicitForgeLink = isRecord4(noteFrontmatter) && Object.prototype.hasOwnProperty.call(noteFrontmatter, "statblock-forge");
     const link = await readForgeTemplateLinkForNote(this.app, file);
     if (generation !== this.generation || view.file?.path !== file.path) return;
     if (!link) {
       if (hasExplicitForgeLink) this.showDiagnostic(view, this.plugin.settings.language === "pt-BR" ? "O v\xEDnculo do Template Forge nesta nota \xE9 inv\xE1lido. Confira statblock-forge.format, version, templatePath e templateId." : "The Forge Template link in this note is invalid. Check statblock-forge.format, version, templatePath and templateId.");
-      else if (frontmatterReadError && (malformedSourceDeclaresStatblock || isRecord3(cachedFrontmatter) && (cachedFrontmatter.statblock === true || Object.prototype.hasOwnProperty.call(cachedFrontmatter, "statblock-forge")))) {
+      else if (frontmatterReadError && (malformedSourceDeclaresStatblock || isRecord4(cachedFrontmatter) && (cachedFrontmatter.statblock === true || Object.prototype.hasOwnProperty.call(cachedFrontmatter, "statblock-forge")))) {
         const detail = frontmatterReadError instanceof Error ? frontmatterReadError.message : String(frontmatterReadError);
         this.showDiagnostic(view, this.plugin.settings.language === "pt-BR" ? `N\xE3o foi poss\xEDvel ler as propriedades YAML desta nota: ${detail}` : `The note's YAML properties could not be read: ${detail}`);
       } else this.clearDiagnostic(view);
@@ -39663,7 +43962,7 @@ var TemplateBackupManagerModal = class extends import_obsidian21.Modal {
       "Backups are stored under .statblock-forge/backups. Forge validates the backup before offering restoration.",
       "Os backups ficam em .statblock-forge/backups. O Forge valida o arquivo antes de permitir a restaura\xE7\xE3o."
     )));
-    if (this.failure) this.contentEl.append(element11("p", "statblock-forge__backup-error", this.failure));
+    if (this.failure) this.contentEl.append(element11("p", "statblock-forge__backup-error", translateForgeText(this.failure, this.language)));
     if (this.busy) {
       this.contentEl.append(element11("p", "statblock-forge__hint", this.label("Loading backups\u2026", "Carregando backups\u2026")));
       return;
@@ -39685,7 +43984,7 @@ var TemplateBackupManagerModal = class extends import_obsidian21.Modal {
       row.append(element11("div", "statblock-forge__backup-destination", `${dateLabel} \xB7 ${backup.size.toLocaleString()} bytes${backup.isLegacy ? ` \xB7 ${this.label("legacy backup", "backup legado")}` : ""}`));
       row.append(element11("code", "statblock-forge__backup-path", backup.path));
       row.append(element11("div", "statblock-forge__backup-destination", backup.targetPath ? `${this.label("Restore to:", "Restaurar em:")} ${backup.targetPath}` : this.label("No safe destination could be identified.", "N\xE3o foi poss\xEDvel identificar um destino seguro.")));
-      row.append(element11("p", backup.canRestore ? "statblock-forge__hint" : "statblock-forge__backup-error", backup.message));
+      row.append(element11("p", backup.canRestore ? "statblock-forge__hint" : "statblock-forge__backup-error", translateForgeText(backup.message, this.language)));
       const button2 = element11("button", backup.canRestore ? "mod-cta" : "", backup.canRestore ? this.label("Review restore\u2026", "Revisar restaura\xE7\xE3o\u2026") : this.label("Unavailable", "Indispon\xEDvel"));
       button2.type = "button";
       button2.disabled = !backup.canRestore;
@@ -39749,7 +44048,7 @@ var TemplateBackupManagerModal = class extends import_obsidian21.Modal {
       await this.load();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      new import_obsidian21.Notice(`${this.label("Could not restore template backup:", "N\xE3o foi poss\xEDvel restaurar o backup:")} ${message}`, 1e4);
+      new import_obsidian21.Notice(`${this.label("Could not restore template backup:", "N\xE3o foi poss\xEDvel restaurar o backup:")} ${translateForgeText(message, this.language)}`, 1e4);
       this.busy = false;
       restoreButton.disabled = false;
       cancelButton.disabled = false;
@@ -39766,7 +44065,7 @@ function createInitialStatblockData(template, statblockName, useSampleValues = f
   const name = statblockName.trim();
   if (!name) throw new Error("Informe um nome para o statblock.");
   const data = {};
-  const sample = isRecord3(template.sample) ? template.sample : {};
+  const sample = isRecord4(template.sample) ? template.sample : {};
   if (useSampleValues) {
     for (const field of template.fields) {
       if (Object.prototype.hasOwnProperty.call(sample, field.key) && sample[field.key] !== void 0) {
@@ -39798,7 +44097,7 @@ function inspectForgeLayoutSidecarText(text4, template) {
   } catch {
     return { status: "invalid-json", message: "O sidecar de layout n\xE3o cont\xE9m JSON v\xE1lido." };
   }
-  if (!isRecord3(parsed)) {
+  if (!isRecord4(parsed)) {
     return { status: "invalid-root", message: "A raiz do sidecar de layout precisa ser um objeto JSON." };
   }
   if (parsed.format !== "statblock-forge-layout") {
@@ -39810,7 +44109,7 @@ function inspectForgeLayoutSidecarText(text4, template) {
   if (parsed.templateId !== template.id) {
     return { status: "template-mismatch", message: "O sidecar pertence a outro Template. O layout original foi protegido." };
   }
-  if (!isRecord3(parsed.blocks)) {
+  if (!isRecord4(parsed.blocks)) {
     return { status: "invalid-block-map", message: "O sidecar n\xE3o cont\xE9m um mapa v\xE1lido de metadados dos blocos." };
   }
   return { status: "valid", layout: parseForgeLayout(text4, template) };
@@ -39866,7 +44165,7 @@ function yamlValue(value) {
     return String(value);
   }
   if (Array.isArray(value)) return `[${value.map(yamlValue).join(", ")}]`;
-  if (isRecord3(value)) {
+  if (isRecord4(value)) {
     const entries = Object.entries(value).map(([key, item]) => `${yamlKey(key)}: ${yamlValue(item)}`);
     return `{${entries.join(", ")}}`;
   }
@@ -41496,7 +45795,7 @@ var AtlasForgeResourceTokenSync = class {
 var FORGE_DOCUMENTATION_FILES_EN = [
   {
     "name": "00 - Index.md",
-    "content": "---\ntitle: Statblock Forge \u2014 Documentation\naliases:\n  - Statblock Forge Docs\n  - Statblock Forge Manual\ntags:\n  - statblock-forge\n  - documentation\n  - index\nstatus: expanded review\nforge-version: 0.5.13\n---\n\n# Statblock Forge documentation\n\nThis manual explains how to create reusable Templates, arrange statblocks in the Canvas, configure Fields, build formulas, and use advanced features in **Statblock Forge for Atlas VTT**. The notes are designed for an Obsidian Vault and use Markdown, YAML frontmatter, wikilinks, and callouts.\n\n> [!info] Scope of this edition\n> This edition follows Forge codebase **0.5.13**. It also exposes the versioned Dice Roll Together API for local Forge character snapshots, numeric Field resolution, Dice Field formula preparation, and recoverable Rest commits. It includes inspector actions **Copy appearance** and **Paste appearance**, which copy only the appearance mode and visual settings between blocks during the active plugin session without changing content or layout. It also includes Dice Field validation using the roll parser, full-expression recognition in text, Atlas-integrated roll history, and dynamic formulas in `dice` Fields based on Number/Rating Values. The package delivered by **Download documentation** contains 35 notes in the selected language: this index and 34 topic notes, grouped into four parts.\n\n## Recommended reading path\n\nFor a first-time user, read the notes in order. If you already know the editor, use the subject index below.\n\n### Part 1 \u2014 Fundamentals\n\n1. [[01 - Overview]] \u2014 purpose, architecture, and Forge boundaries.\n2. [[02 - Installation and Setup]] \u2014 requirements, installation, folders, language, and preferences.\n3. [[03 - Core Concepts]] \u2014 Templates, Fields, blocks, containers, statblocks, and notes.\n4. [[04 - Creating and Editing Templates]] \u2014 creation, Field/block relationships, saving, and recovery.\n5. [[05 - Fields]] \u2014 Field types, value formats, and uses.\n6. [[06 - Creating and Filling Statblocks]] \u2014 instances, Samples, and Value editing.\n\n### Part 2 \u2014 Canvas and layout\n\n7. [[07 - Canvas and Layout]] \u2014 visual editor overview.\n8. [[08 - 12-Column Grid]] \u2014 configurable Grid, cells, placement, and height.\n9. [[09 - Resizing Blocks]] \u2014 width, height, and space allocation.\n10. [[10 - Containers Overview]] \u2014 structure and nesting rules.\n11. [[11 - Section]] \u2014 grouping blocks in an internal Grid.\n12. [[12 - Row]] \u2014 horizontal distribution.\n13. [[13 - Tabs]] \u2014 tabbed content.\n14. [[14 - Dense Layout]] \u2014 compact placement and manual positions.\n15. [[15 - Moving and Reordering Blocks]] \u2014 dragging, insertion, and structural order.\n\n### Part 3 \u2014 Appearance\n\n16. [[16 - Appearance Overview]] \u2014 visual customization layers.\n17. [[17 - Built-in Themes]] \u2014 included presets.\n18. [[18 - Creating and Customizing Themes]] \u2014 palettes and reusable themes.\n19. [[19 - Outer Frame]] \u2014 statblock outline.\n20. [[20 - Token Art Frame]] \u2014 decorative frame around header artwork.\n21. [[21 - Per-Block Appearance]] \u2014 surfaces, text, borders, and indicators.\n22. [[22 - Image Fields and Framing]] \u2014 Vault images and Template framing.\n23. [[23 - Framing Images in the Statblock]] \u2014 zoom and repositioning while using a sheet.\n24. [[24 - .forgestyle Style Library]] \u2014 importing and exporting themes and frames.\n\n### Part 4 \u2014 Formulas and advanced features\n\n25. [[25 - Formulas in Number and Rating]] \u2014 numeric expressions, dependencies, and references.\n26. [[26 - Checkboxes and Boolean References]] \u2014 boolean options as formula inputs.\n27. [[27 - Dice Fields and Set Dice]] \u2014 dice expressions, Value interpolation, and roll sets.\n28. [[28 - Counters]] \u2014 rows, uses, recovery, and Rest assignment.\n29. [[29 - Conditions]] \u2014 Atlas-native Conditions, per-collection catalog, and per-Token state.\n30. [[30 - Rest Setup and Flow]] \u2014 buttons, choices, and Rest execution.\n31. [[31 - Rest Rules and Formulas]] \u2014 targets, operations, formulas, and spending.\n32. [[32 - Rest Choices and Actions]] \u2014 steps, actions, and ally choices.\n33. [[33 - Player Permissions]] \u2014 `edit`, `read`, `hidden`, and `Total Hidden` access.\n\n## Formula quick reference\n\nForge has different formula families. They are not interchangeable:\n\n| Family | Where it is used | Syntax and example |\n|---|---|---|\n| **Number/Rating Formula** | Calculates the numeric Value of a Number/Rating Field. | [[25 - Formulas in Number and Rating]]; accepts bare keys, `@key`, and `{key}`. Example: `floor(@strength / 2)`. |\n| **Dice Formula** | Configured on a `dice` Field; builds a roll from statblock Values. | [[27 - Dice Fields and Set Dice]]; uses the Number/Rating reference resolver for Checkboxes, Selection, Counter rows, aggregates, percentages, full/empty states, calculated Fields, structured values, and Table cells, while keeping dice-roll syntax and integer limits. Example: `({cb_strength}*{strength})d{strength}kh{strength}`. |\n| **Rest formula** | Recovery, per-unit spending, and `regain` rules. | [[31 - Rest Rules and Formulas]]; accepts `@field_key` and `{field_key}`. Example: `@level d4` or `{level}d4`. |\n| **Scores column formula** | Calculates a derived cell in a Scores table. | [[05 - Fields]]; uses `value` for the current row cell and the column's documented syntax. |\n| **Table formulas** | Calculates each Table row and its column summary. | [[34 - Table Formulas]]; includes **Row Formula** and **Column Formula**, with displayed cell values and shared numeric references. |\n| **Metric formula** | Calculates the value of a Metric slot. | [[05 - Fields]] and [[25 - Formulas in Number and Rating]]; it is slot configuration, not the Field's own formula. |\n\n> [!warning] Do not mix formula syntaxes\n> `@key` and `{key}` are alternative Field-reference forms in Number/Rating formulas, Dice Formula, and Rest formulas. Number/Rating formulas also retain bare-key references. `value` belongs to the Number/Rating, Scores, or Metric formula context. Check the relevant note before copying an expression.\n> In **Table formulas**, bare `value` refers to the current cell/context input; `{value}` and `@value` explicitly reference a Field whose key is `value`. This distinction prevents confusing the current row value with a Field named `value`.\n\n## Reading the examples\n\n- `@proficiency` and `{proficiency}` are alternative references to the same Field and can be mixed in Dice and Rest formulas.\n- Number/Rating formulas also accept the bare key, such as `strength`, alongside `@strength` and `{strength}`.\n- `value` represents the value in the formula's current context; check the matching note.\n- An expression shown as `2d8+3` may be the resolved result of a stored configuration such as `{proficiency}d{might}+{level}`.\n- A block controls presentation. A Field defines data. The layout must connect them.\n\n## Quick glossary\n\n| Term | Meaning |\n|---|---|\n| **Template** | Reusable model defining Fields and layout. |\n| **Field** | Data definition with a `key`, `label`, `type`, and type-specific options. |\n| **Value** | A Field's content in one statblock instance. |\n| **Block** | Layout element that presents a Field or static content. |\n| **Container** | Canvas structure. Section, Row, and Tabs are structural Containers; Metric and Table are data Containers that group child Fields. |\n| **Statblock** | Filled instance of a Template. |\n| **Sample** | Example Values stored in a Template for preview and optional copying when creating a sheet. |\n| **Resource** | A tracked value that can be spent and restored by Rest rules or Atlas. |\n| **Counter** | A set of rows with maximum, spent uses, and recovery rules. |\n| **Atlas Condition** | A collection-defined state stored on the Token and managed by Atlas, not Forge. |\n\n## Scope, version, and language\n\n- Based on Statblock Forge **v0.5.13**.\n- Minimum Obsidian version declared in the manifest: **1.8.7**.\n- The plugin is marked desktop-only.\n- UI control names remain in English when that is the application's label; Brazilian Portuguese is also available in settings.\n- Forge is an independent plugin. Atlas integration uses compatibility contracts and workflows; it does not make Forge Atlas's native editor.\n\n## Downloading the documentation into your Vault\n\n1. Open **Settings \u2192 Community plugins \u2192 Statblock Forge**.\n2. Check **Language**.\n3. Set **Documentation folder** if you want another destination.\n4. Click **Download documentation**.\n5. Open `00 - Index.md` in the created folder.\n\n> [!important] How documentation updates work\n> The command creates files only when they do not already exist. It preserves existing Vault notes and **does not overwrite them**. To receive a revised edition, choose a new destination or back up and move/rename the old notes before downloading again. This avoids replacing personal annotations without confirmation.\n\n## Supplemental technical references\n\nThe source repository also contains engineering notes under `docs/atlas-integration/` about integration contracts, off-scene rolls, Resource resolution, serialization, and tests. They are source-code technical references and are not part of the 34 notes delivered by **Download documentation**.\n\n## Conventions and recommendations\n\n- Keep the note collection in a dedicated folder so its wikilinks resolve without adjustment.\n- When adapting examples, keep the `key` of Fields referenced by formulas, blocks, Rest rules, and Resources stable.\n- Before renaming or removing Fields used by formulas or rules, review their dependencies.\n- Keep backups of Templates and statblock notes before migrations or bulk changes.\n"
+    "content": "---\ntitle: Statblock Forge \u2014 Documentation\naliases:\n  - Statblock Forge Docs\n  - Statblock Forge Manual\ntags:\n  - statblock-forge\n  - documentation\n  - index\nstatus: expanded review\nforge-version: 0.9.0\n---\n\n# Statblock Forge documentation\n\nThis manual explains how to create reusable Templates, arrange statblocks in the Canvas, configure Fields, build formulas, and use advanced features in **Statblock Forge for Atlas VTT**. The notes are designed for an Obsidian Vault and use Markdown, YAML frontmatter, wikilinks, and callouts.\n\n> [!info] Scope of this edition\n> This edition follows Forge codebase **0.9.0**. It also exposes the versioned Dice Roll Together API for local Forge character snapshots, numeric Field resolution, Dice Field formula preparation, and recoverable Rest commits. It includes inspector actions **Copy appearance** and **Paste appearance**, which copy only the appearance mode and visual settings between blocks during the active plugin session without changing content or layout. It also includes Dice Field validation using the roll parser, full-expression recognition in text, Atlas-integrated roll history, and dynamic formulas in `dice` Fields based on Number/Rating Values. The package delivered by **Download documentation** contains 37 notes in the selected language: this index and 36 topic notes, grouped into six parts. [[35 - Post-Roll Rules]] documents Dice Field result processing; [[36 - Compendium]] documents reusable libraries for Collections Fields.\n\n## Recommended reading path\n\nFor a first-time user, read the notes in order. If you already know the editor, use the subject index below.\n\n### Part 1 \u2014 Fundamentals\n\n1. [[01 - Overview]] \u2014 purpose, architecture, and Forge boundaries.\n2. [[02 - Installation and Setup]] \u2014 requirements, installation, folders, language, and preferences.\n3. [[03 - Core Concepts]] \u2014 Templates, Fields, blocks, containers, statblocks, and notes.\n4. [[04 - Creating and Editing Templates]] \u2014 creation, Field/block relationships, saving, and recovery.\n5. [[05 - Fields]] \u2014 Field types, value formats, and uses.\n6. [[06 - Creating and Filling Statblocks]] \u2014 instances, Samples, and Value editing.\n\n### Part 2 \u2014 Canvas and layout\n\n7. [[07 - Canvas and Layout]] \u2014 visual editor overview.\n8. [[08 - 12-Column Grid]] \u2014 configurable Grid, cells, placement, and height.\n9. [[09 - Resizing Blocks]] \u2014 width, height, and space allocation.\n10. [[10 - Containers Overview]] \u2014 structure and nesting rules.\n11. [[11 - Section]] \u2014 grouping blocks in an internal Grid.\n12. [[12 - Row]] \u2014 horizontal distribution.\n13. [[13 - Tabs]] \u2014 tabbed content.\n14. [[14 - Dense Layout]] \u2014 compact placement and manual positions.\n15. [[15 - Moving and Reordering Blocks]] \u2014 dragging, insertion, and structural order.\n\n### Part 3 \u2014 Appearance\n\n16. [[16 - Appearance Overview]] \u2014 visual customization layers.\n17. [[17 - Built-in Themes]] \u2014 included presets.\n18. [[18 - Creating and Customizing Themes]] \u2014 palettes and reusable themes.\n19. [[19 - Outer Frame]] \u2014 statblock outline.\n20. [[20 - Token Art Frame]] \u2014 decorative frame around header artwork.\n21. [[21 - Per-Block Appearance]] \u2014 surfaces, text, borders, and indicators.\n22. [[22 - Image Fields and Framing]] \u2014 Vault images and Template framing.\n23. [[23 - Framing Images in the Statblock]] \u2014 zoom and repositioning while using a sheet.\n24. [[24 - .forgestyle Style Library]] \u2014 importing and exporting themes and frames.\n\n### Part 4 \u2014 Formulas and advanced features\n\n25. [[25 - Formulas in Number and Rating]] \u2014 numeric expressions, dependencies, and references.\n26. [[26 - Checkboxes and Boolean References]] \u2014 boolean options as formula inputs.\n27. [[27 - Dice Fields and Set Dice]] \u2014 dice expressions, Value interpolation, and roll sets.\n28. [[28 - Counters]] \u2014 rows, uses, recovery, and Rest assignment.\n29. [[29 - Conditions]] \u2014 Atlas-native Conditions, per-collection catalog, and per-Token state.\n30. [[30 - Rest Setup and Flow]] \u2014 buttons, choices, and Rest execution.\n31. [[31 - Rest Rules and Formulas]] \u2014 targets, operations, formulas, and spending.\n32. [[32 - Rest Choices and Actions]] \u2014 steps, actions, and ally choices.\n33. [[33 - Player Permissions]] \u2014 `edit`, `read`, `hidden`, and `Total Hidden` access.\n34. [[34 - Table Formulas]] \u2014 Row Formula, Column Formula, references, and cell aggregates.\n\n### Part 5 \u2014 Rolls and Post-Roll Processing\n\n35. [[35 - Post-Roll Rules]] \u2014 ordered rule pipeline, groups, safe expressions, outcomes, modifiers, visual classifications, limits, and diagnostics.\n\n### Part 6 \u2014 Collections and Compendium\n\n36. [[36 - Compendium]] \u2014 per-Field libraries, categories, compatible types, sharing, copy insertion, and troubleshooting.\n\n## Formula quick reference\n\nForge has different formula families. They are not interchangeable:\n\n| Family | Where it is used | Syntax and example |\n|---|---|---|\n| **Number/Rating Formula** | Calculates the numeric Value of a Number/Rating Field. | [[25 - Formulas in Number and Rating]]; accepts bare keys, `@key`, and `{key}`. Example: `floor(@strength / 2)`. |\n| **Dice Formula** | Configured on a `dice` Field; builds a roll from statblock Values. | [[27 - Dice Fields and Set Dice]]; uses the Number/Rating reference resolver for Checkboxes, Selection, Counter rows, aggregates, percentages, full/empty states, calculated Fields, structured values, and Table cells, while keeping dice-roll syntax and integer limits. Example: `({cb_strength}*{strength})d{strength}kh{strength}`. |\n| **Rest formula** | Recovery, per-unit spending, and `regain` rules. | [[31 - Rest Rules and Formulas]]; accepts `@field_key` and `{field_key}`. Example: `@level d4` or `{level}d4`. |\n| **Scores column formula** | Calculates a derived cell in a Scores table. | [[05 - Fields]]; uses `value` for the current row cell and the column's documented syntax. |\n| **Table formulas** | Calculates each Table row and its column summary. | [[34 - Table Formulas]]; includes **Row Formula** and **Column Formula**, with displayed cell values and shared numeric references. |\n| **Metric formula** | Calculates the value of a Metric slot. | [[05 - Fields]] and [[25 - Formulas in Number and Rating]]; it is slot configuration, not the Field's own formula. |\n| **Post-Roll expression** | Defines per-die group membership or calculates numeric inputs after a roll. | [[35 - Post-Roll Rules]]; includes `die.*`, `fieldValue()`, `ruleResult()`, group helpers, and safe arithmetic/logic. |\n\n> [!warning] Do not mix formula syntaxes\n> `@key` and `{key}` are alternative Field-reference forms in Number/Rating formulas, Dice Formula, and Rest formulas. Number/Rating formulas also retain bare-key references. `value` belongs to the Number/Rating, Scores, or Metric formula context. Check the relevant note before copying an expression.\n> In **Table formulas**, bare `value` refers to the current cell/context input; `{value}` and `@value` explicitly reference a Field whose key is `value`. This distinction prevents confusing the current row value with a Field named `value`.\n\n## Reading the examples\n\n- `@proficiency` and `{proficiency}` are alternative references to the same Field and can be mixed in Dice and Rest formulas.\n- Number/Rating formulas also accept the bare key, such as `strength`, alongside `@strength` and `{strength}`.\n- `value` represents the value in the formula's current context; check the matching note.\n- An expression shown as `2d8+3` may be the resolved result of a stored configuration such as `{proficiency}d{might}+{level}`.\n- A block controls presentation. A Field defines data. The layout must connect them.\n\n## Quick glossary\n\n| Term | Meaning |\n|---|---|\n| **Template** | Reusable model defining Fields and layout. |\n| **Field** | Data definition with a `key`, `label`, `type`, and type-specific options. |\n| **Value** | A Field's content in one statblock instance. |\n| **Block** | Layout element that presents a Field or static content. |\n| **Container** | Canvas structure. Section, Row, and Tabs are structural Containers; Metric and Table are data Containers that group child Fields. |\n| **Statblock** | Filled instance of a Template. |\n| **Sample** | Example Values stored in a Template for preview and optional copying when creating a sheet. |\n| **Resource** | A tracked value that can be spent and restored by Rest rules or Atlas. |\n| **Counter** | A set of rows with maximum, spent uses, and recovery rules. |\n| **Atlas Condition** | A collection-defined state stored on the Token and managed by Atlas, not Forge. |\n\n## Scope, version, and language\n\n- Based on Statblock Forge **v0.5.13**.\n- Minimum Obsidian version declared in the manifest: **1.8.7**.\n- The plugin is marked desktop-only.\n- UI control names remain in English when that is the application's label; Brazilian Portuguese is also available in settings.\n- Forge is an independent plugin. Atlas integration uses compatibility contracts and workflows; it does not make Forge Atlas's native editor.\n\n## Downloading the documentation into your Vault\n\n1. Open **Settings \u2192 Community plugins \u2192 Statblock Forge**.\n2. Check **Language**.\n3. Set **Documentation folder** if you want another destination.\n4. Click **Download documentation**.\n5. Open `00 - Index.md` in the created folder.\n\n> [!important] How documentation updates work\n> The command creates files only when they do not already exist. It preserves existing Vault notes and **does not overwrite them**. To receive a revised edition, choose a new destination or back up and move/rename the old notes before downloading again. This avoids replacing personal annotations without confirmation.\n\n## Supplemental technical references\n\nThe source repository also contains engineering notes under `docs/atlas-integration/` about integration contracts, off-scene rolls, Resource resolution, serialization, and tests. They are source-code technical references and are not part of the 35 notes delivered by **Download documentation**.\n\n## Conventions and recommendations\n\n- Keep the note collection in a dedicated folder so its wikilinks resolve without adjustment.\n- When adapting examples, keep the `key` of Fields referenced by formulas, blocks, Rest rules, and Resources stable.\n- Before renaming or removing Fields used by formulas or rules, review their dependencies.\n- Keep backups of Templates and statblock notes before migrations or bulk changes.\n"
   },
   {
     "name": "01 - Overview.md",
@@ -41633,6 +45932,14 @@ var FORGE_DOCUMENTATION_FILES_EN = [
   {
     "name": "34 - Table Formulas.md",
     "content": "---\ntitle: Statblock Forge \u2014 Table Formulas\naliases:\n  - Table Row Formula\n  - Table Column Formula\n  - Per-row and per-column formulas\ntags:\n  - statblock-forge\n  - documentation/advanced-features\n  - documentation/formulas\npart: 4\n---\n\n# Table Formulas\n\nThe **Table** data Container can calculate individual cells in each row and display summary values below the table. These settings are called **Row Formula** and **Column Formula**. They belong to the Table in the Template, not to the Field globally: the same Field can use different formulas in different Tables.\n\nConfigure formulas in the Template editor. Select the Table Container on the Canvas, find a **Number** or **Rating** Field under **Fields inside this Table**, and expand **Table formulas**. Each numeric Field can have an independent Row Formula and Column Formula. Leave a formula input empty to disable that mode.\n\n## Row Formula \u2014 calculate every row\n\nA **Row Formula** is evaluated separately for each Table row. Its result is displayed in that Field's cell, and the calculated cell is read-only.\n\nUse `{fieldKey}` to reference another Field:\n\n- If the referenced Field is also linked to this Table, the formula reads that column's value **in the same row**.\n- If the Field is outside this Table, the formula reads the value it displays in the statblock. For Number and Rating Fields with their own Formula, this is the calculated result, not the raw input; chained references also use displayed results.\n- Bare `value` represents the original stored value of the target cell, before the Row Formula is applied. It does not mean the Field whose label is Value. To read a Template Field whose `key` is literally `value`, use an explicit reference: `{value}` or `@value`.\n- `rowNumber` is available in Row Formula and returns the current row position, starting at `1`. It does not depend on sample cell values: the first row returns `1`, the second returns `2`, and so on. Use it when the calculation depends on row position, such as mapping STR, DEX, CON, INT, WIS, and CHA to different options.\n\nExample: a Table contains `quantity`, `unit_price`, `discount`, and `line_total`. The `proficiency` Field exists in the Template but is outside the Table. Set the Row Formula for `line_total` to:\n\n```text\n{quantity} * {unit_price} - {discount} + {proficiency}\n```\n\nEach row uses its own quantity, price, and discount, while reading the displayed value of `proficiency` in the statblock. If `proficiency` has its own Formula, the calculated result is used instead of its raw input. If `quantity = 2`, `unit_price = 10`, `discount = 1`, and `proficiency = 3`, that row's result is `22`.\n\n### Example: calculate a modifier from a `value` column\n\nSuppose the same Table contains two Number Fields: `value` (label **Value**) and `mod` (label **Mod**). Select `mod` under **Fields inside this Table** and enter this Row Formula:\n\n```text\nfloor(({value}-10)/2)\n```\n\n`{value}` explicitly reads the `value` Field from the **same row**. The formula calculates the modifier independently for every row:\n\n| Value | Mod |\n|---:|---:|\n| 8 | -1 |\n| 10 | 0 |\n| 15 | 2 |\n| 18 | 4 |\n\nDo not remove the braces in this example. `floor((value-10)/2)` uses the original stored value of the target `mod` cell, not the neighboring `value` column. If that original cell is empty, the calculation is unavailable (`\u2014`).\n\n### Dependencies between calculated columns\n\nA Row Formula can use another column that also has a Row Formula. Forge resolves calculated dependencies before the Field that depends on them.\n\nFor example:\n\n| Field | Row Formula |\n|---|---|\n| `subtotal` | `{quantity} * {unit_price}` |\n| `total` | `{subtotal} - {discount}` |\n\nThe order in which formulas appear in the configuration does not change dependency resolution. A circular dependency (for example, `subtotal` depends on `total` while `total` depends on `subtotal`) cannot produce a valid number; the cell is displayed as unavailable (`\u2014`).\n\n## Column Formula \u2014 summarize a column\n\nA **Column Formula** creates a read-only summary cell in the Table footer, below the configured Field's column.\n\n- Bare `value` represents the **sum** of that target column. In a Column Formula, `{fieldKey}` or `@fieldKey` explicitly reads a Field reference; for a numeric column inside this Table, use its aggregate such as `{value.sum}`.\n- To read another numeric column in the same Table, use an aggregate: `{fieldKey.sum}`, `{fieldKey.average}`, `{fieldKey.min}`, `{fieldKey.max}`, or `{fieldKey.count}`.\n- To read a Field outside the Table, use `{fieldKey}`; the reference uses the value displayed by that Field, not an aggregate. A Number/Rating with its own Formula supplies the calculated result instead of its raw input. If an explicit reference points to the same Field/column whose formula is being calculated, it uses that cell's original input (or the summary input in Column Formula), not the result of that same formula.\n- Aggregates are available only for **Number** and **Rating** Fields linked to that Table. They use the values shown by the cells: when a Field has its own Formula, its calculated result contributes to sum, average, minimum, maximum, and count; a Table-level Row Formula still takes precedence for its cell.\n- Blank cells and non-numeric values are ignored. `count` counts only populated numeric cells.\n\nExample: if the Column Formula for `total` is:\n\n```text\nvalue\n```\n\nthe footer displays the sum of the `total` column. A formula such as:\n\n```text\nvalue + {proficiency}\n```\n\nadds the current Value of the external `proficiency` Field once to that summary.\n\n### Available aggregates\n\n| Reference | Result |\n|---|---|\n| `{quantity.sum}` | Sum of numeric values in `quantity`. |\n| `{quantity.average}` | Average of numeric values in `quantity`. |\n| `{quantity.min}` | Smallest numeric value in `quantity`. |\n| `{quantity.max}` | Largest numeric value in `quantity`. |\n| `{quantity.count}` | Number of populated numeric cells in `quantity`. |\n\n## Reference any Field in the Template\n\nRow Formula and Column Formula can reference **any Field declared in the Template**, even when that Field is not linked to the Table. A reference must resolve to a number, a Rating fraction, a boolean, or a numeric property accessible inside a structured Value. Ordinary words are not converted into numbers.\n\nUse the Field's `key`, not its visible Label. The braced form is recommended:\n\n```text\n{proficiency} + {attributes.dexterity}\n```\n\nFor simple keys, the evaluator also recognizes `@fieldKey` and a bare key. Use `{field-key}` when a key contains a hyphen, so that the hyphen is not confused with subtraction. Dot-separated paths access nested properties, and numeric path segments can address array positions when the Value contains a list.\n\n### Reference a specific Table cell\n\nA formula can also read a Table cell from outside that Table, including from a Number/Rating formula, a Metric, or another Table. Use `{table_1.row2.value}` or the explicit `@table_1.row2.value` form:\n\n```text\n{table_1.row2.value}\n```\n\nThe reference has three parts: the Table's internal storage Field `key` (`table_1`), the row (`row2`), and the `key` of the Field used as the column (`value`). Row numbering starts at **1**: `row1` reads the first row's base Field Value; `row2` reads the first `extraRows` entry; `row3` reads the second, and so on.\n\nThe column Field must belong to the referenced Table. The reference returns the **value shown in the cell**, not simply its stored input. If the Table has a Row Formula for that column, that Table-level result takes precedence and is calculated with the requested row's own Values and `rowNumber`; otherwise, a Number/Rating Field's own Formula supplies the displayed result; if neither formula applies, the stored cell value is returned. Dependencies between Row Formulas are resolved before the cell is read, and the original inputs are never changed. A missing or empty row/cell is not treated as zero and produces an unavailable result (`\u2014`). Because the reference is positional, deleting an earlier row shifts the indexes of later rows.\n\nTo find the Table key, inspect the Scores block's `field` property in the Template JSON and find the matching Field marked `forgeInternal: table-storage`. To find the column key, inspect the Field linked in the block's `fields` array. Renaming a key through the editor updates recognized references.\n\n### Booleans, Checkboxes, and Selection\n\nBoolean Values are converted to `1` (true) or `0` (false). A formula can therefore use a Checkboxes option:\n\n```text\n{traits.flying} * {proficiency}\n```\n\nA Selection option reference also returns `1` when selected and `0` when not selected. When **Each with a number** is enabled, use `.number` to read the number associated with that option:\n\n```text\n{stance.aggressive} * 2\n{languages.common.number}\n```\n\nA reference to the Selection Field without an option suffix returns `1` when any choice exists and `0` when it is empty. See [[26 - Checkboxes and Boolean References]] for the complete rules for options and tracked numbers.\n\n### Values that cannot be used as numbers\n\nThe ability to reference a Field does not mean that arbitrary text can take part in arithmetic. Ordinary text, roll expressions such as `2d8+3`, and missing Values are not automatically converted to numbers. Use a Number/Rating Field or a numeric property of a structured Field. Strings containing a valid number and fractional Ratings such as `1/4` are interpreted numerically (`1/4` as `0.25`). An empty or incompatible reference makes the result unavailable (`\u2014`).\n\n## Operators and functions\n\nTable formulas use the same safe arithmetic evaluator as Number/Rating formulas. Operators include `+`, `-`, `*`, `/`, `%`, comparisons (`>`, `>=`, `<`, `<=`, `==`, `!=`), logic (`&&`, `||`), negation (`!`), and ternary conditions (`condition ? A : B`). Allowed functions are `floor`, `ceil`, `round`, `abs`, `min`, and `max`.\n\nEach expression accepts up to 5,000 characters. Division or remainder by zero, unresolved references, cycles, and non-finite results do not produce a usable number. See [[25 - Formulas in Number and Rating]] for examples of the mathematical grammar.\n\n## Using Row Formula and Column Formula together\n\nBoth settings can be active in the same Table:\n\n1. Row Formulas calculate cells in each row.\n2. Forge builds column aggregates from the resulting values.\n3. Column Formulas calculate the summary cells in the footer.\n\nTherefore, Column Formula aggregates include values calculated by Row Formula. A calculated column can be summed, averaged, and have its minimum, maximum, and count displayed in the footer.\n\n## Dependencies and compatibility\n\n- Formulas are stored in the Table configuration in the Template; they do not replace the Field's global formula.\n- Each statblock instance uses its own Values to calculate results.\n- Renaming a Field `key` through the editor updates recognized formula references.\n- Forge protects Fields that are still referenced by formulas from deletion; adjust formulas before removing a dependency.\n- Older Templates without `rowFormulas` or `columnFormulas` continue to work without migration. Both settings are optional.\n- Calculated cells are read-only in the Table; formulas do not modify the source Field Values.\n\n## Complete example\n\nA Table contains `quantity`, `unit_price`, `discount`, and `total`; `proficiency` is a Number Field outside the Table. Configure:\n\n| Field | Row Formula | Column Formula |\n|---|---|---|\n| `quantity` | \u2014 | `value` |\n| `unit_price` | \u2014 | `value` |\n| `discount` | \u2014 | `value` |\n| `total` | `{quantity} * {unit_price} - {discount} + {proficiency}` | `value` |\n\nEach row calculates its own `total`. The footer displays the sum of the calculated `total` values, as well as the totals for quantity, price, and discount.\n\n## Troubleshooting\n\n| Symptom | Check |\n|---|---|\n| A cell displays `\u2014` | Confirm the key exists, the Value is numeric/boolean, and there is no circular dependency. |\n| The formula reads the general Value instead of the row cell | Confirm the Field is linked to the same Table. |\n| An aggregate is not recognized | Confirm the source Field is Number or Rating and is linked to this Table. |\n| The footer displays `0` | Check that the column is not empty and its cells contain valid numbers. |\n| A formula stopped working after a key change | Review the current key and the Fields referenced by the formula. |\n\n## See also\n\n- [[05 - Fields]] \u2014 Field types and Table configuration.\n- [[25 - Formulas in Number and Rating]] \u2014 operators, functions, and numeric references.\n- [[26 - Checkboxes and Boolean References]] \u2014 boolean options and Selection with numbers.\n- [[10 - Containers Overview]] \u2014 structural and data Containers.\n"
+  },
+  {
+    "name": "35 - Post-Roll Rules.md",
+    "content": '---\ntitle: Statblock Forge \u2014 Post-Roll Rules\naliases:\n  - Post-Roll Rules\n  - Dice Post-Roll\n  - Post-Roll Processing\ntags:\n  - statblock-forge\n  - documentation/rolls\n  - documentation/advanced-features\npart: 5\nforge-version: 0.9.0\n---\n\n# Post-Roll Rules\n\n**Post-Roll Rules** are a processing pipeline attached to a **Dice** Field. They run after the Dice Formula has been resolved and rolled. They can count successes, cancel successes with failures, find matching sets and sum combinations, detect sequences, classify individual dice, modify earlier rule results, and build reusable named subsets of a roll.\n\nThe system is intentionally **agnostic to any particular RPG**. It does not assume a d20, Storyteller, successes on 6+, criticals on 10, Hunger dice, or any specific terminology. The Template author defines thresholds, weights, labels, colors, and membership logic.\n\n> [!important] What Post-Roll does not do\n> Post-Roll does not rewrite the original Dice Formula, roll dice again, or automatically modify ordinary character Field Values. It interprets an already completed roll. Its results belong to that roll; editing and saving Post-Roll configuration changes the Template, not the character\'s normal Field Values.\n\n## 1. Where to configure it\n\n1. Open a Template in the Statblock Forge editor.\n2. Open the definition of the **Dice** Field whose result you want to process.\n3. Find **Post-Roll Rules**.\n4. Add rules, configure their parameters, and create named groups when needed.\n5. Save the Template and test a roll on a statblock created from it.\n\nRules belong to the **Dice Field**, not to the visual block that displays it. Two Dice Fields in the same Template can have different Post-Roll configurations. A roll originating from another Dice Field does not inherit these rules.\n\nRules and groups are stored on the Field definition:\n\n```json\n{\n  "key": "attack_roll",\n  "label": "Attack",\n  "type": "dice",\n  "diceFormula": "2d10",\n  "postRollGroups": [],\n  "postRollRules": []\n}\n```\n\n`key` identifies the Field within the Template; `label` is display text. Rule IDs and group IDs are separate stable identifiers used by references and expressions.\n\n## 2. Mental model: an ordered pipeline\n\nRules are evaluated from top to bottom. Each rule receives the dice still available at that point, calculates its output, and makes that output available to later rules.\n\n```text\nDice Field formula\n        \u2193\nOriginal roll result\n        \u2193\nRemove ineligible dice\n        \u2193\nRule 1 \u2500\u2500 result, selection, groups, trace\n        \u2193       \u2514\u2500\u2500 may consume dice\nRule 2 \u2500\u2500 may read Rule 1\n        \u2193       \u2514\u2500\u2500 may consume dice\nRule 3 \u2500\u2500 may read Rules 1 and 2\n        \u2193\nModifiers applied to earlier rule results\n        \u2193\nNet result and presentation\n```\n\n### 2.1 Eligible dice\n\nBefore Rule 1, Forge includes dice that:\n\n- have a finite numeric value;\n- are not marked `rerolled`;\n- are not marked `dropped`;\n- are not negative dice (`negative`).\n\nIneligible dice do not enter the normal Post-Roll pipeline. Internal indexes still refer to positions in the original complete roll, so indexes can contain gaps when dice were dropped or rerolled.\n\n### 2.2 Rule order and dependencies\n\nThe order of the `postRollRules` array matters:\n\n- A rule may reference only rules that appear **before it**.\n- It cannot reference a later rule or itself.\n- A `result-modifier` may target only an earlier rule that is not another `result-modifier`.\n- References use the **rule ID**, never the display name or visual list position.\n\nUse the editor\'s Copy ID controls to insert the correct reference. Renaming a group\'s display name does not break expressions that refer to its ID. Changing the ID requires updating every reference to it.\n\n### 2.3 Consume dice\n\nWhen **Consume dice** is enabled, dice selected by that rule are removed from the available pool before the next rule runs.\n\n- Off: the rule calculates its result, but selected dice remain available.\n- On: selected dice are removed from the pipeline and cannot be selected by later rules.\n\nConsumption is global to the pipeline, not local to one group. A consumed die is unavailable to every later rule/group, even if it belonged to several groups.\n\n> [!warning] Consumption changes what later rules can see\n> If an early success rule consumes every die above a threshold, a later critical, pair, or sequence rule cannot inspect those dice. For analysis-only or visual rules, leave **Consume dice** off unless the removal is intentional.\n\n### 2.4 Final result\n\nEach rule produces a numeric `successes` value. Counting and grouping rules generally add positive values; cancellation and outcome rules can add penalties. The pipeline accumulates a signed total and clamps final successes to zero:\n\n```text\nnetSuccesses = sum of signed rule outputs\nsuccesses    = max(0, netSuccesses)\n```\n\nThe signed net total can be negative, but final successes cannot be below zero. A `result-modifier` changes its target rule\'s result; the difference between the old and new result is recorded on the modifier step.\n\n## 3. Common rule controls\n\nNot every rule type exposes every control, but these controls are shared where applicable.\n\n| Control | Meaning |\n|---|---|\n| **Rule ID** | Technical identifier, unique within the Dice Field, used by formulas, groups, and modifiers. Not the display name. |\n| **Rule type** | Mechanic to execute: count, cancel, group, combine, total, extreme, sequence, outcomes, or modifier. |\n| **Consume dice** | Removes selected dice from the pool available to subsequent rules. |\n| **Dice group** | Restricts the rule to members of a named group. When omitted, the rule sees the entire available pool. |\n| **Die filter** | Adds local filters. When a group is also selected, filters are intersected. |\n| **Visual classification** | Assigns a custom label and color to dice selected by the rule. It does not change the numeric result. |\n\nEach Dice Field supports up to **12 rules** and **8 named groups**. Rule/group IDs are 1\u201340 characters using letters, numbers, `_`, and `-`. IDs must be unique within their collection.\n\n### 3.1 Die filters\n\nFilters restrict dice by identity or rolled value:\n\n| Property | Effect |\n|---|---|\n| **Minimum value** | Includes results greater than or equal to the minimum. |\n| **Maximum value** | Includes results less than or equal to the maximum. |\n| **Die sides** | Includes dice whose face count (`RolledDie.max`) is in the list, e.g. `6`, `8`, `10`, `20`, `100`. |\n| **Die names** | Includes dice whose name or notation matches exactly, case-insensitively, e.g. `d10`. |\n| **Die labels** | Includes dice whose label matches exactly, case-insensitively. Labels are useful for pools with different die categories. |\n\nValue bounds are integers from `-100000` to `100000`; minimum cannot exceed maximum. Each sides/name/label list supports up to 16 unique entries. Names and labels are limited to 40 characters per entry.\n\nGroup filters and rule filters are cumulative. If a group contains dice labelled `fire` and `ice`, and the rule\'s **Die labels** filter is `fire`, only `fire` dice from that group are evaluated.\n\n## 4. Rule types\n\n### 4.1 Count successes (`success-count`)\n\nTests each die against one condition and adds a configured amount for every matching die.\n\n| Property | Description |\n|---|---|\n| **When** | Condition applied to each die\'s rolled value. |\n| **Successes per die** | Amount added for each matching die. Accepts `1`\u2013`1000` or a dynamic numeric input. |\n\nExample: on a d10 pool, each result of 7 or higher is one success:\n\n```json\n{\n  "id": "successes",\n  "type": "success-count",\n  "consumeDice": false,\n  "when": { "operator": ">=", "value": 7 },\n  "successesPerDie": 1\n}\n```\n\nIf three dice meet the condition, the rule returns `3`. Its `selectedDiceIndices` contains those dice, and `dieTrace` marks each die `matched` or `not-matched`.\n\n### 4.2 Successes and failures (`cancel-successes`)\n\nCounts successes and failures independently, then calculates a net result:\n\n```text\n(success dice \xD7 successesPerSuccess)\n\u2212 (failure dice \xD7 cancelsPerFailure)\n```\n\n| Property | Description |\n|---|---|\n| **Success when** | Condition for a die to count as a success. |\n| **Failure when** | Condition for a die to cancel successes. |\n| **Successes per success** | Weight of each success die. |\n| **Cancels per failure** | Amount cancelled by each failure die. |\n\nBoth conditions are evaluated independently. A die may match both and count on both sides. Its trace becomes `success-and-failure`. The physical die is selected once and, when `consumeDice` is on, consumed once.\n\nExample: each result `>= 6` adds one; each `1` cancels one:\n\n```json\n{\n  "id": "success-cancel",\n  "type": "cancel-successes",\n  "consumeDice": false,\n  "successWhen": { "operator": ">=", "value": 6 },\n  "failureWhen": { "operator": "=", "value": 1 },\n  "successesPerSuccess": 1,\n  "cancelsPerFailure": 1\n}\n```\n\n### 4.3 Matching sets (`matching-sets`)\n\nGroups dice that show exactly the same value. This is the rule for pairs, triples, and larger matching sets.\n\n| Property | Description |\n|---|---|\n| **Dice per set (`matchSize`)** | Number of equal dice required for a set. Integer `2`\u2013`20`. |\n| **Matching face (`face`)** | A specific rolled value to match. `null` means any repeated value. |\n| **Successes per set** | Amount added for each complete set. |\n| **Selection** | Chooses the first or last dice in original roll order when equal values are duplicated. |\n| **Maximum groups** | Limits how many complete sets score. Omitted means all sets. |\n| **Group order** | Determines which complete sets are preferred when capped. |\n\nExample: pairs of any value:\n\n```json\n{\n  "id": "pairs",\n  "type": "matching-sets",\n  "consumeDice": false,\n  "matchSize": 2,\n  "face": null,\n  "successesPerSet": 1,\n  "selection": "first-rolled"\n}\n```\n\nFor results `4, 4, 4, 9, 9`, the rule finds one pair of `4` and one pair of `9`; the third `4` remains unpaired. Sets are disjoint: one die cannot belong to two sets produced by this rule.\n\n`face: 10` limits matching to dice showing `10`. `face: null` groups any equal face values, even across dice with different face counts; use **Die sides** if you need to separate d6 from d10.\n\n`selection` chooses which copies of a duplicate value are used: `first-rolled` (default) or `last-rolled`. `groupOrder` orders complete sets: `first-rolled`, `last-rolled`, `highest-value`, or `lowest-value`. If `maxGroups` is lower than the number found, only the first sets in that order are selected and scored.\n\n### 4.4 Dice combinations by sum (`sum-combination`)\n\nFinds **non-overlapping** subsets whose values add up to an exact target. Use this when a group is defined by a sum rather than equal faces or a sequence.\n\n| Property | Description |\n|---|---|\n| **Target sum** | Exact sum required for each combination. `1`\u2013`100000`. |\n| **Successes per group** | Amount granted for each combination found. |\n| **Selection** | Optimization objective: `max-groups`, `fewest-dice`, `most-dice`, `highest-values`, or `lowest-values`. |\n| **Maximum groups** | Caps the number of scored combinations. |\n| **Group order** | Orders found groups before applying the cap. |\n| **Search budget** | Maximum search nodes. `100`\u2013`500000`; default `50000`. |\n\nOnly positive dice whose values are less than or equal to the target can participate. Zero, negative, or above-target values are ignored by this rule even if eligible for other rule types.\n\n`max-groups` maximizes the number of combinations. The other options break ties when the group count is equal: use fewer dice, use more dice, prefer larger values, or prefer smaller values. Selected groups do not overlap.\n\nThe search has a budget to prevent large pools from blocking the interface. If the budget is reached before the solution is proven optimal, Forge returns the best solution found so far and sets `searchStats.optimal` to `false`. The Roll Log can indicate that the search was not optimal. A larger budget may improve the result but increases processing cost.\n\n### 4.5 Total sum / raises (`total-threshold`)\n\nAdds all dice that pass the filters and awards points for an initial threshold and additional steps:\n\n```text\nif total < target:\n    result = 0\nelse:\n    steps = 1 + floor((total - target) / step)\n    result = steps \xD7 successesPerStep\n```\n\n| Property | Description |\n|---|---|\n| **Initial threshold (`target`)** | Minimum total required for the first step. `0`\u2013`100000`. |\n| **Raise step (`step`)** | Interval for each additional step; must be greater than zero. |\n| **Successes per step** | Points awarded for each complete step. |\n\nExample: `target = 10`, `step = 4`, `successesPerStep = 1`:\n\n| Dice total | Result |\n|---:|---:|\n| 9 | 0 |\n| 10 | 1 |\n| 13 | 1 |\n| 14 | 2 |\n| 18 | 3 |\n\nEvery considered die contributes to the sum. The rule\'s logical group contains those dice even if the threshold is not reached; however, `selectedDiceIndices` contains dice only when at least one step is reached. Contributing to a total and being selected as a success are different concepts.\n\n### 4.6 Highest or lowest die (`highest-lowest`)\n\nPicks one die\u2014the highest or lowest among the dice available after filters\u2014and tests its value against a condition.\n\n| Property | Description |\n|---|---|\n| **Pick** | `highest` or `lowest`. |\n| **When** | Condition applied only to the chosen die. |\n| **Successes** | Amount awarded if the chosen die matches. |\n\nOn a tie, the first die in original roll order wins because the comparison is strict. If the condition fails, no die is selected and the rule returns zero. If it passes, only the selected extreme die is selected.\n\n### 4.7 Number sequences (`sequence`)\n\nFinds disjoint groups of consecutive numeric results, in ascending or descending order.\n\n| Property | Description |\n|---|---|\n| **Sequence length** | Number of consecutive values required. Integer `2`\u2013`20`. |\n| **Direction** | `ascending` or `descending`. |\n| **Successes per sequence** | Points awarded for each complete sequence. |\n| **Selection** | Chooses the first or last rolled occurrence of a duplicated value. |\n| **Maximum groups** | Limits how many sequences score. |\n| **Group order** | Orders sequences before applying the cap. |\n\nAn ascending sequence of length `3` requires `n`, `n+1`, and `n+2`. A die must exist for each required value; a suitable sum or distance between endpoints is not enough. A sequence uses at most one die for each required value, and selected sequences do not overlap.\n\n`selection` decides which die is used when one value is duplicated. `groupOrder` orders the resulting sequences before `maxGroups` is applied.\n\n### 4.8 Critical successes and failures (`critical-outcomes`)\n\nClassifies each die into one of four outcomes or neutral:\n\n- `critical-success`\n- `success`\n- `failure`\n- `critical-failure`\n- `neutral` (when no condition matches)\n\nEach category has a condition and a weight:\n\n| Field | Meaning |\n|---|---|\n| **Critical success when** | Condition for critical success. |\n| **Success when** | Condition for normal success. |\n| **Failure when** | Condition for normal failure. |\n| **Critical failure when** | Condition for critical failure. |\n| **Critical successes per die** | Points added per critical-success die. |\n| **Successes per die** | Points added per normal-success die. |\n| **Failure penalty per die** | Penalty subtracted per failure die. |\n| **Critical failure penalty per die** | Penalty subtracted per critical-failure die. |\n| **Outcome priority** | Precedence when multiple conditions match one die. |\n\nWeights accept `0`\u2013`1000`. A zero weight does **not** disable classification: the die still receives an outcome in the trace, can be used by groups, and can receive a visual classification; it simply adds or subtracts no points.\n\nDefault outcome order is `critical-success`, `critical-failure`, `success`, `failure`. If more than one condition matches a die, the first category in the priority list wins. Each die receives at most one category from this rule. Priority is an ordered list of categories, not a number.\n\nExample of a simple d10 scale:\n\n```json\n{\n  "id": "outcomes",\n  "type": "critical-outcomes",\n  "consumeDice": false,\n  "criticalSuccessWhen": { "operator": "=", "value": 10 },\n  "successWhen": { "operator": ">=", "value": 7 },\n  "failureWhen": { "operator": "<=", "value": 3 },\n  "criticalFailureWhen": { "operator": "=", "value": 1 },\n  "criticalSuccessesPerDie": 2,\n  "successesPerDie": 1,\n  "failurePenaltyPerDie": 1,\n  "criticalFailurePenaltyPerDie": 2\n}\n```\n\nHere, a `1` also matches `failureWhen`, but `critical-failure` wins under the default priority. Changing the priority list changes which category wins when conditions overlap.\n\n### 4.9 Result modifier (`result-modifier`)\n\nA `result-modifier` does not evaluate an independent dice pool. It targets an earlier rule and modifies that rule\'s numeric result or die classifications. It cannot have **Consume dice**, a group, a local die filter, or its own **Visual classification**.\n\nThe target must be an earlier rule that is not another result modifier.\n\n#### Numeric modifiers\n\n| Operation | Effect |\n|---|---|\n| `add` | Adds the operand to the current result. |\n| `subtract` | Subtracts the operand. |\n| `multiply` | Multiplies the result by the operand. |\n| `divide` | Divides by the operand; division by zero is rejected. |\n| `set` | Replaces the result with the operand. |\n| `minimum` | Enforces a floor: final result = greater of current value and operand. |\n| `maximum` | Enforces a cap: final result = lesser of current value and operand. |\n| `cancel-result` | Sets the target result to zero and prevents later modifications to that target. |\n\nThe operand can be fixed, read from an earlier rule result, or calculated as a numeric expression. An optional `when` condition tests the target\'s current result before applying the modification. If it does not match, the modifier is skipped.\n\nExample: enforce at least one success when a `success-count` rule already has a positive result:\n\n```json\n{\n  "id": "minimum-success",\n  "type": "result-modifier",\n  "targetRuleId": "successes",\n  "operation": "minimum",\n  "value": 1,\n  "when": { "operator": ">", "value": 0 }\n}\n```\n\nThe result detail records the previous value, new value, and modifying rule. The difference between the old and new values enters the pipeline net total, so the original result is not counted twice. After this modifier, `ruleResult("successes")` returns the updated result. A modified result is bounded to an absolute value of `10,000,000` and rounded to six decimal places.\n\n#### Outcome modifiers\n\n`convert-outcomes`, `replace-outcomes`, and `protect-outcomes` require a `critical-outcomes` target.\n\n**Convert outcomes** converts a configured number of dice from one category to another. It requires different `fromOutcome` and `toOutcome` categories and an integer `count` from `1` to `500`. Optional `when` tests the target\'s aggregate result; `dieWhen` filters by rolled value; `selection` orders candidates (first/last rolled, highest value, lowest value); `priority` ranges from `-100` to `100`.\n\n**Replace outcomes** works like `convert-outcomes`, but `count` is optional. When omitted, it attempts to replace every eligible die that matches the source category.\n\n**Protect outcomes** marks selected categories as protected against later conversions/replacements. It can filter dice using `dieWhen` and test the target\'s aggregate result using `when`. It requires one or more of `critical-success`, `success`, `failure`, and `critical-failure`.\n\nProtected classifications cannot be changed by later modifiers. For unprotected conversions, a higher priority can override an earlier classification. On a tie, the earlier conversion is preserved; for the same source category, equal priority is allowed, but changing a die already converted from a different source requires a strictly higher priority.\n\n> [!note] Three different properties named \u201Cpriority\u201D\n> 1. `critical-outcomes.priority`: **category order** when initially classifying a die.\n> 2. `result-modifier.priority`: numeric priority for outcome conversion/replacement.\n> 3. `visualClassification.priority`: numeric priority for choosing the **visual label/color** when multiple classifications target one die.\n>\n> They are separate and do not change one another.\n\n## 5. Named groups\n\nA **named group** is a reusable subset of the dice in a roll. A rule can be limited to a group, and expressions can query its count, sum, average, median, minimum, maximum, and intersections with other groups.\n\nEach Dice Field supports up to **8 groups**. A group has:\n\n| Property | Description |\n|---|---|\n| **ID** | Technical identifier used by expressions. |\n| **Name** | Display name, up to 40 characters and unique case-insensitively. |\n| **Filter** | Static dice filter. |\n| **Result condition** | Dynamic condition evaluated for each rolled value. |\n| **Source** | Membership derived from an earlier rule or another group. |\n| **Expression** | Boolean expression evaluated individually for each die. |\n\nAt least one of `filter`, `resultCondition`, `source`, or `expression` must constrain the group. An empty filter (`{}`) is valid when another dynamic property is configured.\n\n### 5.1 How group criteria combine\n\nWhen multiple properties are configured, all must pass. The overall logic is **AND**:\n\n```text\ncurrently available dice\n  \u2192 Filter\n  \u2192 Source\n  \u2192 Result condition\n  \u2192 Expression\n  = group members\n```\n\nA rule using `groupId` receives only dice that pass every group criterion, plus the rule\'s own local `dieFilter`. Groups are evaluated against dice available at the moment the rule runs. A die consumed by an earlier rule will not reappear in a group used by a later rule.\n\n### 5.2 Result condition\n\n`resultCondition` is a comparison or a group of comparisons against each die\'s rolled value. Operators are `=`, `<`, `<=`, `>`, and `>=`. Combine 2\u20138 comparisons using `all` (every comparison must be true) or `any` (at least one must be true).\n\nExample: include results from 5 through 8:\n\n```json\n{\n  "join": "all",\n  "conditions": [\n    { "operator": ">=", "value": 5 },\n    { "operator": "<=", "value": 8 }\n  ]\n}\n```\n\n### 5.3 Source: groups derived from rules and groups\n\n`source` can be one clause, a group reference, or a tree of `all`/`any` clauses.\n\n| Clause mode | Include a die when\u2026 |\n|---|---|\n| `selected` | The earlier rule selected that die. |\n| `not-selected` | The die was inside the earlier rule\'s scope but was not selected. |\n| `die-outcome` | The earlier rule\'s trace assigned one of the listed outcomes to that die. |\n| `rule-result` | The die was in the rule\'s scope and the rule\'s aggregate result satisfies the condition. |\n\nExample: select dice classified as failure by an earlier outcomes rule:\n\n```json\n{\n  "ruleId": "outcomes",\n  "mode": "die-outcome",\n  "outcomes": ["failure", "critical-failure"]\n}\n```\n\nExample: combine two sources using AND:\n\n```json\n{\n  "join": "all",\n  "clauses": [\n    { "ruleId": "successes", "mode": "selected" },\n    { "groupId": "red-dice" }\n  ]\n}\n```\n\nThis includes dice selected by `successes` **and** belonging to `red-dice`. Use `any` to include dice matching either source. Source trees can nest, subject to limits: maximum depth `4`, up to `32` nodes, and 2\u20138 clauses in each composite node. Cycles between groups are rejected.\n\n### 5.4 Expression: per-die membership\n\nA group expression is evaluated once for each candidate die. It must return `true` or `false`.\n\nExample: group all results of 10 labelled `hunger`:\n\n```text\ndie.value == 10 && die.label == "hunger"\n```\n\nExample: dice selected by an earlier rule that also belong to another group:\n\n```text\nruleSelected("successes") && groupContains("special-dice")\n```\n\nGroup membership expressions cannot use `groupOutcomeCount` or `groupOutcomeScore`; those helpers are intended for aggregate numeric inputs. Rule references must point to earlier rules.\n\n### 5.5 Groups can overlap\n\nA die may belong to multiple groups. This is allowed and useful for composite classification. Consumption is not independent per group: consuming a die in one rule removes it from the entire pipeline.\n\n## 6. Post-Roll expression language\n\nForge uses its own arithmetic/boolean interpreter with an explicit function allowlist. It is not JavaScript and does not execute arbitrary code. There is no `window` access, global object access, assignment, loops, arbitrary calls, or unrestricted property navigation.\n\nThere are two important contexts:\n\n1. **Group membership expression:** evaluated for each die, so it has access to `die.*`, `ruleSelected`, `ruleOutcome`, `ruleGroupCount`, and `groupContains`.\n2. **Dynamic numeric input:** calculated once as an aggregate number, without a current die. It can query rule results, numeric Fields, and group statistics, but cannot use per-die variables/helpers.\n\nExpressions accept up to **500 characters** and **256 tokens**. Intermediate values must be finite and their absolute value cannot exceed `1,000,000,000`. The final numeric input must also satisfy its parameter\'s required range.\n\n### 6.1 Literals and operators\n\n| Category | Syntax |\n|---|---|\n| Numbers | `10`, `2.5`, `.5` |\n| Booleans | `true`, `false` |\n| Strings | `"hunger"` or `\'hunger\'` |\n| Parentheses | `(a + b) * 2` |\n| Unary | `+a`, `-a`, `!a` |\n| Arithmetic | `+`, `-`, `*`, `/`, `%` |\n| Comparison | `>`, `>=`, `<`, `<=` |\n| Strict equality | `==`, `!=` |\n| Logic | `&&`, `||` |\n| Conditional | `condition ? whenTrue : whenFalse` |\n\nOrdering comparisons require two numbers. `==` and `!=` require matching types and compare strictly; therefore `10 == "10"` is false. For logical tests, `true` and non-zero numbers are truthy; `false` and `0` are false. Strings are not truthy, so use an explicit comparison such as `die.label == "hunger"`. Function names are case-insensitive, but IDs and Field keys passed as arguments are looked up exactly as written. The interpreter evaluates both sides of `&&`/`||` and both branches of a ternary before choosing the result; do not use these operators to hide an invalid reference in an unused branch.\n\nDivision or remainder by zero invalidates the expression. Non-finite results, unresolved references, incompatible types, or an out-of-range intermediate make the expression unavailable. The expression is not partially evaluated.\n\n### 6.2 `die.*` variables (per-die only)\n\nThese variables exist only in group membership expressions:\n\n| Variable | Value |\n|---|---|\n| `die.value` | Numeric rolled value. |\n| `die.index` | Zero-based index in the original complete roll result. |\n| `die.sides` | Number of sides (`die.max`). |\n| `die.max` | Die maximum (`RolledDie.max`). |\n| `die.min` | Die minimum; defaults to `1` when no explicit minimum exists. |\n| `die.label` | Die label; empty string when absent. |\n| `die.name` | Die name; falls back to its notation (such as `d10`). |\n\nExamples:\n\n```text\ndie.value >= 8\n```\n\n```text\ndie.sides == 20 && die.value == die.max\n```\n\n```text\ndie.label == "fire" || die.label == "ice"\n```\n\nString equality in expressions is case-sensitive. Die-name/label filters and `ruleGroupCount` compare case-insensitively.\n\n### 6.3 `fieldValue("field-key")`\n\nReads the displayed numeric value of a Number/Rating Field from the statblock, using the Field\'s **exact key**:\n\n```text\nfieldValue("difficulty")\n```\n\nDo not use its display label or aliases. Matching is exact. The value is captured when the roll is requested; it is not a live read that changes while the pipeline runs.\n\nIf the Field is empty, non-numeric, or cannot be resolved, `fieldValue` is unavailable (`null`). In this version, an active numeric **WhenEmpty** fallback is also considered when it applies unambiguously to the Number/Rating Field. The fallback is a calculation input only and is not persisted as the Field value. A real populated value always takes precedence.\n\n### 6.4 Helpers for earlier rules\n\nAll these functions use the exact rule ID. They can only reference earlier rules.\n\n| Function | Context | Return |\n|---|---|---|\n| `ruleResult("id")` | Both | Aggregate numeric result, including earlier modifiers applied to it. |\n| `ruleSelected("id")` | Per die | `true` if the current die is in the earlier rule\'s selected indexes. |\n| `ruleConsumed("id")` | Per die | `true` if the current die was consumed by that rule. |\n| `ruleSelectedCount("id")` | Both | Number of dice selected. |\n| `ruleConsumedCount("id")` | Both | Number of dice consumed. |\n| `ruleRemainingCount("id")` | Both | Dice remaining after the rule. |\n| `ruleInputCount("id")` | Both | Dice available before the rule. |\n| `ruleOutcome("id", "outcome")` | Per die | `true` if the rule\'s trace assigned that outcome to the current die. |\n| `ruleGroupCount("id", "label")` | Per die | Count of dice with that label in the same `matching-sets` set containing the current die. |\n\n`ruleGroupCount` requires an earlier `matching-sets` rule. If the current die is not in a set from that rule, it returns `0`. The label comparison is case-insensitive.\n\nAllowed `ruleOutcome` values:\n\n`filtered-out`, `neutral`, `matched`, `not-matched`, `success`, `failure`, `success-and-failure`, `grouped`, `not-grouped`, `not-selected`, `selected`, `below-threshold`, `critical-success`, `critical-failure`, `group-excluded`, `group-condition-excluded`, `group-source-excluded`, and `group-expression-excluded`.\n\nExample: the current die was selected by an earlier success rule and was not consumed:\n\n```text\nruleSelected("successes") && !ruleConsumed("successes")\n```\n\nExample: the current die belongs to a pair whose set contains at least one die labelled `hunger`:\n\n```text\nruleSelected("matching-pairs") && ruleGroupCount("matching-pairs", "hunger") > 0\n```\n\n`ruleGroupCount` checks only the exact set containing the current die; it does not count labels across all pairs in the roll.\n\n### 6.5 Group helpers\n\nThese functions query group members by ID. They use dice available at the current pipeline stage.\n\n| Function | Return |\n|---|---|\n| `groupCount("id")` | Number of dice in the group. |\n| `groupSum("id")` | Sum of their values. |\n| `groupAvg("id")` / `groupAverage("id")` | Arithmetic average. |\n| `groupMedian("id")` | Median; average of the two middle values for an even count. |\n| `groupMin("id")` | Lowest value. |\n| `groupMax("id")` | Highest value. |\n| `groupContains("id")` | Per die: `true` if the current die belongs to the group. |\n\nFor an empty group, count and sum return `0`; average, median, minimum, and maximum are unavailable (`null`). `groupContains` is false when the current die is not a member.\n\nExample: the group must contain at least two dice and have a sum of at least 15:\n\n```text\ngroupCount("special") >= 2 && groupSum("special") >= 15\n```\n\n### 6.6 Set operations between groups\n\nThese helpers use original die indexes. A die present in both groups is counted once in the union.\n\n| Function | Meaning |\n|---|---|\n| `groupIntersectionCount("A", "B")` | Number of dice in both A and B. |\n| `groupUnionCount("A", "B")` | Number in A or B, without duplicates. |\n| `groupDifferenceCount("A", "B")` | Number in A but not B. |\n| `groupSymmetricDifferenceCount("A", "B")` | Number in exactly one group. |\n| `groupIntersectionSum("A", "B")` | Sum of values in the intersection. |\n| `groupUnionSum("A", "B")` | Sum of values in the union without duplicates. |\n| `groupDifferenceSum("A", "B")` | Sum of values in A but not B. |\n\nExample: detect at least one die belonging to both `red` and `successes`:\n\n```text\ngroupIntersectionCount("red", "successes") > 0\n```\n\nThere is no symmetric-difference sum helper. Use available counts or create intermediate groups for the desired set.\n\n### 6.7 Group outcome aggregates\n\nThese helpers are intended for **dynamic numeric inputs** (parameters that accept **Formula**). They query a group and an earlier `critical-outcomes` rule:\n\n| Function | Return |\n|---|---|\n| `groupOutcomeCount("group-id", "outcome-rule-id", "success")` | Number of group members with the specified outcome. |\n| `groupOutcomeScore("group-id", "outcome-rule-id")` | Sum of outcome weights for group members. |\n\nAllowed outcomes: `critical-success`, `critical-failure`, `success`, `failure`. The second ID must refer to an earlier `critical-outcomes` rule with `outcomeValues`.\n\nExample numeric input awarding two per success in a group:\n\n```text\ngroupOutcomeCount("targets", "outcomes", "success") * 2\n```\n\nThese helpers are not accepted inside group membership expressions; use them in a dynamic numeric input.\n\n### 6.8 Math functions\n\n`floor(x)`, `ceil(x)`, `round(x)`, `abs(x)`, `min(a, b, ...)`, and `max(a, b, ...)` are supported. `floor`, `ceil`, `round`, and `abs` take exactly one number; `min` and `max` take one or more numbers.\n\nExample:\n\n```text\nmax(0, groupSum("pool") - fieldValue("penalty"))\n```\n\n## 7. Dynamic numeric inputs\n\nMany Post-Roll parameters accept more than a fixed number. A numeric input has one of these forms:\n\n```json\n5\n```\n\n```json\n{ "ruleResult": "successes" }\n```\n\n```json\n{ "expression": "groupCount(\\"special\\") + 1" }\n```\n\n- Fixed number: literal value within the parameter\'s required range and type.\n- Rule result: reads `successes` from an earlier rule.\n- Expression: calculates a number using aggregate rule/group helpers and `fieldValue()`.\n\nA dynamic numeric input has no current `die`. Therefore `die.value`, `ruleSelected`, `ruleConsumed`, `ruleOutcome`, `ruleGroupCount`, and `groupContains` are unavailable. These helpers require per-die context. The editor validates dependencies and rejects rule IDs that have not been declared earlier.\n\nSome parameters require integers (for example dice per set, matching face, group limits, and sequence length). Others allow decimals. The range also depends on the parameter; see the relevant rule type.\n\n## 8. Custom visual classification\n\nA rule that selects dice can define a **Visual classification**: a free label and a hexadecimal color. This separates visual presentation from game-specific terminology.\n\n```json\n"visualClassification": {\n  "label": "Special result",\n  "color": "#09DB06",\n  "priority": 20\n}\n```\n\n| Property | Limits and behavior |\n|---|---|\n| `label` | Non-empty text, 1\u201340 characters. |\n| `color` | Hex color `#RRGGBB`. |\n| `priority` | Integer `-100` to `100`; default `0`. |\n| `outcomes` | Optional; one or more of `critical-success`, `critical-failure`, `success`, `failure`. |\n\nWhen `outcomes` is omitted, the color applies to dice selected by the rule (`selectedDiceIndices`). When present, classification uses matching outcomes in that rule\'s trace. For matching sets or sequences, normally omit `outcomes`, because those rules record `grouped` rather than a universal outcome category.\n\nWhen multiple rules classify the same die, the highest numeric priority wins. On a tie, the first rule in `postRollRules` wins. The default is `0` when omitted. This priority affects only the visual label/color; it does not change successes, consumption, or numeric outcomes. `result-modifier.priority` is separate.\n\nThe legacy `visualOutcome` property (`messy`, `clean`, `bestial`) remains readable for older Templates. Use `visualClassification` for new Templates.\n\n## 9. Reusable presets\n\nThe editor includes generic starter presets:\n\n- **Success Pool:** counts dice above a threshold.\n- **Successes with Failure Cancellation:** counts successes and subtracts failures.\n- **Critical Outcome Bands:** classifies criticals, successes, and failures.\n- **Matching Pairs / Matching Triples:** finds repeated results.\n- **Sum-to-Target Groups:** finds combinations that add up to a target.\n- **Threshold Steps:** calculates a total and steps.\n- **Highest Result / Lowest Result:** checks only the highest or lowest die.\n- **Ascending Sequence / Descending Sequence:** finds consecutive sequences.\n- **Two-stage Success Pool:** consumes dice in one stage, then evaluates the remaining pool in a second stage.\n\nYou can save a Field\'s current setup as a custom preset and reuse it on another Dice Field. A Template can store up to **30 presets**. A saved preset contains its rules and groups.\n\n> [!warning] Applying a preset replaces the current configuration\n> Applying a preset replaces `postRollRules` and `postRollGroups` on the selected Dice Field. Save the current setup as a preset first if you need to keep it.\n\n## 10. JSON reference example\n\nA reduced example with success counting, pair grouping, and a dynamic group:\n\n```json\n{\n  "key": "test_roll",\n  "label": "Test Roll",\n  "type": "dice",\n  "diceFormula": "4d10",\n  "postRollRules": [\n    {\n      "id": "successes",\n      "type": "success-count",\n      "consumeDice": false,\n      "when": { "operator": ">=", "value": 6 },\n      "successesPerDie": 1\n    },\n    {\n      "id": "pairs",\n      "type": "matching-sets",\n      "consumeDice": false,\n      "matchSize": 2,\n      "face": null,\n      "successesPerSet": 2,\n      "visualClassification": {\n        "label": "Matching pair",\n        "color": "#2563EB",\n        "priority": 0\n      }\n    }\n  ],\n  "postRollGroups": [\n    {\n      "id": "high-pairs",\n      "name": "High pairs",\n      "filter": {},\n      "expression": "die.value >= 8 && ruleSelected(\\"pairs\\")"\n    }\n  ]\n}\n```\n\nThe `pairs` rule uses `face: null` and `matchSize: 2`, so it groups any two dice with the same value. The `high-pairs` group contains dice valued `8` or higher that were also selected by the pair rule. The rule ID is `pairs`, and the group ID is `high-pairs`; expressions must use these exact IDs.\n\n### 10.1 Classifying pairs by composition\n\nSuppose dice have labels `normal` and `hunger`. After defining an earlier `matching-pairs` rule, two expressions can separate dice in a pair depending on whether that same pair contains a `hunger` die:\n\n**Pair containing at least one `hunger` die:**\n\n```text\ndie.value == 10 &&\nruleSelected("matching-pairs") &&\nruleGroupCount("matching-pairs", "hunger") > 0\n```\n\n**Pair containing no `hunger` dice:**\n\n```text\ndie.value == 10 &&\nruleSelected("matching-pairs") &&\nruleGroupCount("matching-pairs", "hunger") == 0\n```\n\nBoth expressions classify both dice in the pair, not just the die labelled `hunger`. They do not decide whether the pair is a successful critical; add a comparison with `ruleResult()` and `fieldValue()` when the game rules require a minimum total.\n\n## 11. Roll Log and diagnostics\n\nEach rule produces a trace containing its ID and type, short detail, numeric output (`successes`), input and considered dice counts, selected and consumed dice, remaining dice, logical groups, per-die trace, and (where applicable) outcome counts/weights/modifications or combinatorial search statistics.\n\nThe `dieTrace` records one outcome per die for that rule, plus a short reason:\n\n| Trace | General meaning |\n|---|---|\n| `filtered-out` | Excluded by the rule\'s local filter. |\n| `neutral` | Did not receive a success/failure outcome in the rule. |\n| `matched` / `not-matched` | Did or did not meet a `success-count` condition. |\n| `success` / `failure` | Met the success or failure condition. |\n| `success-and-failure` | Met both conditions in `cancel-successes`. |\n| `grouped` / `not-grouped` | Was or was not placed in a selected set, combination, or sequence. |\n| `not-selected` | Was in scope but was not selected. |\n| `selected` | Was selected by an aggregate/extreme rule. |\n| `below-threshold` | Contributed to a total that did not reach its threshold. |\n| `critical-success` / `critical-failure` | Outcome assigned by `critical-outcomes`. |\n| `group-excluded` | Did not pass the group\'s filter. |\n| `group-source-excluded` | Did not pass the group\'s membership source. |\n| `group-condition-excluded` | Did not pass the group\'s `resultCondition`. |\n| `group-expression-excluded` | Did not pass the group\'s expression. |\n\nTrace is relative to one rule; the same die may be `grouped` in one rule and `critical-success` in another.\n\n### Common problems\n\n| Symptom | Checks |\n|---|---|\n| A rule returns zero | Check its condition, filter, selected group, and whether earlier rules consumed candidates. |\n| An expression cannot read a rule | Confirm the referenced rule appears earlier and use its ID, not its name. |\n| `fieldValue()` does not work | Use the exact key of a numeric Number/Rating Field; an empty Field without a resolvable numeric WhenEmpty fallback does not become zero. |\n| `ruleSelected()` is false | It checks whether the current die was selected by that earlier rule; it does not merely mean the rule had a positive result. |\n| `ruleGroupCount()` returns zero | The current die must belong to a set from the `matching-sets` rule; only that exact set is checked. |\n| Pairs appear but the color does not | Check that the pair rule selects those dice and has a visual classification, or that a later rule also selects them. Check priority and `outcomes`. |\n| A die disappears from later rules | Check `consumeDice` on earlier rules. |\n| A group is empty | Review Filter, Source, Result condition, and Expression; all are ANDed. |\n| A rule is skipped | Check numeric inputs, integer requirements, division by zero, references to later rules, and unmet `when` conditions. |\n| Sum search misses the best combination | Check `searchStats.optimal`; `false` means the search budget was reached before optimality was proven. |\n| An outcome modifier does not change a die | Confirm the target is `critical-outcomes`, the die matches the source outcome, it is not protected, and priority allows the change. |\n\n## 12. Limits and validation\n\n| Feature | Limit |\n|---|---:|\n| Rules per Dice Field | 12 |\n| Named groups per Dice Field | 8 |\n| Presets per Template | 30 |\n| Rule/group ID | 1\u201340 characters; letters, numbers, `_`, `-` |\n| Group name | 1\u201340 characters; unique case-insensitively |\n| Conditions in an `all`/`any` group | 2\u20138 |\n| Clauses in a composite `source` node | 2\u20138 |\n| Maximum `source` depth | 4 |\n| Maximum `source` nodes | 32 |\n| Post-Roll expression | 500 characters |\n| Tokens per expression | 256 |\n| Intermediate expression absolute value | Up to 1,000,000,000 |\n| Matching-set size | 2\u201320 dice |\n| Sequence length | 2\u201320 values |\n| Maximum scored groups per rule | 1\u2013500 |\n| Sum search budget | 100\u2013500,000 nodes; default 50,000 |\n| Visual priority | Integer -100 to 100; default 0 |\n| Success/penalty weight | 0\u20131000 |\n\nForge validates configuration before execution. Invalid configurations include duplicate IDs, missing groups, circular group references, a rule referencing a future rule, an outcome helper referencing a non-`critical-outcomes` rule, an operation incompatible with its target, malformed filters, or numeric inputs outside the supported range.\n\nOlder Templates without `postRollRules` or `postRollGroups` continue to work without those features; both properties are optional. Legacy `visualOutcome` remains readable for compatibility, but new Templates should use `visualClassification`.\n\n## 13. Design recommendations\n\n- Start with one rule per responsibility: counting, grouping, outcomes, and modifiers.\n- Use short semantic IDs: `successes`, `matching-pairs`, `outcomes`, `difficulty-adjustment`.\n- Do not use a group\'s display name in expressions; use its ID from the editor.\n- Keep `consumeDice` off until you are certain later rules do not need those dice.\n- Use named groups to centralize shared criteria instead of copying long expressions into many rules.\n- Use group expressions for per-die logic; use dynamic numeric inputs for aggregate calculations.\n- Separate mechanical classification (`critical-outcomes`) from presentation (`visualClassification`) whenever possible.\n- Use different visual priorities only when classifications can genuinely target the same die.\n- Save reusable setups as presets before applying them to multiple Dice Fields.\n- Test with small predictable rolls before testing large pools and complex formulas.\n\n## Related references\n\n- [[25 - Formulas in Number and Rating]] \u2014 Field formulas and numeric references.\n- [[26 - Checkboxes and Boolean References]] \u2014 Checkboxes as formula inputs.\n- [[27 - Dice Fields and Set Dice]] \u2014 Dice Formula construction and dice sources.\n- [[28 - Counters]] \u2014 dynamic resource and usage values.\n- [[34 - Table Formulas]] \u2014 calculations in Table cells and aggregates.'
+  },
+  {
+    "name": "36 - Compendium.md",
+    "content": '---\ntitle: Statblock Forge \u2014 Compendium\naliases:\n  - Statblock Forge Compendium\n  - Collections Library\ntags:\n  - statblock-forge\n  - documentation\n  - compendium\n  - collections\nforge-version: 0.9.0\n---\n\n# Compendium\n\nThe **Compendium** is a reusable content library attached to **Collections** Fields in a Template. It lets you register abilities, list items, name/value pairs, and spell groups once, then insert copies into statblocks created from that Template.\n\nA Compendium belongs to a Template and to the Field that owns it. It is not a Vault-wide database, it is not automatically shared between Templates, and edits made to a statblock copy are not synchronized back to the library.\n\n## 1. Purpose and workflow\n\nUse a Compendium when multiple statblocks need entries with the same structure. Examples include:\n\n- Abilities, actions, traits, reactions, and talents in `entries` Fields.\n- Reusable text items in `list` Fields.\n- Attacks, skills, defenses, and bonuses in `pairs` Fields.\n- Spell, power, or feature groups in `spells` Fields.\n\nTypical workflow:\n\n1. Configure a compatible Field in a Template.\n2. Open the Template Editor\'s **Compendium** tab.\n3. Create and organize library items.\n4. Save the Template as a `.forgetemplate` file.\n5. Open a statblock created from that Template and enter an editable mode.\n6. Use the Field\'s **Compendium** button to insert a copy of an item.\n7. Edit the copy in the statblock without changing the original library item.\n\nThis is useful when the same content appears across creatures, characters, equipment, or different NPC sheets.\n\n## 2. Compatible Fields\n\nThe Compendium is available only to Fields in the **Collections** category whose native type is one of the following:\n\n| Field type | Value stored for each item | Example use |\n|---|---|---|\n| `entries` | One structured entry, usually an ability with a name, description, and Ability Parts. | Actions, traits, talents, reactions, special abilities. |\n| `list` | One text value per item. | Languages, resistances, proficiencies, equipment, tags. |\n| `pairs` | One name/value pair; the value must be numeric or a recognized dice formula. | Attacks, bonuses, skills, DCs, damage. |\n| `spells` | One or more groups using the Atlas-compatible Groups shape. | Spells organized by circle, usage, category, or frequency. |\n\nFields in other categories \u2014 such as `number`, `rating`, `dice`, `checkboxes`, `choice`, `text`, `markdown`, `image`, and `counters` \u2014 do not have their own Compendium library.\n\n> [!important] Field types must match\n> Each library item records its Field type (`fieldType`). An `entries` item cannot be inserted into a `list` Field. Sharing a library also requires both Fields to have exactly the same native type.\n\n## 3. Storage and stable Field identity\n\nThe Compendium is Forge metadata stored in the Template layout. Each Field has a stable identity (`fieldId`) separate from its editable `key` and visible `label`.\n\nIn a `.forgetemplate` file, the data is stored under `statblockForge.layout`:\n\n- `fieldIds` maps each current Field `key` to a stable ID.\n- `compendiumByFieldId` stores library items, indexed by the stable ID of the owning Field.\n- `compendiumSourceByFieldId` records Fields that reuse another Field\'s library.\n\nSimplified structural example:\n\n```json\n{\n  "statblockForge": {\n    "format": "statblock-forge-metadata",\n    "version": 1,\n    "layout": {\n      "format": "statblock-forge-layout",\n      "version": 1,\n      "templateId": "example-template-id",\n      "fieldIds": {\n        "abilities": "field_abilities_001"\n      },\n      "compendiumByFieldId": {\n        "field_abilities_001": [\n          {\n            "id": "fid_0123456789abcdef0123",\n            "name": "Second Wind",\n            "fieldType": "entries",\n            "category": "Features",\n            "value": {\n              "name": "Second Wind",\n              "desc": "Recover a small amount of stamina."\n            }\n          }\n        ]\n      },\n      "compendiumSourceByFieldId": {}\n    }\n  }\n}\n```\n\nThis is not a complete Template file. It only shows the Compendium-related properties; the rest of the Template and layout is omitted.\n\n### 3.1 Stable Field IDs\n\nThe library is not indexed by the display label. It uses the Field\'s stable ID. Therefore:\n\n- Changing the `label` does not change the library.\n- Renaming the Field `key` in the Field editor preserves its ID and keeps the library attached.\n- Two Fields with the same `label` can still have separate libraries.\n- Duplicating a Field does not mean its library is shared automatically; configure sharing in the Compendium tab.\n\nDo not edit `fieldIds`, `compendiumByFieldId`, or `compendiumSourceByFieldId` manually unless you understand their relationships. A removed ID or incompatible reference can make a library disappear from a Field.\n\n### 3.2 `.forgetemplate` and native Atlas Templates\n\nThe recommended way to preserve a Compendium is to save the Template as a Forge `.forgetemplate`. This format embeds Forge metadata alongside the native Template structure.\n\nAn `.atlastemplate` is an Atlas-native format; it does not turn the Compendium into an Atlas-native library. Forge can import an Atlas Template and create a Forge-owned copy. Forge-only features, including the Compendium, belong to that copy and its Forge metadata. The native mirror published for Atlas Role compatibility does not expose the Forge Compendium in the native Atlas editor.\n\n## 4. Open the Compendium tab\n\n1. Open the Template in the **Template Editor**.\n2. Select **Compendium** in the sidebar navigation.\n3. Use the **Field** selector to choose the `entries`, `list`, `pairs`, or `spells` Field to manage.\n4. The list shows the effective library for that Field.\n\nIf no compatible Field exists, the tab explains that a **Collections** Field must be added.\n\nEach Field has its own library by default. The Field selector does not change the Field\'s type or configuration; it only chooses which library to display and edit.\n\n## 5. Create and organize items\n\nClick **Add** to open the form. Every item needs a library **Name** and accepts an optional **Category**. For some types, the form can infer the name from the content.\n\n### 5.1 Name\n\nThe name identifies the item in the library and appears as the title in the Compendium card and statblock picker.\n\n- The name cannot be empty.\n- The name is a library identifier, not necessarily the content inserted into the Field.\n- For `list`, if the name is empty, the item text is used as its name.\n- For `pairs`, if the name is empty, the pair label is used as its name.\n- For `spells`, if the name is empty, Forge tries the group heading or first value.\n\nLibrary item names are not required to be unique. Use clear names to make searching easier.\n\n### 5.2 Category\n\nA category is an optional organizational label for library items. Examples: `Actions`, `Traits`, `Reactions`, `Weapons`, `Defenses`, `Level 1`.\n\n- A category belongs to the Compendium item, not to the Field or inserted value.\n- Existing categories appear as suggestions in the form.\n- You can also type a new category.\n- The list groups items by category in alphabetical order.\n- Items without a category appear under **Uncategorized**.\n- The category is not inserted into the Field value.\n- Categories are local to each library; they are not global and are not synchronized between independent libraries.\n\n### 5.3 Search and filters\n\nThe library list supports text search and category filtering.\n\nSearch checks:\n\n- Item name.\n- Category.\n- A readable summary for the current Field type.\n- The serialized JSON value as a search fallback.\n\nSearch is case-insensitive and uses text matching. The category filter can show all items, one category, or **Uncategorized**.\n\nSearch and filters only affect the list view; they do not change or remove items.\n\n## 6. Field-specific item formats\n\nForms are tailored to keep each item in the native value shape expected by its Field.\n\n### 6.1 Entries \u2014 abilities and structured entries\n\nAn `entries` item is an ability entry. The form provides:\n\n- Ability **Name**.\n- **Description**.\n- Inputs for every **Ability Part** configured on the Field.\n\nThe ability name and description keys are configurable in the Field schema. If not customized, Forge uses `name` and `desc`.\n\nAbility Parts are defined in the `entries` Field settings and can use the types supported by the Parts editor, such as `text`, `number`, `dice`, `list`, `choice`, and `counter`. The Compendium form displays controls according to the configured Parts.\n\n| Ability Part | Stored value |\n|---|---|\n| `text` | Text. |\n| `number` | A number if the entire input is numeric; otherwise the entered text is retained. |\n| `dice` | Dice formula text for the Field renderer to interpret. |\n| `list` | Comma- or newline-separated list, preserving separators inside parentheses, brackets, or braces. |\n| `choice` | Chosen/entered text; allowed options come from the Part configuration. |\n| `counter` | Boolean marks and a row maximum. The maximum can be specific to each entry. |\n\nAn ability card in the Compendium shows a read-only preview of its name, description, and Parts. Counters are displayed as marks and a count.\n\nSimplified ability value example:\n\n```json\n{\n  "name": "Second Wind",\n  "desc": "Recover stamina during a short rest.",\n  "uses": [false, false, false],\n  "range": "Self"\n}\n```\n\n`uses` and `range` are example Part keys. Use the keys actually configured in your Template. Do not copy this example if your Field has different Part names or types.\n\n### 6.2 List \u2014 text items\n\nEach library item stores one text value. The form asks for the item text; the library name is optional because it can default to the item text.\n\nExamples:\n\n- `Darkvision 60 ft.`\n- `Resistance to fire`\n- `Thieves\' tools`\n\nWhen inserted, the text is appended to the current List Field value. Existing values are preserved; insertion does not replace the entire list.\n\n### 6.3 Pairs \u2014 label and value\n\nEach item is a name/value pair. The label identifies the row; the value accepts:\n\n- A number, such as `+5`, `12`, or `-2`.\n- A dice formula recognized by the parser, such as `2d8+3`.\n\nExamples:\n\n| Name | Value |\n|---|---:|\n| Perception | `+5` |\n| Claw | `2d6+3` |\n| Difficulty | `15` |\n\nNumeric values are stored as numbers. Valid dice formulas remain formula strings so the native presentation can recognize them as rolls. Arbitrary text that is neither a number nor a valid formula is rejected.\n\nWhen inserted, the Forge appends a pair to the current value. It does not replace existing pairs.\n\n### 6.4 Spells \u2014 Atlas-compatible groups\n\nThe editor organizes content into **groups**, each containing **Category / usage** lines and **Values**.\n\n- **Group name** is optional. Example: `Arcane spells`.\n- Each line has a label, such as `At will`, `3/day`, `1/day`, `Recharge 5\u20136`, `Circle 2`, or `Passive`.\n- **Values** accepts a comma-separated list.\n- You can add or remove groups and lines.\n- Empty lines are ignored when saving.\n- A line with no label receives the default `General`.\n\nForge serializes the value into the Atlas-compatible Groups shape: group headings are strings ending in `:`, and rows are single-key objects.\n\nSimplified example:\n\n```json\n[\n  "Arcane spells:",\n  { "At will": "Light, Mage Hand" },\n  { "3/day": "Shield, Misty Step" },\n  "Special abilities:",\n  { "Recharge 5\u20136": "Arcane Burst" }\n]\n```\n\nThe Compendium item\'s **Name** identifies the package in the library; the groups and lines above are the content actually inserted into the Field.\n\n## 7. Share a library between Fields\n\nA Compendium can be shared by two or more compatible Fields in the same Template.\n\n1. Open the **Compendium** tab.\n2. Select the Field that should reuse a library.\n3. Under **Compendium source**, choose another compatible Field.\n4. The selected Field now uses the source Field\'s library.\n\nThe source selector only lists other Fields in Collections with exactly the same native type. For example:\n\n- `entries` can share with `entries`.\n- `list` can share with `list`.\n- `pairs` can share with `pairs`.\n- `spells` can share with `spells`.\n- `entries` cannot share with `list`, `pairs`, or `spells`.\n\n### 7.1 What sharing means\n\nThe linked Field does not receive a copy of the library. It uses the effective library owned by the source Field.\n\nConsequences:\n\n- Adding an item from any linked Field adds it to the same library.\n- Editing an item changes the shared version.\n- Deleting an item removes it from the shared library.\n- Other linked Fields see those changes when they access the library.\n- Categories are shared too, because they belong to library items.\n\nThe link resolves to the effective library owner. If a Field already shares a library, another Field can use that same library without creating an independent chain. Circular references are rejected/discarded during normalization.\n\nChoosing **Own Compendium** removes the link and restores an independent library for that Field. It does not automatically copy shared items into the new private library.\n\n> [!warning] Edits and deletion are shared\n> If two Fields use the same library, do not edit or delete an item under the assumption that only the currently selected Field will be affected. The operation changes the shared library.\n\n## 8. Insert content into a statblock\n\nThe picker appears on compatible Fields when the statblock is in an editable context.\n\n1. Open a statblock created from the Template that contains the Compendium.\n2. Enter an editing mode permitted for that statblock.\n3. Locate the `entries`, `list`, `pairs`, or `spells` Field.\n4. Click **Compendium**.\n5. Search by name, category, or content if needed.\n6. Click **Add** on the desired item.\n\nThe popover includes:\n\n- Text search.\n- Category filter.\n- Item counts.\n- Category groups.\n- Ability preview for `entries` Fields.\n- Empty-library and no-match messages.\n\nThe button is hidden when the Field is not editable or its type is not supported.\n\n### 8.1 Insertion creates a copy\n\nForge deep-clones an item\'s value before appending it to the statblock. This protects the library: editing the statblock copy does not change the Template-owned item.\n\nExisting Field content is preserved. The new content is appended; it is not automatically merged with an existing item and does not replace the whole Field.\n\n### 8.2 Entries have special picker availability\n\nFor `entries` Fields, Forge tracks which library item produced a copy. If the same ability is already present and has not been modified, it becomes unavailable in the picker for Fields sharing that library. This check spans all Fields linked to the same library.\n\nThis helps prevent inserting the same ability multiple times by mistake across tabs or Fields representing one logical collection.\n\n- Removing the statblock copy makes the library item available again.\n- Editing the copy turns it into a statblock-specific ability; the source link is released and the library item can be inserted again.\n- The copy remains independent of the library after editing.\n\nEntries tracking controls picker availability; it is not live synchronization.\n\nFor `list`, `pairs`, and `spells`, the picker does not apply the same one-item-used rule. Depending on the use case, the same item can be inserted more than once.\n\n### 8.3 Custom content\n\nItems created directly in a statblock are not automatically added to the Compendium.\n\n- `list`, `pairs`, and `spells` show a **Custom** action to open the Field editor and add content for that statblock only.\n- `entries` uses the Field\'s own ability/entry editor to create a local ability.\n\nTo make an item reusable in other statblocks, open the Template Editor and add it in the **Compendium** tab.\n\n## 9. Edit and delete library items\n\nIn the Template Editor\'s Compendium tab, each card has **Edit** and **Delete** actions.\n\n### Edit\n\n1. Select the Field that owns the library or a Field linked to it.\n2. Click **Edit** on an item.\n3. Change the name, category, and type-specific values.\n4. Click **Save content**.\n\nThe item ID is preserved during editing. This keeps the item\'s identity for Entries tracking.\n\n**Items already copied into statblocks are not updated automatically.** Editing changes the library for future insertions. Each statblock keeps its own copied content.\n\n### Delete\n\n1. Click **Delete**.\n2. Confirm the operation.\n\nDeletion removes the item from the effective library. It does not remove copies already inserted into statblocks. Existing copies remain as local content.\n\n> [!warning] Back up before large changes\n> Editing or deleting an item in a shared library affects all linked Fields for future insertions. Back up the `.forgetemplate` before bulk operations.\n\n## 10. Field rename, deletion, and type changes\n\n### Rename the key\n\nThe editor preserves the Field\'s stable identity when its key is renamed. The library stays attached to the Field.\n\n### Change the label\n\nThe label is display text. Changing it does not create a new library or change the Compendium ID.\n\n### Delete the Field\n\nThe library owned by the deleted Field is also removed from the layout. Links that point directly to that Field are cleared. Before deleting a Field that owns a shared library, check the other Fields and back up the Template.\n\n### Change the Field type\n\nItems keep their original `fieldType`. The library view only shows items matching the Field\'s current type. A sharing link must also remain between Fields of the same type. Do not use a type change as a library-conversion method; create/configure a compatible Field and review its content.\n\n## 11. Relationship to other Forge features\n\n| Feature | Relationship to Compendium |\n|---|---|\n| **Collections category** | Defines which Field types can own a library. |\n| **Entries** | Uses the Compendium for structured abilities and Ability Parts. |\n| **Ability Parts** | Defines the fields shown and saved by the Entries form. |\n| **Counters inside Entries** | Per-ability Counter marks and maxima are included in the copied entry value. |\n| **Inline editing** | Edits the statblock copy; editing an Entry releases its library source link. |\n| **`.forgetemplate`** | Stores the library and source links in Forge metadata. |\n| **Atlas native mirror** | Maintains Template/Role compatibility but does not expose the Forge library as a native Atlas feature. |\n\nThe Compendium does not replace Template `lookups`. `lookups` are text substitution tables for Patterns; the Compendium is a library of complete items inserted into Collection Fields.\n\n## 12. Troubleshooting\n\n| Symptom | Likely cause | What to check |\n|---|---|---|\n| Compendium tab says there are no Fields | The Template has no `entries`, `list`, `pairs`, or `spells` Field. | Add a Field in the **Collections** category using one of these types. |\n| Library is empty | The Field has no items, its ID is missing/incompatible, or it is linked to another empty library. | Check the selected Field and **Compendium source**. Add an item or select **Own Compendium**. |\n| A Field is not offered as a source | The Fields are not the same native type or one is not a Collections Field. | Use two Fields with the same type (`entries`, `list`, `pairs`, or `spells`). |\n| An item cannot be saved | Empty name or invalid type-specific value. | Fill in the name and check the value format for that Field type. |\n| Pairs rejects a value | The value is neither numeric nor a recognized dice formula. | Use `+5`, `-2`, `12`, or a formula such as `2d8+3`. |\n| A Spells line does not appear | The line is empty or has no values. | Fill in **Values**. Empty lines are discarded when saving. |\n| Compendium button is missing | The Field is unsupported or the statblock is read-only. | Confirm the Collection type and edit permissions. |\n| An Entries item is missing from the picker | The ability is already in a Field linked to the same library. | Edit or remove the existing copy; editing detaches it from the source. |\n| A copy did not change after editing the library | The Compendium inserts independent copies. | Remove the old copy and insert the updated item, or update the local content manually. |\n| Editing an item affects another Collection | The Fields share the same library. | Check **Compendium source**; choose **Own Compendium** to separate the library. |\n| Library disappeared after deleting a Field | The library belonged to the removed Field. | Restore the Template from backup; deleting the owning Field removes its library. |\n| Library does not appear in native Atlas | The Compendium is Forge-only metadata. | Open/save the `.forgetemplate` copy in Forge; the `.atlastemplate` mirror does not expose this feature natively. |\n\n## 13. Recommended practices\n\n- Configure the Field and its Parts before entering library items.\n- Use short, descriptive, consistent names.\n- Use categories to separate actions, traits, reactions, equipment, or levels.\n- Share a library only when Fields truly represent the same catalog.\n- Never share Fields with different value formats.\n- Remember that edits/deletions in a shared library affect every linked Field.\n- Treat inserted items as local copies; Compendium updates do not update older statblocks.\n- Use **Custom** for statblock-specific exceptions and **Compendium** for reusable content.\n- Back up the `.forgetemplate` before deleting Fields or reorganizing libraries.\n- For Entries, check whether an ability already exists in a linked tab before inserting it again.\n\n## Related references\n\n- [[05 - Fields]] \u2014 Field types and the Collections category.\n- [[06 - Creating and Filling Statblocks]] \u2014 editing Values in a statblock.\n- [[04 - Creating and Editing Templates]] \u2014 creating, saving, and copying Templates.\n- [[26 - Checkboxes and Boolean References]] \u2014 choice fields that can complement abilities.\n- [[28 - Counters]] \u2014 Field Counters and resources; Counters in Ability Parts are configured per entry.\n- [[36 - Compendium]] \u2014 this reference.'
   }
 ];
 
@@ -41657,7 +45964,7 @@ var DEFAULT_PT_BR_DOCUMENTATION_FOLDER = "Statblock Forge/Documenta\xE7\xE3o";
 var FORGE_DOCUMENTATION_FILES = [
   {
     "name": "00 - \xCDndice.md",
-    "content": "---\ntitle: Statblock Forge \u2014 Documenta\xE7\xE3o\naliases:\n  - Documenta\xE7\xE3o do Statblock Forge\n  - Manual do Statblock Forge\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o\n  - \xEDndice\nstatus: revis\xE3o ampliada\nversao-forge: 0.5.13\n---\n\n# Statblock Forge \u2014 documenta\xE7\xE3o\n\nEste manual explica como criar Templates reutiliz\xE1veis, organizar statblocks no Canvas, configurar Fields, montar f\xF3rmulas e usar os recursos avan\xE7ados do **Statblock Forge for Atlas VTT**. As notas s\xE3o destinadas a um Vault do Obsidian e utilizam Markdown, frontmatter YAML, wikilinks e callouts.\n\n> [!info] Escopo desta edi\xE7\xE3o\n> A edi\xE7\xE3o acompanha o c\xF3digo do Forge **0.5.13**. Tamb\xE9m oferece a API versionada do Dice Roll Together para snapshots locais de personagens, resolu\xE7\xE3o de Fields num\xE9ricos, prepara\xE7\xE3o de Dice Formulas e commits de Rest recuper\xE1veis. Inclui as a\xE7\xF5es **Copy appearance** e **Paste appearance** no inspetor para copiar somente o modo e as configura\xE7\xF5es visuais de um bloco para outro durante a sess\xE3o do plugin, sem alterar conte\xFAdo ou layout. Tamb\xE9m inclui valida\xE7\xE3o de Dice Fields com o parser de rolagens, reconhecimento de express\xF5es completas em textos, hist\xF3rico de rolagens integrado ao Atlas e f\xF3rmulas din\xE2micas em Fields `dice`, incluindo c\xE1lculos aritm\xE9ticos dentro de modificadores como `kh`, `kl`, `dh`, `dl`, rerrolagens e explos\xF5es. O manual distribu\xEDdo pelo comando **Download documentation** cont\xE9m 35 notas no idioma escolhido: este \xEDndice e 34 notas de assunto, organizadas em quatro partes.\n\n## Roteiro recomendado\n\nSe esta \xE9 sua primeira utiliza\xE7\xE3o, leia as notas na ordem. Se j\xE1 conhece o editor, use o \xEDndice por assunto.\n\n### Parte 1 \u2014 Fundamentos\n\n1. [[01 - Vis\xE3o geral]] \u2014 prop\xF3sito, arquitetura e limites do Forge.\n2. [[02 - Instala\xE7\xE3o e configura\xE7\xE3o]] \u2014 requisitos, instala\xE7\xE3o, pastas, idioma e prefer\xEAncias.\n3. [[03 - Conceitos fundamentais]] \u2014 distin\xE7\xE3o entre Template, Field, bloco, container, statblock e nota.\n4. [[04 - Criar e editar templates]] \u2014 cria\xE7\xE3o, associa\xE7\xE3o entre Fields e blocos, salvamento e recupera\xE7\xE3o.\n5. [[05 - Fields]] \u2014 cat\xE1logo de tipos de Field, formatos de valor e usos.\n6. [[06 - Criar e preencher statblocks]] \u2014 inst\xE2ncias, Samples e edi\xE7\xE3o de Values.\n\n### Parte 2 \u2014 Canvas e layout\n\n7. [[07 - Canvas e layout]] \u2014 vis\xE3o geral do editor visual.\n8. [[08 - Grid de 12 colunas]] \u2014 Grid configur\xE1vel, c\xE9lulas, encaixe e altura.\n9. [[09 - Redimensionar blocos]] \u2014 largura, altura e aloca\xE7\xE3o de espa\xE7o.\n10. [[10 - Containers: vis\xE3o geral]] \u2014 estrutura e regras de aninhamento.\n11. [[11 - Section]] \u2014 agrupamento de blocos em uma Grid interna.\n12. [[12 - Row]] \u2014 distribui\xE7\xE3o horizontal.\n13. [[13 - Tabs]] \u2014 organiza\xE7\xE3o em abas.\n14. [[14 - Dense Layout]] \u2014 encaixe compacto e posi\xE7\xF5es manuais.\n15. [[15 - Mover e reordenar blocos]] \u2014 arraste, inser\xE7\xE3o e ordem estrutural.\n\n### Parte 3 \u2014 Apar\xEAncia\n\n16. [[16 - Apar\xEAncia: vis\xE3o geral]] \u2014 n\xEDveis de personaliza\xE7\xE3o visual.\n17. [[17 - Temas prontos]] \u2014 presets inclu\xEDdos.\n18. [[18 - Criar e personalizar temas]] \u2014 paletas e temas reutiliz\xE1veis.\n19. [[19 - Moldura externa]] \u2014 contorno do statblock.\n20. [[20 - Moldura da arte do Token]] \u2014 moldura decorativa da arte no cabe\xE7alho.\n21. [[21 - Apar\xEAncia individual dos blocos]] \u2014 superf\xEDcie, texto, bordas e indicadores.\n22. [[22 - Fields de imagem e enquadramento]] \u2014 imagens do Vault e recorte no Template.\n23. [[23 - Enquadramento na ficha]] \u2014 zoom e reposicionamento durante o uso.\n24. [[24 - Biblioteca de estilos .forgestyle]] \u2014 importar e exportar temas e molduras.\n\n### Parte 4 \u2014 F\xF3rmulas e recursos avan\xE7ados\n\n25. [[25 - F\xF3rmulas em Number e Rating]] \u2014 express\xF5es num\xE9ricas, depend\xEAncias e refer\xEAncias.\n26. [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 op\xE7\xF5es booleanas como entradas de f\xF3rmula.\n27. [[27 - Dice Fields e Set Dice]] \u2014 f\xF3rmulas de dados, interpola\xE7\xE3o de Values e conjuntos de rolagem.\n28. [[28 - Counters]] \u2014 linhas, usos, recupera\xE7\xE3o e atribui\xE7\xE3o de Rest.\n29. [[29 - Conditions]] \u2014 Conditions nativas do Atlas, cat\xE1logo por cole\xE7\xE3o e estado por Token.\n30. [[30 - Rest: configura\xE7\xE3o e fluxo]] \u2014 bot\xF5es, escolhas e execu\xE7\xE3o de descanso.\n31. [[31 - Regras e f\xF3rmulas de Rest]] \u2014 alvos, opera\xE7\xF5es, f\xF3rmulas e gastos.\n32. [[32 - Escolhas e a\xE7\xF5es de Rest]] \u2014 etapas, a\xE7\xF5es e escolhas para aliados.\n33. [[33 - Permiss\xF5es dos jogadores]] \u2014 acesso `edit`, `read`, `hidden` e `Total Hidden`.\n\n## Refer\xEAncia r\xE1pida de f\xF3rmulas\n\nO Forge possui fam\xEDlias de f\xF3rmulas diferentes. Elas n\xE3o s\xE3o intercambi\xE1veis:\n\n| Fam\xEDlia | Onde \xE9 usada | Sintaxe e exemplo |\n|---|---|---|\n| **Number/Rating Formula** | Calcula o Value num\xE9rico de um Field Number/Rating. | [[25 - F\xF3rmulas em Number e Rating]]; aceita keys diretas, `@key` e `{key}`. Ex.: `floor(@strength / 2)`. |\n| **Dice Formula** | Configurada em um Field `dice`; constr\xF3i uma rolagem a partir dos Values da ficha. | [[27 - Dice Fields e Set Dice]]; usa o resolvedor de refer\xEAncias Number/Rating para Checkboxes, Selection, linhas e agregados de Counters, percentuais e estados cheio/vazio, Fields calculados, valores estruturados e c\xE9lulas de Tables, mantendo a sintaxe de rolagem e o requisito de inteiros. Ex.: `({cb_strength}*{strength})d{strength}kh{strength}`. |\n| **Rest formula** | Recupera\xE7\xE3o, gasto por unidade e regras `regain`. | [[31 - Regras e f\xF3rmulas de Rest]]; aceita `@field_key` e `{field_key}`. Ex.: `@level d4` ou `{level}d4`. |\n| **Scores column formula** | Calcula uma c\xE9lula derivada em uma tabela Scores. | [[05 - Fields]]; usa `value` para a c\xE9lula da linha atual e a sintaxe documentada para a coluna. |\n| **Table formulas** | Calcula cada c\xE9lula por linha e o resumo da coluna em uma Table. | [[34 - F\xF3rmulas em Tables]]; inclui **Row Formula** e **Column Formula**, com valores exibidos e refer\xEAncias num\xE9ricas compartilhadas. |\n| **Metric formula** | Calcula o valor de um slot Metric. | [[05 - Fields]] e [[25 - F\xF3rmulas em Number e Rating]]; \xE9 configura\xE7\xE3o do slot e n\xE3o substitui a f\xF3rmula do Field. |\n\n> [!warning] N\xE3o misture sintaxes\n> `@key` e `{key}` s\xE3o formas alternativas de referenciar Fields em f\xF3rmulas Number/Rating, Dice Formula e Rest. F\xF3rmulas Number/Rating tamb\xE9m mant\xEAm a refer\xEAncia direta por key. `value` \xE9 a entrada do contexto de f\xF3rmulas Number/Rating, Scores ou Metric. Consulte a nota espec\xEDfica antes de copiar uma express\xE3o.\n> Em **Table formulas**, `value` sem delimitadores representa a c\xE9lula/entrada do contexto atual; `{value}` e `@value` fazem refer\xEAncia expl\xEDcita a um Field cuja key \xE9 `value`. Essa distin\xE7\xE3o evita confundir o valor da linha com um Field chamado `value`.\n\n## Como ler os exemplos\n\n- `@proficiency` e `{proficiency}` representam a mesma refer\xEAncia a um Field e podem ser misturados em f\xF3rmulas Dice e Rest.\n- Number/Rating tamb\xE9m aceita a key direta, como `strength`, al\xE9m de `@strength` e `{strength}`.\n- `value` em uma f\xF3rmula representa o valor do contexto em que aquela f\xF3rmula est\xE1 sendo avaliada; verifique a nota correspondente.\n- Uma express\xE3o mostrada como `2d8+3` pode ser o resultado resolvido de uma configura\xE7\xE3o armazenada como `{proficiency}d{might}+{level}`.\n- Um bloco controla a apresenta\xE7\xE3o. Um Field define o dado. A rela\xE7\xE3o entre ambos precisa ser configurada no layout.\n\n## Gloss\xE1rio r\xE1pido\n\n| Termo | Significado |\n|---|---|\n| **Template** | Modelo reutiliz\xE1vel que define Fields e layout. |\n| **Field** | Defini\xE7\xE3o de um dado, com `key`, `label`, `type` e op\xE7\xF5es espec\xEDficas. |\n| **Value** | Conte\xFAdo de um Field em uma ficha espec\xEDfica. |\n| **Bloco** | Elemento do layout que apresenta um Field ou conte\xFAdo est\xE1tico. |\n| **Container** | Bloco estrutural que organiza outros blocos, como Section, Row e Tabs. |\n| **Statblock** | Inst\xE2ncia preenchida de um Template. |\n| **Sample** | Values de exemplo armazenados no Template, usados na pr\xE9via e opcionalmente ao criar uma ficha. |\n| **Resource** | Valor rastreado que pode ser gasto e recuperado por regras de Rest ou pelo Atlas. |\n| **Counter** | Conjunto de linhas com m\xE1ximo, usos gastos e regras de recupera\xE7\xE3o. |\n| **Atlas Condition** | Estado definido na cole\xE7\xE3o e armazenado no Token; gerenciado pelo Atlas, n\xE3o pelo Forge. |\n\n## Escopo, vers\xE3o e idioma\n\n- Base: Statblock Forge **v0.5.13**.\n- Requisito m\xEDnimo declarado no manifesto: Obsidian **1.8.7**.\n- O plugin \xE9 marcado como desktop-only.\n- Os nomes dos controles aparecem em ingl\xEAs quando esse \xE9 o texto da interface; Portugu\xEAs (Brasil) est\xE1 dispon\xEDvel nas configura\xE7\xF5es.\n- O Forge \xE9 um plugin independente. A integra\xE7\xE3o com Atlas usa contratos e fluxos de compatibilidade; n\xE3o transforma o Forge no editor nativo do Atlas.\n\n## Baixar a documenta\xE7\xE3o para o Vault\n\n1. Abra **Settings \u2192 Community plugins \u2192 Statblock Forge**.\n2. Confira **Language**.\n3. Defina **Documentation folder** se quiser outro destino.\n4. Clique em **Download documentation**.\n5. Abra `00 - \xCDndice.md` na pasta criada.\n\n> [!important] Como a atualiza\xE7\xE3o das notas funciona\n> O comando cria somente arquivos que ainda n\xE3o existem. Ele preserva notas existentes no Vault e **n\xE3o as sobrescreve**. Para receber uma edi\xE7\xE3o revisada, escolha uma pasta de destino nova ou fa\xE7a backup e mova/renomeie as notas antigas antes de baixar novamente. Isso evita substituir anota\xE7\xF5es pessoais sem confirma\xE7\xE3o.\n\n## Refer\xEAncias t\xE9cnicas complementares\n\nO reposit\xF3rio do projeto tamb\xE9m cont\xE9m notas t\xE9cnicas em `docs/atlas-integration/` sobre contratos de integra\xE7\xE3o, rolagens sem cena, resolu\xE7\xE3o de Resources, serializa\xE7\xE3o e testes. Elas s\xE3o documenta\xE7\xE3o de engenharia do c\xF3digo-fonte e n\xE3o fazem parte das 34 notas entregues pelo comando **Download documentation**.\n\n## Conven\xE7\xF5es e recomenda\xE7\xF5es\n\n- Mantenha o conjunto de notas em uma pasta dedicada para que os wikilinks funcionem sem ajustes.\n- Ao adaptar exemplos, preserve as `key` dos Fields referenciados por f\xF3rmulas, blocos, regras Rest e Resources.\n- Antes de renomear ou remover Fields usados por f\xF3rmulas ou regras, verifique as depend\xEAncias.\n- Guarde c\xF3pias dos Templates e das notas de statblock antes de migra\xE7\xF5es ou altera\xE7\xF5es em lote.\n"
+    "content": "---\ntitle: Statblock Forge \u2014 Documenta\xE7\xE3o\naliases:\n  - Documenta\xE7\xE3o do Statblock Forge\n  - Manual do Statblock Forge\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o\n  - \xEDndice\nstatus: revis\xE3o ampliada\nversao-forge: 0.8.1\n---\n\n# Statblock Forge \u2014 documenta\xE7\xE3o\n\nEste manual explica como criar Templates reutiliz\xE1veis, organizar statblocks no Canvas, configurar Fields, montar f\xF3rmulas e usar os recursos avan\xE7ados do **Statblock Forge for Atlas VTT**. As notas s\xE3o destinadas a um Vault do Obsidian e utilizam Markdown, frontmatter YAML, wikilinks e callouts.\n\n> [!info] Escopo desta edi\xE7\xE3o\n> A edi\xE7\xE3o acompanha o c\xF3digo do Forge **0.8.1**. Tamb\xE9m oferece a API versionada do Dice Roll Together para snapshots locais de personagens, resolu\xE7\xE3o de Fields num\xE9ricos, prepara\xE7\xE3o de Dice Formulas e commits de Rest recuper\xE1veis. Inclui as a\xE7\xF5es **Copy appearance** e **Paste appearance** no inspetor para copiar somente o modo e as configura\xE7\xF5es visuais de um bloco para outro durante a sess\xE3o do plugin, sem alterar conte\xFAdo ou layout. Tamb\xE9m inclui valida\xE7\xE3o de Dice Fields com o parser de rolagens, reconhecimento de express\xF5es completas em textos, hist\xF3rico de rolagens integrado ao Atlas e f\xF3rmulas din\xE2micas em Fields `dice`, incluindo c\xE1lculos aritm\xE9ticos dentro de modificadores como `kh`, `kl`, `dh`, `dl`, rerrolagens e explos\xF5es. O manual distribu\xEDdo pelo comando **Download documentation** cont\xE9m 37 notas no idioma escolhido: este \xEDndice e 36 notas de assunto, organizadas em seis partes. [[35 - Regras Post-Roll]] documenta o processamento de resultados de Dice Fields; [[36 - Compendium]] documenta as bibliotecas reutiliz\xE1veis dos Fields Collections.\n\n## Roteiro recomendado\n\nSe esta \xE9 sua primeira utiliza\xE7\xE3o, leia as notas na ordem. Se j\xE1 conhece o editor, use o \xEDndice por assunto.\n\n### Parte 1 \u2014 Fundamentos\n\n1. [[01 - Vis\xE3o geral]] \u2014 prop\xF3sito, arquitetura e limites do Forge.\n2. [[02 - Instala\xE7\xE3o e configura\xE7\xE3o]] \u2014 requisitos, instala\xE7\xE3o, pastas, idioma e prefer\xEAncias.\n3. [[03 - Conceitos fundamentais]] \u2014 distin\xE7\xE3o entre Template, Field, bloco, container, statblock e nota.\n4. [[04 - Criar e editar templates]] \u2014 cria\xE7\xE3o, associa\xE7\xE3o entre Fields e blocos, salvamento e recupera\xE7\xE3o.\n5. [[05 - Fields]] \u2014 cat\xE1logo de tipos de Field, formatos de valor e usos.\n6. [[06 - Criar e preencher statblocks]] \u2014 inst\xE2ncias, Samples e edi\xE7\xE3o de Values.\n\n### Parte 2 \u2014 Canvas e layout\n\n7. [[07 - Canvas e layout]] \u2014 vis\xE3o geral do editor visual.\n8. [[08 - Grid de 12 colunas]] \u2014 Grid configur\xE1vel, c\xE9lulas, encaixe e altura.\n9. [[09 - Redimensionar blocos]] \u2014 largura, altura e aloca\xE7\xE3o de espa\xE7o.\n10. [[10 - Containers: vis\xE3o geral]] \u2014 estrutura e regras de aninhamento.\n11. [[11 - Section]] \u2014 agrupamento de blocos em uma Grid interna.\n12. [[12 - Row]] \u2014 distribui\xE7\xE3o horizontal.\n13. [[13 - Tabs]] \u2014 organiza\xE7\xE3o em abas.\n14. [[14 - Dense Layout]] \u2014 encaixe compacto e posi\xE7\xF5es manuais.\n15. [[15 - Mover e reordenar blocos]] \u2014 arraste, inser\xE7\xE3o e ordem estrutural.\n\n### Parte 3 \u2014 Apar\xEAncia\n\n16. [[16 - Apar\xEAncia: vis\xE3o geral]] \u2014 n\xEDveis de personaliza\xE7\xE3o visual.\n17. [[17 - Temas prontos]] \u2014 presets inclu\xEDdos.\n18. [[18 - Criar e personalizar temas]] \u2014 paletas e temas reutiliz\xE1veis.\n19. [[19 - Moldura externa]] \u2014 contorno do statblock.\n20. [[20 - Moldura da arte do Token]] \u2014 moldura decorativa da arte no cabe\xE7alho.\n21. [[21 - Apar\xEAncia individual dos blocos]] \u2014 superf\xEDcie, texto, bordas e indicadores.\n22. [[22 - Fields de imagem e enquadramento]] \u2014 imagens do Vault e recorte no Template.\n23. [[23 - Enquadramento na ficha]] \u2014 zoom e reposicionamento durante o uso.\n24. [[24 - Biblioteca de estilos .forgestyle]] \u2014 importar e exportar temas e molduras.\n\n### Parte 4 \u2014 F\xF3rmulas e recursos avan\xE7ados\n\n25. [[25 - F\xF3rmulas em Number e Rating]] \u2014 express\xF5es num\xE9ricas, depend\xEAncias e refer\xEAncias.\n26. [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 op\xE7\xF5es booleanas como entradas de f\xF3rmula.\n27. [[27 - Dice Fields e Set Dice]] \u2014 f\xF3rmulas de dados, interpola\xE7\xE3o de Values e conjuntos de rolagem.\n28. [[28 - Counters]] \u2014 linhas, usos, recupera\xE7\xE3o e atribui\xE7\xE3o de Rest.\n29. [[29 - Conditions]] \u2014 Conditions nativas do Atlas, cat\xE1logo por cole\xE7\xE3o e estado por Token.\n30. [[30 - Rest: configura\xE7\xE3o e fluxo]] \u2014 bot\xF5es, escolhas e execu\xE7\xE3o de descanso.\n31. [[31 - Regras e f\xF3rmulas de Rest]] \u2014 alvos, opera\xE7\xF5es, f\xF3rmulas e gastos.\n32. [[32 - Escolhas e a\xE7\xF5es de Rest]] \u2014 etapas, a\xE7\xF5es e escolhas para aliados.\n33. [[33 - Permiss\xF5es dos jogadores]] \u2014 acesso `edit`, `read`, `hidden` e `Total Hidden`.\n34. [[34 - F\xF3rmulas em Tables]] \u2014 Row Formula, Column Formula, refer\xEAncias e agregados de c\xE9lulas.\n\n### Parte 5 \u2014 Rolagens e processamento p\xF3s-rolagem\n\n35. [[35 - Regras Post-Roll]] \u2014 pipeline de regras, grupos, express\xF5es seguras, outcomes, modificadores, classifica\xE7\xF5es visuais, limites e diagn\xF3stico.\n\n### Parte 6 \u2014 Collections e Compendium\n\n36. [[36 - Compendium]] \u2014 bibliotecas por Field, categorias, tipos compat\xEDveis, compartilhamento, inser\xE7\xE3o de c\xF3pias e diagn\xF3stico.\n\n## Refer\xEAncia r\xE1pida de f\xF3rmulas\n\nO Forge possui fam\xEDlias de f\xF3rmulas diferentes. Elas n\xE3o s\xE3o intercambi\xE1veis:\n\n| Fam\xEDlia | Onde \xE9 usada | Sintaxe e exemplo |\n|---|---|---|\n| **Number/Rating Formula** | Calcula o Value num\xE9rico de um Field Number/Rating. | [[25 - F\xF3rmulas em Number e Rating]]; aceita keys diretas, `@key` e `{key}`. Ex.: `floor(@strength / 2)`. |\n| **Dice Formula** | Configurada em um Field `dice`; constr\xF3i uma rolagem a partir dos Values da ficha. | [[27 - Dice Fields e Set Dice]]; usa o resolvedor de refer\xEAncias Number/Rating para Checkboxes, Selection, linhas e agregados de Counters, percentuais e estados cheio/vazio, Fields calculados, valores estruturados e c\xE9lulas de Tables, mantendo a sintaxe de rolagem e o requisito de inteiros. Ex.: `({cb_strength}*{strength})d{strength}kh{strength}`. |\n| **Rest formula** | Recupera\xE7\xE3o, gasto por unidade e regras `regain`. | [[31 - Regras e f\xF3rmulas de Rest]]; aceita `@field_key` e `{field_key}`. Ex.: `@level d4` ou `{level}d4`. |\n| **Scores column formula** | Calcula uma c\xE9lula derivada em uma tabela Scores. | [[05 - Fields]]; usa `value` para a c\xE9lula da linha atual e a sintaxe documentada para a coluna. |\n| **Table formulas** | Calcula cada c\xE9lula por linha e o resumo da coluna em uma Table. | [[34 - F\xF3rmulas em Tables]]; inclui **Row Formula** e **Column Formula**, com valores exibidos e refer\xEAncias num\xE9ricas compartilhadas. |\n| **Metric formula** | Calcula o valor de um slot Metric. | [[05 - Fields]] e [[25 - F\xF3rmulas em Number e Rating]]; \xE9 configura\xE7\xE3o do slot e n\xE3o substitui a f\xF3rmula do Field. |\n| **Post-Roll expression** | Define pertin\xEAncia de grupos por dado ou calcula entradas num\xE9ricas de regras ap\xF3s uma rolagem. | [[35 - Regras Post-Roll]]; inclui `die.*`, `fieldValue()`, `ruleResult()`, helpers de grupos e opera\xE7\xF5es l\xF3gicas/aritim\xE9ticas seguras. |\n\n> [!warning] N\xE3o misture sintaxes\n> `@key` e `{key}` s\xE3o formas alternativas de referenciar Fields em f\xF3rmulas Number/Rating, Dice Formula e Rest. F\xF3rmulas Number/Rating tamb\xE9m mant\xEAm a refer\xEAncia direta por key. `value` \xE9 a entrada do contexto de f\xF3rmulas Number/Rating, Scores ou Metric. Consulte a nota espec\xEDfica antes de copiar uma express\xE3o.\n> Em **Table formulas**, `value` sem delimitadores representa a c\xE9lula/entrada do contexto atual; `{value}` e `@value` fazem refer\xEAncia expl\xEDcita a um Field cuja key \xE9 `value`. Essa distin\xE7\xE3o evita confundir o valor da linha com um Field chamado `value`.\n\n## Como ler os exemplos\n\n- `@proficiency` e `{proficiency}` representam a mesma refer\xEAncia a um Field e podem ser misturados em f\xF3rmulas Dice e Rest.\n- Number/Rating tamb\xE9m aceita a key direta, como `strength`, al\xE9m de `@strength` e `{strength}`.\n- `value` em uma f\xF3rmula representa o valor do contexto em que aquela f\xF3rmula est\xE1 sendo avaliada; verifique a nota correspondente.\n- Uma express\xE3o mostrada como `2d8+3` pode ser o resultado resolvido de uma configura\xE7\xE3o armazenada como `{proficiency}d{might}+{level}`.\n- Um bloco controla a apresenta\xE7\xE3o. Um Field define o dado. A rela\xE7\xE3o entre ambos precisa ser configurada no layout.\n\n## Gloss\xE1rio r\xE1pido\n\n| Termo | Significado |\n|---|---|\n| **Template** | Modelo reutiliz\xE1vel que define Fields e layout. |\n| **Field** | Defini\xE7\xE3o de um dado, com `key`, `label`, `type` e op\xE7\xF5es espec\xEDficas. |\n| **Value** | Conte\xFAdo de um Field em uma ficha espec\xEDfica. |\n| **Bloco** | Elemento do layout que apresenta um Field ou conte\xFAdo est\xE1tico. |\n| **Container** | Bloco estrutural que organiza outros blocos, como Section, Row e Tabs. |\n| **Statblock** | Inst\xE2ncia preenchida de um Template. |\n| **Sample** | Values de exemplo armazenados no Template, usados na pr\xE9via e opcionalmente ao criar uma ficha. |\n| **Resource** | Valor rastreado que pode ser gasto e recuperado por regras de Rest ou pelo Atlas. |\n| **Counter** | Conjunto de linhas com m\xE1ximo, usos gastos e regras de recupera\xE7\xE3o. |\n| **Atlas Condition** | Estado definido na cole\xE7\xE3o e armazenado no Token; gerenciado pelo Atlas, n\xE3o pelo Forge. |\n\n## Escopo, vers\xE3o e idioma\n\n- Base: Statblock Forge **v0.5.13**.\n- Requisito m\xEDnimo declarado no manifesto: Obsidian **1.8.7**.\n- O plugin \xE9 marcado como desktop-only.\n- Os nomes dos controles aparecem em ingl\xEAs quando esse \xE9 o texto da interface; Portugu\xEAs (Brasil) est\xE1 dispon\xEDvel nas configura\xE7\xF5es.\n- O Forge \xE9 um plugin independente. A integra\xE7\xE3o com Atlas usa contratos e fluxos de compatibilidade; n\xE3o transforma o Forge no editor nativo do Atlas.\n\n## Baixar a documenta\xE7\xE3o para o Vault\n\n1. Abra **Settings \u2192 Community plugins \u2192 Statblock Forge**.\n2. Confira **Language**.\n3. Defina **Documentation folder** se quiser outro destino.\n4. Clique em **Download documentation**.\n5. Abra `00 - \xCDndice.md` na pasta criada.\n\n> [!important] Como a atualiza\xE7\xE3o das notas funciona\n> O comando cria somente arquivos que ainda n\xE3o existem. Ele preserva notas existentes no Vault e **n\xE3o as sobrescreve**. Para receber uma edi\xE7\xE3o revisada, escolha uma pasta de destino nova ou fa\xE7a backup e mova/renomeie as notas antigas antes de baixar novamente. Isso evita substituir anota\xE7\xF5es pessoais sem confirma\xE7\xE3o.\n\n## Refer\xEAncias t\xE9cnicas complementares\n\nO reposit\xF3rio do projeto tamb\xE9m cont\xE9m notas t\xE9cnicas em `docs/atlas-integration/` sobre contratos de integra\xE7\xE3o, rolagens sem cena, resolu\xE7\xE3o de Resources, serializa\xE7\xE3o e testes. Elas s\xE3o documenta\xE7\xE3o de engenharia do c\xF3digo-fonte e n\xE3o fazem parte das 34 notas entregues pelo comando **Download documentation**.\n\n## Conven\xE7\xF5es e recomenda\xE7\xF5es\n\n- Mantenha o conjunto de notas em uma pasta dedicada para que os wikilinks funcionem sem ajustes.\n- Ao adaptar exemplos, preserve as `key` dos Fields referenciados por f\xF3rmulas, blocos, regras Rest e Resources.\n- Antes de renomear ou remover Fields usados por f\xF3rmulas ou regras, verifique as depend\xEAncias.\n- Guarde c\xF3pias dos Templates e das notas de statblock antes de migra\xE7\xF5es ou altera\xE7\xF5es em lote.\n"
   },
   {
     "name": "01 - Vis\xE3o geral.md",
@@ -41794,6 +46101,14 @@ var FORGE_DOCUMENTATION_FILES = [
   {
     "name": "34 - F\xF3rmulas em Tables.md",
     "content": "---\ntitle: Statblock Forge \u2014 F\xF3rmulas em Tables\naliases:\n  - Table Row Formula\n  - Table Column Formula\n  - F\xF3rmulas de linha e coluna\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o/advanced-features\n  - documenta\xE7\xE3o/formulas\npart: 4\n---\n\n# F\xF3rmulas em Tables\n\nO Container **Table** pode calcular c\xE9lulas individualmente em cada linha e mostrar valores de resumo abaixo da tabela. Essas configura\xE7\xF5es s\xE3o chamadas **Row Formula** e **Column Formula**. Elas pertencem \xE0 Table no Template, n\xE3o ao Field globalmente: o mesmo Field pode usar f\xF3rmulas diferentes em Tables diferentes.\n\nAs f\xF3rmulas s\xE3o configuradas no editor de Template. Selecione o Container Table no Canvas, localize um Field **Number** ou **Rating** em **Fields inside this Table** e abra **Table formulas**. Cada Field num\xE9rico pode ter uma Row Formula e uma Column Formula independentes. Deixe um campo vazio para desativar aquele modo.\n\n## Row Formula \u2014 calcular cada linha\n\nA **Row Formula** \xE9 avaliada separadamente para cada linha da Table. O resultado aparece na c\xE9lula daquele Field e a c\xE9lula calculada fica somente para leitura.\n\nUse `{fieldKey}` para referenciar outro Field:\n\n- Se o Field referenciado tamb\xE9m estiver nesta Table, a f\xF3rmula l\xEA o valor daquela coluna **na mesma linha**.\n- Se o Field estiver fora desta Table, a f\xF3rmula l\xEA o valor que ele exibe na ficha. Para Fields Number e Rating com Formula pr\xF3pria, isso significa o resultado calculado, n\xE3o o input bruto; refer\xEAncias encadeadas tamb\xE9m usam resultados exibidos.\n- `value` sem chaves representa o valor armazenado originalmente na c\xE9lula de destino, antes de aplicar a Row Formula. Isso n\xE3o significa o Field cujo Label \xE9 Value. Para ler um Field do Template cuja `key` seja literalmente `value`, use uma refer\xEAncia expl\xEDcita: `{value}` ou `@value`.\n- `rowNumber` \xE9 uma vari\xE1vel dispon\xEDvel na Row Formula que informa a posi\xE7\xE3o atual da linha, come\xE7ando em `1`. Ela n\xE3o depende dos valores de exemplo das c\xE9lulas: a primeira linha retorna `1`, a segunda retorna `2` e assim por diante. Use-a quando a l\xF3gica depender da posi\xE7\xE3o da linha, como associar STR, DEX, CON, INT, WIS e CHA a op\xE7\xF5es diferentes.\n\nExemplo: uma Table cont\xE9m `quantity`, `unit_price`, `discount` e `line_total`. O Field `proficiency` existe no Template, mas est\xE1 fora da Table. Configure a Row Formula de `line_total`:\n\n```text\n{quantity} * {unit_price} - {discount} + {proficiency}\n```\n\nCada linha usa sua pr\xF3pria quantidade, pre\xE7o e desconto, mas consulta o valor exibido de `proficiency` na ficha. Se `proficiency` tiver uma Formula pr\xF3pria, ser\xE1 usado o resultado calculado, n\xE3o seu input bruto. Se `quantity = 2`, `unit_price = 10`, `discount = 1` e `proficiency = 3`, o resultado daquela linha \xE9 `22`.\n\n### Exemplo: calcular um modificador a partir da coluna `value`\n\nImagine que a mesma Table cont\xE9m dois Fields Number: `value` (Label **Value**) e `mod` (Label **Mod**). Selecione `mod` em **Fields inside this Table** e insira esta Row Formula:\n\n```text\nfloor(({value}-10)/2)\n```\n\n`{value}` l\xEA explicitamente o Field `value` da **mesma linha**. A f\xF3rmula calcula o modificador de cada linha de forma independente:\n\n| Value | Mod |\n|---:|---:|\n| 8 | -1 |\n| 10 | 0 |\n| 15 | 2 |\n| 18 | 4 |\n\nN\xE3o remova as chaves deste exemplo. `floor((value-10)/2)` usa o valor originalmente armazenado na pr\xF3pria c\xE9lula `mod`, n\xE3o a coluna vizinha `value`. Se essa c\xE9lula original estiver vazia, o c\xE1lculo fica indispon\xEDvel (`\u2014`).\n\n### Depend\xEAncias entre colunas calculadas\n\nUma Row Formula pode usar outra coluna que tamb\xE9m tenha Row Formula. O Forge resolve primeiro as depend\xEAncias calculadas e depois o Field que depende delas.\n\nPor exemplo:\n\n| Field | Row Formula |\n|---|---|\n| `subtotal` | `{quantity} * {unit_price}` |\n| `total` | `{subtotal} - {discount}` |\n\nA ordem em que as f\xF3rmulas aparecem na configura\xE7\xE3o n\xE3o altera a resolu\xE7\xE3o. Uma depend\xEAncia circular (por exemplo, `subtotal` depender de `total` enquanto `total` depende de `subtotal`) n\xE3o produz um n\xFAmero v\xE1lido; a c\xE9lula \xE9 exibida como indispon\xEDvel (`\u2014`).\n\n## Column Formula \u2014 resumo da coluna\n\nA **Column Formula** cria uma c\xE9lula de resumo somente para leitura no rodap\xE9 da Table, sob a coluna do Field configurado.\n\n- `value` sem chaves representa a **soma** dos valores daquela coluna. Em uma Column Formula, `{fieldKey}` ou `@fieldKey` l\xEA explicitamente uma refer\xEAncia a Field; para uma coluna num\xE9rica desta Table, use seu agregado, como `{value.sum}`.\n- Para consultar outra coluna num\xE9rica da mesma Table, use um agregado: `{fieldKey.sum}`, `{fieldKey.average}`, `{fieldKey.min}`, `{fieldKey.max}` ou `{fieldKey.count}`.\n- Para consultar um Field fora da Table, use `{fieldKey}`; a refer\xEAncia usa o valor que o Field exibe. Number/Rating com Formula pr\xF3pria fornece o resultado calculado, n\xE3o o input bruto. Outros tipos mant\xEAm suas regras espec\xEDficas de refer\xEAncia. Se a refer\xEAncia expl\xEDcita aponta para o pr\xF3prio Field/coluna cuja f\xF3rmula est\xE1 sendo calculada, ela usa o input original da c\xE9lula (ou o valor de entrada do resumo, em Column Formula), n\xE3o o resultado calculado por essa mesma f\xF3rmula.\n- Agregados est\xE3o dispon\xEDveis somente para Fields **Number** e **Rating** vinculados \xE0quela Table. Eles usam os valores que as c\xE9lulas exibem: se o Field possui Formula pr\xF3pria, o resultado calculado entra na soma, m\xE9dia, m\xEDnimo, m\xE1ximo e contagem; uma Row Formula configurada diretamente na Table continua tendo prioridade para sua c\xE9lula.\n- C\xE9lulas vazias e valores n\xE3o num\xE9ricos s\xE3o ignorados nos agregados. `count` conta somente os valores num\xE9ricos preenchidos.\n\nExemplo: se a Column Formula do Field `total` for:\n\n```text\nvalue\n```\n\no rodap\xE9 mostra a soma da coluna `total`. Uma f\xF3rmula como:\n\n```text\nvalue + {proficiency}\n```\n\nsoma tamb\xE9m o Value atual do Field externo `proficiency` uma vez ao resumo.\n\n### Agregados dispon\xEDveis\n\n| Refer\xEAncia | Resultado |\n|---|---|\n| `{quantity.sum}` | Soma dos valores num\xE9ricos de `quantity`. |\n| `{quantity.average}` | M\xE9dia dos valores num\xE9ricos de `quantity`. |\n| `{quantity.min}` | Menor valor num\xE9rico de `quantity`. |\n| `{quantity.max}` | Maior valor num\xE9rico de `quantity`. |\n| `{quantity.count}` | Quantidade de c\xE9lulas num\xE9ricas preenchidas em `quantity`. |\n\n## Referenciar qualquer Field do Template\n\nRow Formula e Column Formula podem referenciar **qualquer Field declarado no Template**, mesmo quando ele n\xE3o est\xE1 vinculado \xE0 Table. A refer\xEAncia deve resolver para um n\xFAmero, uma fra\xE7\xE3o Rating, um booleano ou uma propriedade num\xE9rica acess\xEDvel dentro de um Value estruturado. A f\xF3rmula n\xE3o converte palavras comuns em n\xFAmeros.\n\nUse a `key` do Field, n\xE3o o seu Label vis\xEDvel. A forma com chaves \xE9 recomendada:\n\n```text\n{proficiency} + {attributes.dexterity}\n```\n\nPara keys simples, o avaliador tamb\xE9m reconhece `@fieldKey` e a key sem delimitadores. Use `{field-key}` quando a key contiver h\xEDfen, para que o h\xEDfen n\xE3o seja confundido com subtra\xE7\xE3o. Caminhos com ponto acessam propriedades internas, e segmentos num\xE9ricos podem apontar para posi\xE7\xF5es de arrays quando o Value cont\xE9m uma lista.\n\n### Referenciar uma c\xE9lula espec\xEDfica de uma Table\n\nTamb\xE9m \xE9 poss\xEDvel consultar uma c\xE9lula de uma Table fora dela, inclusive em uma f\xF3rmula Number/Rating, Metric ou em outra Table. Use a forma `{table_1.row2.value}` ou a forma expl\xEDcita `@table_1.row2.value`:\n\n```text\n{table_1.row2.value}\n```\n\nA refer\xEAncia \xE9 composta por tr\xEAs partes: a `key` do Field interno de armazenamento da Table (`table_1`), a linha (`row2`) e a `key` do Field que forma a coluna (`value`). A numera\xE7\xE3o das linhas come\xE7a em **1**: `row1` l\xEA o Field-base da primeira linha; `row2` consulta a primeira entrada de `extraRows`; `row3` consulta a segunda, e assim por diante.\n\nO Field da coluna precisa pertencer \xE0 Table indicada. O resultado vem dos Values da ficha atual. Se a coluna tiver uma **Row Formula** configurada na Table, a refer\xEAncia retorna primeiro o resultado calculado daquela c\xE9lula. Quando a Table n\xE3o tem Row Formula para a coluna, a Formula pr\xF3pria de um Field Number/Rating fornece o valor exibido; se nenhuma das duas f\xF3rmulas se aplicar, \xE9 retornado o valor armazenado na c\xE9lula. Isso corresponde ao valor vis\xEDvel na Table e nunca altera o input original. Uma linha ou c\xE9lula inexistente/vazia n\xE3o \xE9 tratada como zero e produz um resultado indispon\xEDvel (`\u2014`). Como a refer\xEAncia \xE9 posicional, excluir uma linha anterior desloca os \xEDndices das linhas seguintes.\n\nPara localizar a key da Table, veja a propriedade `field` do bloco Scores no JSON do Template e procure o Field correspondente, marcado com `forgeInternal: table-storage`. Para localizar a key da coluna, consulte o Field vinculado ao bloco em `fields`. Renomear uma key pelo editor atualiza as refer\xEAncias reconhecidas.\n\n### Booleanos, Checkboxes e Selection\n\nValores booleanos s\xE3o convertidos em `1` (true) ou `0` (false). Assim, uma f\xF3rmula pode usar uma op\xE7\xE3o Checkboxes:\n\n```text\n{traits.flying} * {proficiency}\n```\n\nUma refer\xEAncia a uma op\xE7\xE3o Selection tamb\xE9m retorna `1` quando selecionada e `0` quando n\xE3o selecionada. Quando **Each with a number** est\xE1 ativo, use `.number` para obter o n\xFAmero associado \xE0 op\xE7\xE3o:\n\n```text\n{stance.aggressive} * 2\n{languages.common.number}\n```\n\nA refer\xEAncia ao Field Selection sem o sufixo da op\xE7\xE3o retorna `1` se houver uma escolha e `0` se estiver vazio. Consulte [[26 - Checkboxes e refer\xEAncias booleanas]] para ver as regras completas de op\xE7\xF5es e n\xFAmeros.\n\n### Valores que n\xE3o podem ser usados como n\xFAmero\n\nO fato de um Field poder ser referenciado n\xE3o significa que qualquer conte\xFAdo textual possa participar de uma opera\xE7\xE3o matem\xE1tica. Textos comuns, express\xF5es de rolagem como `2d8+3` e valores ausentes n\xE3o s\xE3o convertidos automaticamente em n\xFAmeros. Use um Number/Rating ou uma propriedade num\xE9rica do Field estruturado. Strings que cont\xEAm um n\xFAmero v\xE1lido e Ratings fracion\xE1rios, como `1/4`, s\xE3o interpretados numericamente (`1/4` como `0.25`). Uma refer\xEAncia vazia ou incompat\xEDvel torna o resultado indispon\xEDvel (`\u2014`).\n\n## Operadores e fun\xE7\xF5es\n\nTable formulas usam o avaliador aritm\xE9tico seguro compartilhado com Number/Rating. Os operadores incluem `+`, `-`, `*`, `/`, `%`, compara\xE7\xF5es (`>`, `>=`, `<`, `<=`, `==`, `!=`), l\xF3gica (`&&`, `||`), nega\xE7\xE3o (`!`) e condi\xE7\xE3o tern\xE1ria (`condition ? A : B`). As fun\xE7\xF5es permitidas s\xE3o `floor`, `ceil`, `round`, `abs`, `min` e `max`.\n\nCada express\xE3o aceita at\xE9 5.000 caracteres. Divis\xE3o ou resto por zero, refer\xEAncias inexistentes, ciclos e resultados n\xE3o finitos n\xE3o produzem um n\xFAmero utiliz\xE1vel. Veja [[25 - F\xF3rmulas em Number e Rating]] para exemplos da gram\xE1tica matem\xE1tica.\n\n## Usar Row Formula e Column Formula juntas\n\nAs duas configura\xE7\xF5es podem estar ativas na mesma Table:\n\n1. Row Formulas calculam as c\xE9lulas de cada linha.\n2. O Forge monta os agregados das colunas a partir dos valores resultantes.\n3. Column Formulas calculam as c\xE9lulas de resumo no rodap\xE9.\n\nPortanto, os agregados de Column Formula incluem os resultados calculados por Row Formula. Uma coluna calculada pode ser somada, ter m\xE9dia, m\xEDnimo, m\xE1ximo e contagem no rodap\xE9.\n\n## Depend\xEAncias e compatibilidade\n\n- F\xF3rmulas ficam na configura\xE7\xE3o da Table no Template; elas n\xE3o substituem a f\xF3rmula global do Field.\n- Cada inst\xE2ncia de statblock usa seus pr\xF3prios Values para calcular os resultados.\n- Renomear a `key` de um Field pelo editor atualiza as refer\xEAncias reconhecidas nas f\xF3rmulas.\n- O Forge protege Fields que ainda s\xE3o referenciados por f\xF3rmulas contra exclus\xE3o; ajuste as f\xF3rmulas antes de remover a depend\xEAncia.\n- Templates antigos sem `rowFormulas` ou `columnFormulas` continuam funcionando sem migra\xE7\xE3o. As configura\xE7\xF5es s\xE3o opcionais.\n- C\xE9lulas calculadas s\xE3o somente para leitura na Table; os Values de origem dos Fields n\xE3o s\xE3o alterados pela f\xF3rmula.\n\n## Exemplo completo\n\nUma Table cont\xE9m `quantity`, `unit_price`, `discount` e `total`; `proficiency` \xE9 um Number Field fora da Table. Configure:\n\n| Field | Row Formula | Column Formula |\n|---|---|---|\n| `quantity` | \u2014 | `value` |\n| `unit_price` | \u2014 | `value` |\n| `discount` | \u2014 | `value` |\n| `total` | `{quantity} * {unit_price} - {discount} + {proficiency}` | `value` |\n\nCada linha calcula o pr\xF3prio `total`. O rodap\xE9 mostra a soma dos `total` j\xE1 calculados, bem como os totais de quantidade, pre\xE7o e desconto.\n\n## Solu\xE7\xE3o de problemas\n\n| Sintoma | Verifique |\n|---|---|\n| A c\xE9lula mostra `\u2014` | Se a key existe, se o Value \xE9 num\xE9rico/booleano e se n\xE3o h\xE1 uma depend\xEAncia circular. |\n| A f\xF3rmula l\xEA o Value geral em vez da c\xE9lula da linha | Confirme que o Field est\xE1 vinculado \xE0 mesma Table. |\n| Um agregado n\xE3o \xE9 reconhecido | Confirme que o Field de origem \xE9 Number ou Rating e est\xE1 vinculado \xE0 Table. |\n| O rodap\xE9 mostra `0` | Verifique se a coluna n\xE3o est\xE1 vazia e se suas c\xE9lulas cont\xEAm n\xFAmeros v\xE1lidos. |\n| A f\xF3rmula deixou de funcionar ap\xF3s alterar uma key | Revise a key atual e os Fields referenciados. |\n\n## Consulte tamb\xE9m\n\n- [[05 - Fields]] \u2014 tipos de Field e configura\xE7\xE3o de Tables.\n- [[25 - F\xF3rmulas em Number e Rating]] \u2014 operadores, fun\xE7\xF5es e refer\xEAncias num\xE9ricas.\n- [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 op\xE7\xF5es booleanas e Selection com n\xFAmeros.\n- [[10 - Containers: vis\xE3o geral]] \u2014 diferen\xE7as entre containers estruturais e de dados.\n"
+  },
+  {
+    "name": "35 - Regras Post-Roll.md",
+    "content": '---\ntitle: Statblock Forge \u2014 Regras Post-Roll\naliases:\n  - Post-Roll Rules\n  - Regras p\xF3s-rolagem\n  - Dice Post-Roll\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o/rolagens\n  - documenta\xE7\xE3o/recursos-avan\xE7ados\npart: 5\nversao-forge: 0.8.1\n---\n\n# Regras Post-Roll\n\nAs **Post-Roll Rules** s\xE3o um sistema de processamento aplicado ao resultado de um **Dice Field** depois que a f\xF3rmula de dados j\xE1 foi resolvida e rolada. Elas permitem contar sucessos, subtrair falhas, localizar pares e combina\xE7\xF5es, detectar sequ\xEAncias, classificar resultados individuais, aplicar modificadores e criar subconjuntos reutiliz\xE1veis de dados.\n\n> [!important] O que Post-Roll n\xE3o faz\n> Post-Roll n\xE3o altera a f\xF3rmula original, n\xE3o rola dados novamente e n\xE3o modifica automaticamente os Values de Fields da ficha. Ele interpreta o resultado j\xE1 produzido. A \xFAnica altera\xE7\xE3o persistente direta feita por uma regra \xE9 na configura\xE7\xE3o do Template quando voc\xEA edita e salva as regras; os resultados de uma rolagem s\xE3o dados daquela rolagem.\n\n## 1. Onde configurar\n\n1. Abra o Template no editor do Statblock Forge.\n2. Abra a defini\xE7\xE3o do Field do tipo **Dice** que dever\xE1 processar o resultado.\n3. Localize a se\xE7\xE3o **Post-Roll Rules**.\n4. Adicione uma ou mais regras, configure seus par\xE2metros e, quando necess\xE1rio, crie grupos nomeados.\n5. Salve o Template e teste a rolagem em um statblock criado a partir dele.\n\nAs regras pertencem ao **Dice Field**, n\xE3o ao bloco visual que o apresenta. Dois Dice Fields do mesmo Template podem ter regras completamente diferentes. Uma rolagem feita por outro Dice Field n\xE3o herda as regras deste Field.\n\nAs regras e grupos s\xE3o armazenados diretamente na defini\xE7\xE3o do Field:\n\n```json\n{\n  "key": "attack_roll",\n  "label": "Attack",\n  "type": "dice",\n  "diceFormula": "2d10",\n  "postRollGroups": [],\n  "postRollRules": []\n}\n```\n\n`key` identifica o Field dentro do Template. `label` \xE9 o texto exibido na interface. Os IDs internos das regras e dos grupos s\xE3o outra coisa: s\xE3o identificadores est\xE1veis usados nas depend\xEAncias e express\xF5es.\n\n## 2. Modelo mental: um pipeline ordenado\n\nO Forge avalia as regras de cima para baixo. Cada regra recebe os dados que continuam dispon\xEDveis naquele ponto, calcula seu pr\xF3prio resultado e disponibiliza esse resultado para as regras seguintes.\n\n```text\nF\xF3rmula do Dice Field\n        \u2193\nResultado original da rolagem\n        \u2193\nRemo\xE7\xE3o de dados ineleg\xEDveis\n        \u2193\nRegra 1 \u2500\u2500 resultado, sele\xE7\xE3o, grupos e rastros\n        \u2193       \u2514\u2500\u2500 pode consumir dados\nRegra 2 \u2500\u2500 pode consultar a Regra 1\n        \u2193       \u2514\u2500\u2500 pode consumir dados\nRegra 3 \u2500\u2500 pode consultar as Regras 1 e 2\n        \u2193\nModificadores de resultados anteriores\n        \u2193\nTotal l\xEDquido e apresenta\xE7\xE3o\n```\n\n### 2.1 Dados eleg\xEDveis\n\nAntes da primeira regra, o Forge considera eleg\xEDveis os dados que:\n\n- possuem um valor num\xE9rico finito;\n- n\xE3o foram marcados como rerrolados (`rerolled`);\n- n\xE3o foram descartados (`dropped`);\n- n\xE3o s\xE3o dados negativos (`negative`).\n\nDados ineleg\xEDveis n\xE3o entram no pipeline normal de Post-Roll. Os \xEDndices internos continuam apontando para a posi\xE7\xE3o original do dado na rolagem completa. Por isso, os \xEDndices podem ter lacunas quando alguns dados foram descartados ou rerrolados.\n\n### 2.2 Ordem das regras e depend\xEAncias\n\nA ordem do array `postRollRules` \xE9 significativa:\n\n- Uma regra pode consultar somente regras que aparecem **antes** dela.\n- Uma regra n\xE3o pode consultar uma regra posterior nem a si pr\xF3pria.\n- Um `result-modifier` s\xF3 pode apontar para uma regra anterior que n\xE3o seja outro `result-modifier`.\n- As refer\xEAncias s\xE3o feitas pelo **ID da regra**, nunca pelo nome ou pela posi\xE7\xE3o visual.\n\nUse os controles de copiar ID do editor para inserir a refer\xEAncia correta. Renomear o nome de exibi\xE7\xE3o de um grupo n\xE3o quebra uma express\xE3o que referencia seu ID. Alterar o ID, por\xE9m, exige atualizar todas as refer\xEAncias.\n\n### 2.3 Consumo de dados (`Consume dice`)\n\nUma regra que tenha **Consume dice** ativado remove os dados que ela selecionou do conjunto dispon\xEDvel antes da pr\xF3xima regra.\n\n- Desativado: a regra calcula seu resultado, mas os dados continuam dispon\xEDveis.\n- Ativado: os dados selecionados s\xE3o retirados do pipeline e n\xE3o poder\xE3o ser selecionados por regras posteriores.\n\nO consumo \xE9 global ao pipeline, n\xE3o apenas ao grupo. Se um dado for consumido, ele deixa de estar dispon\xEDvel para qualquer grupo ou regra posterior, mesmo se pertencer a v\xE1rios grupos.\n\n> [!warning] Consumo altera o que as regras seguintes conseguem ver\n> Se uma regra de sucessos consumir todos os dados que atingiram um limiar, uma regra posterior de cr\xEDticos, pares ou sequ\xEAncias n\xE3o poder\xE1 analisar esses mesmos dados. Para regras puramente anal\xEDticas ou visuais, normalmente deixe **Consume dice** desativado.\n\n### 2.4 Como o total \xE9 calculado\n\nCada regra produz um valor num\xE9rico `successes`. Regras de contagem e agrupamento normalmente somam valores positivos; regras de cancelamento e classifica\xE7\xE3o podem produzir penalidades. O total intermedi\xE1rio \xE9 a soma assinada dos resultados. O total exibido como sucessos \xE9 limitado a zero no final:\n\n```text\nnetSuccesses = soma dos resultados das regras\nsuccesses    = max(0, netSuccesses)\n```\n\nPortanto, o total l\xEDquido pode ser negativo, mas o total final de sucessos n\xE3o fica abaixo de zero. Um `result-modifier` altera o resultado da regra-alvo; a diferen\xE7a entre o valor anterior e o novo valor \xE9 registrada na etapa do modificador.\n\n## 3. Controles comuns das regras\n\nNem todos os tipos de regra exibem todos os controles, mas os campos abaixo s\xE3o compartilhados quando fazem sentido.\n\n| Controle | Significado |\n|---|---|\n| **Rule ID** | Identificador t\xE9cnico, \xFAnico no Dice Field, usado por f\xF3rmulas, grupos e modificadores. N\xE3o \xE9 o nome que aparece no resumo. |\n| **Rule type** | Mec\xE2nica executada: contagem, cancelamento, conjuntos, combina\xE7\xF5es, total, extremos, sequ\xEAncia, outcomes ou modificador. |\n| **Consume dice** | Remove os dados selecionados do conjunto dispon\xEDvel para as regras seguintes. |\n| **Dice group** | Restringe a regra aos membros do grupo nomeado. Sem essa configura\xE7\xE3o, a regra examina todo o conjunto dispon\xEDvel. |\n| **Die filter** | Aplica filtros adicionais \xE0 regra. Quando tamb\xE9m h\xE1 um grupo, os filtros s\xE3o combinados por interse\xE7\xE3o. |\n| **Visual classification** | Define um r\xF3tulo e uma cor pr\xF3prios para os dados selecionados por essa regra. N\xE3o altera o total num\xE9rico. |\n\nO editor limita cada Dice Field a **12 regras** e **8 grupos nomeados**. IDs de regra e grupo aceitam de 1 a 40 caracteres entre letras, n\xFAmeros, `_` e `-`. Os IDs precisam ser \xFAnicos dentro de suas respectivas cole\xE7\xF5es.\n\n### 3.1 Filtros de dados\n\nFiltros podem restringir os dados pela identidade do dado ou pelo resultado:\n\n| Propriedade | Efeito |\n|---|---|\n| **Minimum value** | Inclui resultados maiores ou iguais ao m\xEDnimo. |\n| **Maximum value** | Inclui resultados menores ou iguais ao m\xE1ximo. |\n| **Die sides** | Inclui dados cuja quantidade de faces (`RolledDie.max`) esteja na lista. Ex.: `6`, `8`, `10`, `20`, `100`. |\n| **Die names** | Inclui dados cujo nome ou nota\xE7\xE3o coincida exatamente, sem diferenciar mai\xFAsculas/min\xFAsculas. Ex.: `d10`. |\n| **Die labels** | Inclui dados cujo label coincida exatamente, sem diferenciar mai\xFAsculas/min\xFAsculas. Labels s\xE3o comuns em pools que distinguem categorias de dados. |\n\nOs limites de valor s\xE3o inteiros entre `-100000` e `100000`; m\xEDnimo n\xE3o pode ser maior que m\xE1ximo. Cada lista de faces, nomes ou labels aceita at\xE9 16 entradas \xFAnicas. Nomes e labels t\xEAm limite de 40 caracteres por entrada.\n\nOs filtros de grupo e de regra s\xE3o cumulativos. Por exemplo, se um grupo cont\xE9m dados rotulados `fire` e `ice`, e a regra restringe `Die labels` a `fire`, somente os dados `fire` daquele grupo entram na regra.\n\n## 4. Tipos de regra\n\n### 4.1 Count successes (`success-count`) \u2014 contar sucessos\n\nTesta cada dado contra uma condi\xE7\xE3o e soma uma quantidade configur\xE1vel para cada dado aprovado.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **When** | Condi\xE7\xE3o aplicada ao valor de cada dado. |\n| **Successes per die** | Quantidade somada por dado que satisfaz a condi\xE7\xE3o. Aceita valores de `1` a `1000` ou uma entrada num\xE9rica din\xE2mica. |\n\nExemplo: um pool de d10 onde cada resultado igual ou superior a 7 vale um sucesso:\n\n```json\n{\n  "id": "successes",\n  "type": "success-count",\n  "consumeDice": false,\n  "when": { "operator": ">=", "value": 7 },\n  "successesPerDie": 1\n}\n```\n\nSe tr\xEAs dados satisfizerem a condi\xE7\xE3o, a regra retorna `3`. O campo `selectedDiceIndices` cont\xE9m os tr\xEAs dados e o `dieTrace` marca cada um como `matched` ou `not-matched`.\n\n### 4.2 Successes and failures (`cancel-successes`) \u2014 sucessos com cancelamento de falhas\n\nConta sucessos e falhas separadamente e calcula um resultado l\xEDquido:\n\n```text\n(success dice \xD7 successesPerSuccess)\n\u2212 (failure dice \xD7 cancelsPerFailure)\n```\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Success when** | Condi\xE7\xE3o para um dado entrar na contagem de sucessos. |\n| **Failure when** | Condi\xE7\xE3o para um dado cancelar sucessos. |\n| **Successes per success** | Peso de cada sucesso. |\n| **Cancels per failure** | Quantidade cancelada por cada falha. |\n\nAs duas condi\xE7\xF5es s\xE3o avaliadas independentemente. Um mesmo dado pode satisfazer ambas e contar dos dois lados. Nesse caso, o rastreamento individual registra `success-and-failure`. O dado f\xEDsico \xE9 selecionado uma vez e, se `consumeDice` estiver ativo, \xE9 consumido uma vez.\n\nExemplo: cada resultado `>= 6` vale `1`; cada `1` cancela `1`:\n\n```json\n{\n  "id": "success-cancel",\n  "type": "cancel-successes",\n  "consumeDice": false,\n  "successWhen": { "operator": ">=", "value": 6 },\n  "failureWhen": { "operator": "=", "value": 1 },\n  "successesPerSuccess": 1,\n  "cancelsPerFailure": 1\n}\n```\n\n### 4.3 Matching sets (`matching-sets`) \u2014 conjuntos de resultados iguais\n\nAgrupa dados que mostram exatamente o mesmo valor. \xC9 a regra usada para pares, trincas e conjuntos maiores.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Dice per set (`matchSize`)** | Quantos dados iguais formam um conjunto. Inteiro de `2` a `20`. |\n| **Matching face (`face`)** | Um valor espec\xEDfico a ser agrupado. `null` significa qualquer resultado repetido. |\n| **Successes per set** | Valor somado por conjunto completo. |\n| **Selection** | Ao escolher entre dados iguais, usa os primeiros ou os \xFAltimos da ordem original da rolagem. |\n| **Maximum groups** | Limita quantos conjuntos completos s\xE3o contabilizados. Omitido significa todos. |\n| **Group order** | Decide quais conjuntos recebem prioridade quando existe um limite. |\n\nExemplo de pares de qualquer valor:\n\n```json\n{\n  "id": "pairs",\n  "type": "matching-sets",\n  "consumeDice": false,\n  "matchSize": 2,\n  "face": null,\n  "successesPerSet": 1,\n  "selection": "first-rolled"\n}\n```\n\nSe os resultados forem `4, 4, 4, 9, 9`, a regra encontra um par de `4` e um par de `9`; o terceiro `4` fica sem par. Os conjuntos s\xE3o disjuntos: um dado n\xE3o pertence a dois conjuntos criados por esta mesma regra.\n\n`face: 10` restringe o agrupamento aos dados que mostram `10`. `face: null` considera todas as faces iguais, mesmo que venham de dados com quantidades de faces diferentes; use **Die sides** se quiser separar d6 de d10, por exemplo.\n\n`selection` escolhe quais c\xF3pias do mesmo valor s\xE3o usadas: `first-rolled` (padr\xE3o) ou `last-rolled`. `groupOrder` controla a ordem dos conjuntos completos: `first-rolled`, `last-rolled`, `highest-value` ou `lowest-value`. Se `maxGroups` for menor que o n\xFAmero encontrado, somente os primeiros conjuntos nessa ordem recebem pontua\xE7\xE3o e sele\xE7\xE3o.\n\n### 4.4 Dice combinations by sum (`sum-combination`) \u2014 combina\xE7\xF5es que atingem uma soma\n\nProcura subconjuntos **sem sobreposi\xE7\xE3o** cuja soma seja exatamente o alvo. \xC9 \xFAtil quando um grupo \xE9 definido por soma, n\xE3o por faces iguais ou sequ\xEAncia.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Target sum** | Soma exata exigida para cada combina\xE7\xE3o. Inteiro de `1` a `100000`. |\n| **Successes per group** | Valor concedido por combina\xE7\xE3o encontrada. |\n| **Selection** | Objetivo para escolher entre v\xE1rias solu\xE7\xF5es: `max-groups`, `fewest-dice`, `most-dice`, `highest-values` ou `lowest-values`. |\n| **Maximum groups** | Limita o n\xFAmero de combina\xE7\xF5es pontuadas. |\n| **Group order** | Ordena os grupos encontrados para aplicar o limite. |\n| **Search budget** | N\xFAmero m\xE1ximo de n\xF3s explorados pela busca combinat\xF3ria. De `100` a `500000`; padr\xE3o `50000`. |\n\nSomente dados com valor positivo e menor ou igual ao alvo podem participar. Dados de valor zero, negativos ou acima do alvo s\xE3o ignorados nesta regra, mesmo que sejam eleg\xEDveis em outras regras.\n\n`max-groups` procura maximizar a quantidade de combina\xE7\xF5es. As demais op\xE7\xF5es funcionam como crit\xE9rios de desempate quando a quantidade de grupos \xE9 igual: usar menos dados, usar mais dados, preferir valores altos ou preferir valores baixos. O resultado cont\xE9m grupos sem sobreposi\xE7\xE3o.\n\nA busca tem or\xE7amento para evitar que pools grandes bloqueiem a interface. Se o limite for atingido antes de provar que a solu\xE7\xE3o \xE9 \xF3tima, o Forge retorna a melhor solu\xE7\xE3o encontrada at\xE9 aquele momento e marca `searchStats.optimal` como `false`. O Roll Log pode indicar que a busca n\xE3o foi \xF3tima. Aumentar o or\xE7amento pode melhorar a busca, mas tamb\xE9m aumenta o custo de processamento.\n\n### 4.5 Total sum / raises (`total-threshold`) \u2014 total e etapas\n\nSoma todos os dados que passaram pelos filtros e concede pontos por limiar e etapas adicionais.\n\n```text\nse total < target:\n    resultado = 0\nsen\xE3o:\n    etapas = 1 + floor((total - target) / step)\n    resultado = etapas \xD7 successesPerStep\n```\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Initial threshold (`target`)** | Total m\xEDnimo para alcan\xE7ar a primeira etapa. Aceita `0` a `100000`. |\n| **Raise step (`step`)** | Intervalo para cada etapa adicional. Deve ser maior que zero. |\n| **Successes per step** | Pontos concedidos por etapa completa. |\n\nExemplo: `target = 10`, `step = 4`, `successesPerStep = 1`:\n\n| Soma dos dados | Resultado |\n|---:|---:|\n| 9 | 0 |\n| 10 | 1 |\n| 13 | 1 |\n| 14 | 2 |\n| 18 | 3 |\n\nTodos os dados considerados contribuem para a soma. O grupo l\xF3gico da regra registra esses dados mesmo quando o total n\xE3o atinge o limiar; entretanto, `selectedDiceIndices` s\xF3 cont\xE9m dados quando pelo menos uma etapa foi atingida. Isso \xE9 intencional: contribuir para uma soma e ser selecionado como sucesso s\xE3o conceitos diferentes.\n\n### 4.6 Highest or lowest die (`highest-lowest`) \u2014 maior ou menor resultado\n\nEscolhe um \xFAnico dado \u2014 o maior ou o menor entre os dados dispon\xEDveis ap\xF3s os filtros \u2014 e testa esse resultado contra uma condi\xE7\xE3o.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Pick** | `highest` ou `lowest`. |\n| **When** | Condi\xE7\xE3o aplicada somente ao dado escolhido. |\n| **Successes** | Pontua\xE7\xE3o concedida se o dado escolhido satisfizer a condi\xE7\xE3o. |\n\nSe houver empate, o primeiro dado encontrado na ordem original vence, pois o desempate usa compara\xE7\xE3o estrita. Se a condi\xE7\xE3o falhar, a regra n\xE3o seleciona nenhum dado e concede zero. Se passar, seleciona apenas o dado escolhido.\n\n### 4.7 Number sequences (`sequence`) \u2014 sequ\xEAncias num\xE9ricas\n\nLocaliza grupos disjuntos de resultados inteiros consecutivos, em ordem crescente ou decrescente.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Sequence length** | Quantos valores consecutivos formam a sequ\xEAncia. Inteiro de `2` a `20`. |\n| **Direction** | `ascending` ou `descending`. |\n| **Successes per sequence** | Pontos concedidos por sequ\xEAncia completa. |\n| **Selection** | Escolhe a primeira ou a \xFAltima ocorr\xEAncia rolada de um valor duplicado. |\n| **Maximum groups** | Limita a quantidade de sequ\xEAncias pontuadas. |\n| **Group order** | Ordena as sequ\xEAncias antes de aplicar o limite. |\n\nUma sequ\xEAncia ascendente de comprimento `3` exige `n`, `n+1` e `n+2`. Os dados precisam existir para cada valor; n\xE3o basta que a soma ou a diferen\xE7a entre extremos seja adequada. Uma sequ\xEAncia usa no m\xE1ximo um dado de cada valor exigido e os grupos encontrados n\xE3o se sobrep\xF5em.\n\n`selection` decide qual dado \xE9 usado quando existem duplicatas de um mesmo valor. `groupOrder` ordena as sequ\xEAncias encontradas para aplicar `maxGroups`.\n\n### 4.8 Critical successes and failures (`critical-outcomes`) \u2014 bandas de outcome\n\nClassifica cada dado em uma de quatro categorias ou como neutro:\n\n- `critical-success`\n- `success`\n- `failure`\n- `critical-failure`\n- `neutral` (quando nenhuma condi\xE7\xE3o corresponde)\n\nCada categoria tem uma condi\xE7\xE3o e um peso:\n\n| Campo | Significado |\n|---|---|\n| **Critical success when** | Condi\xE7\xE3o para sucesso cr\xEDtico. |\n| **Success when** | Condi\xE7\xE3o para sucesso normal. |\n| **Failure when** | Condi\xE7\xE3o para falha normal. |\n| **Critical failure when** | Condi\xE7\xE3o para falha cr\xEDtica. |\n| **Critical successes per die** | Pontos somados por dado cr\xEDtico. |\n| **Successes per die** | Pontos somados por sucesso normal. |\n| **Failure penalty per die** | Penalidade subtra\xEDda por falha normal. |\n| **Critical failure penalty per die** | Penalidade subtra\xEDda por falha cr\xEDtica. |\n| **Outcome priority** | Ordem de preced\xEAncia quando mais de uma condi\xE7\xE3o corresponde ao mesmo dado. |\n\nOs pesos aceitam `0` a `1000`. Um peso zero **n\xE3o desativa a classifica\xE7\xE3o**: o dado continua recebendo outcome no trace, pode ser usado por grupos e pode receber classifica\xE7\xE3o visual; apenas n\xE3o acrescenta nem subtrai pontos.\n\nA ordem padr\xE3o de outcomes \xE9 `critical-success`, `critical-failure`, `success`, `failure`. Quando duas condi\xE7\xF5es correspondem ao mesmo dado, a primeira categoria na lista vence; cada dado recebe no m\xE1ximo uma categoria nesta regra. A prioridade \xE9 uma lista ordenada de categorias, n\xE3o um n\xFAmero.\n\nExemplo de uma escala simples com d10:\n\n```json\n{\n  "id": "outcomes",\n  "type": "critical-outcomes",\n  "consumeDice": false,\n  "criticalSuccessWhen": { "operator": "=", "value": 10 },\n  "successWhen": { "operator": ">=", "value": 7 },\n  "failureWhen": { "operator": "<=", "value": 3 },\n  "criticalFailureWhen": { "operator": "=", "value": 1 },\n  "criticalSuccessesPerDie": 2,\n  "successesPerDie": 1,\n  "failurePenaltyPerDie": 1,\n  "criticalFailurePenaltyPerDie": 2\n}\n```\n\nNeste exemplo, um `1` tamb\xE9m satisfaz `failureWhen`, mas `critical-failure` tem prioridade padr\xE3o maior e ser\xE1 a categoria escolhida. Se voc\xEA mudar a lista de prioridade, altera qual categoria vence em sobreposi\xE7\xE3o.\n\n### 4.9 Result modifier (`result-modifier`) \u2014 modificar resultado ou outcomes anteriores\n\nUm `result-modifier` n\xE3o avalia um conjunto independente de dados. Ele aponta para uma regra anterior e modifica o resultado ou a classifica\xE7\xE3o dessa regra. N\xE3o aceita **Consume dice**, grupo, filtro local ou `Visual classification` pr\xF3pria.\n\nO alvo precisa ser uma regra anterior que n\xE3o seja outro modificador.\n\n#### Modificadores num\xE9ricos\n\n| Opera\xE7\xE3o | Efeito |\n|---|---|\n| `add` | Soma o operando ao resultado atual. |\n| `subtract` | Subtrai o operando. |\n| `multiply` | Multiplica o resultado pelo operando. |\n| `divide` | Divide pelo operando; divis\xE3o por zero \xE9 rejeitada. |\n| `set` | Substitui o resultado pelo operando. |\n| `minimum` | Imp\xF5e um piso: resultado final = maior entre valor atual e operando. |\n| `maximum` | Imp\xF5e um teto: resultado final = menor entre valor atual e operando. |\n| `cancel-result` | Define o resultado-alvo como zero e impede modifica\xE7\xF5es posteriores daquele alvo. |\n\nO valor pode ser fixo, vir do resultado de outra regra anterior ou ser uma express\xE3o num\xE9rica. Um `when` opcional testa o resultado atual do alvo antes de aplicar a mudan\xE7a. Se a condi\xE7\xE3o n\xE3o for atendida, o modificador \xE9 ignorado.\n\nExemplo: garantir pelo menos 1 sucesso quando uma regra `success-count` produzir algum resultado positivo:\n\n```json\n{\n  "id": "minimum-success",\n  "type": "result-modifier",\n  "targetRuleId": "successes",\n  "operation": "minimum",\n  "value": 1,\n  "when": { "operator": ">", "value": 0 }\n}\n```\n\nO detalhe do resultado registra o valor anterior, o novo valor e a regra que aplicou a mudan\xE7a. A diferen\xE7a entre o valor antigo e o novo entra no total l\xEDquido da pipeline; assim, o resultado original n\xE3o \xE9 contado duas vezes. `ruleResult("successes")` ap\xF3s esse modificador passa a retornar o resultado atualizado. O resultado modificado \xE9 limitado a um valor absoluto de `10.000.000` e arredondado para seis casas decimais.\n\n#### Modificadores de outcome\n\nAs opera\xE7\xF5es `convert-outcomes`, `replace-outcomes` e `protect-outcomes` exigem que o alvo seja uma regra `critical-outcomes`.\n\n**Convert outcomes**\n\nConverte uma quantidade especificada de dados de uma categoria para outra. Exige:\n\n- `fromOutcome` e `toOutcome` diferentes;\n- `count` inteiro de `1` a `500`;\n- opcionalmente `when`, que verifica o resultado agregado atual do alvo;\n- opcionalmente `dieWhen`, que filtra os dados pelo valor rolado;\n- `selection` para ordenar candidatos: primeiro/\xFAltimo rolado, maior valor ou menor valor;\n- `priority` de `-100` a `100` para resolver concorr\xEAncia entre convers\xF5es.\n\n**Replace outcomes**\n\nTem o mesmo funcionamento de `convert-outcomes`, mas `count` \xE9 opcional. Sem `count`, tenta substituir todos os dados eleg\xEDveis que correspondam \xE0 categoria de origem.\n\n**Protect outcomes**\n\nMarca as categorias escolhidas como protegidas contra convers\xF5es ou substitui\xE7\xF5es posteriores. Pode filtrar os dados com `dieWhen` e testar o resultado do alvo com `when`. Exige uma ou mais categorias entre `critical-success`, `success`, `failure` e `critical-failure`.\n\nUma classifica\xE7\xE3o protegida n\xE3o pode ser alterada por um modificador posterior. Para convers\xF5es n\xE3o protegidas, uma prioridade maior pode substituir a classifica\xE7\xE3o anterior. Em empate, a convers\xE3o anterior \xE9 preservada; para o mesmo outcome de origem, o c\xF3digo permite substitui\xE7\xE3o com prioridade igual, mas uma classifica\xE7\xE3o j\xE1 convertida por outra origem exige prioridade estritamente maior.\n\n> [!note] Tr\xEAs propriedades diferentes chamadas \u201Cpriority\u201D\n> 1. `critical-outcomes.priority`: **ordem das categorias** ao classificar um dado inicialmente.\n> 2. `result-modifier.priority`: prioridade num\xE9rica de uma convers\xE3o/substitui\xE7\xE3o de outcome.\n> 3. `visualClassification.priority`: prioridade num\xE9rica para escolher a **cor/r\xF3tulo visual** se v\xE1rias classifica\xE7\xF5es forem aplic\xE1veis ao mesmo dado.\n>\n> Elas n\xE3o s\xE3o intercambi\xE1veis e n\xE3o alteram umas \xE0s outras.\n\n## 5. Grupos nomeados\n\nUm **grupo nomeado** \xE9 um subconjunto reutiliz\xE1vel dos dados de uma rolagem. Uma regra pode ser limitada a um grupo, e uma express\xE3o pode consultar contagem, soma, m\xE9dia, mediana, m\xEDnimo, m\xE1ximo e interse\xE7\xF5es de grupos.\n\nCada Dice Field aceita at\xE9 **8 grupos**. Um grupo tem:\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **ID** | Identificador t\xE9cnico \xFAnico, usado nas express\xF5es. |\n| **Name** | Nome de exibi\xE7\xE3o, at\xE9 40 caracteres e \xFAnico sem diferenciar mai\xFAsculas/min\xFAsculas. |\n| **Filter** | Filtro est\xE1tico de dados. |\n| **Result condition** | Condi\xE7\xE3o din\xE2mica avaliada para cada valor. |\n| **Source** | Pertencimento derivado de uma regra anterior ou de outro grupo. |\n| **Expression** | Express\xE3o booleana avaliada separadamente para cada dado. |\n\nPelo menos um entre `filter`, `resultCondition`, `source` ou `expression` precisa restringir o grupo. Um `filter` vazio (`{}`) \xE9 v\xE1lido quando outra propriedade din\xE2mica est\xE1 configurada.\n\n### 5.1 Como os crit\xE9rios do grupo se combinam\n\nQuando v\xE1rias propriedades est\xE3o configuradas, todas precisam aprovar o dado. A l\xF3gica geral \xE9 **AND**:\n\n```text\nmembros iniciais dispon\xEDveis\n  \u2192 Filter\n  \u2192 Source\n  \u2192 Result condition\n  \u2192 Expression\n  = membros do grupo\n```\n\n- `Filter` restringe por valor, lados, nome ou label.\n- `Source` restringe por proced\xEAncia em uma regra ou em outros grupos.\n- `Result condition` compara o resultado num\xE9rico do dado.\n- `Expression` executa a express\xE3o segura por dado.\n\nUma regra que referencia `groupId` recebe apenas os membros que sobreviveram a todos esses filtros, al\xE9m do `dieFilter` local da pr\xF3pria regra.\n\nGrupos s\xE3o avaliados no contexto do pipeline no instante em que a regra \xE9 executada. Por isso, um dado consumido por uma regra anterior n\xE3o volta a aparecer em um grupo usado por uma regra posterior.\n\n### 5.2 Result condition\n\n`resultCondition` \xE9 uma compara\xE7\xE3o ou um grupo de compara\xE7\xF5es contra o valor rolado de cada dado. Os operadores s\xE3o `=`, `<`, `<=`, `>` e `>=`.\n\nVoc\xEA pode combinar de 2 a 8 compara\xE7\xF5es usando:\n\n- `all`: todas devem ser verdadeiras (AND);\n- `any`: pelo menos uma deve ser verdadeira (OR).\n\nExemplo: incluir resultados de 5 a 8:\n\n```json\n{\n  "join": "all",\n  "conditions": [\n    { "operator": ">=", "value": 5 },\n    { "operator": "<=", "value": 8 }\n  ]\n}\n```\n\n### 5.3 Source: grupos derivados de regras e grupos\n\n`source` pode ser uma cl\xE1usula \xFAnica, refer\xEAncia a grupo ou uma \xE1rvore de cl\xE1usulas `all`/`any`.\n\nModos de cl\xE1usula:\n\n| Mode | Inclui o dado quando\u2026 |\n|---|---|\n| `selected` | A regra anterior selecionou aquele dado. |\n| `not-selected` | O dado estava no escopo da regra anterior, mas n\xE3o foi selecionado por ela. |\n| `die-outcome` | O trace da regra anterior atribuiu ao dado um dos outcomes listados. |\n| `rule-result` | O dado estava no escopo da regra e o resultado agregado da regra satisfaz a condi\xE7\xE3o. |\n\nExemplo: selecionar os dados que foram classificados como falha por uma regra de outcomes:\n\n```json\n{\n  "ruleId": "outcomes",\n  "mode": "die-outcome",\n  "outcomes": ["failure", "critical-failure"]\n}\n```\n\nExemplo: combinar duas fontes com AND:\n\n```json\n{\n  "join": "all",\n  "clauses": [\n    { "ruleId": "successes", "mode": "selected" },\n    { "groupId": "red-dice" }\n  ]\n}\n```\n\nO exemplo s\xF3 inclui dados que foram selecionados pela regra `successes` **e** pertencem ao grupo `red-dice`. Troque `all` por `any` para incluir dados que atendam a qualquer uma das duas fontes.\n\nAs \xE1rvores podem ser aninhadas, mas h\xE1 limites de seguran\xE7a: profundidade m\xE1xima `4`, at\xE9 `32` n\xF3s e de `2` a `8` cl\xE1usulas por n\xF3 composto. Ciclos entre grupos s\xE3o rejeitados. Um grupo pode referenciar outro grupo; refer\xEAncias circulares n\xE3o s\xE3o aceitas.\n\n### 5.4 Expression: pertin\xEAncia calculada por dado\n\nA express\xE3o de grupo \xE9 avaliada uma vez para cada dado candidato. Ela precisa resultar em `true` ou `false`. Um n\xFAmero isolado, texto ou express\xE3o inv\xE1lida n\xE3o cria pertin\xEAncia.\n\nExemplo: grupo com dados de valor 10 rotulados `hunger`:\n\n```text\ndie.value == 10 && die.label == "hunger"\n```\n\nExemplo: dados selecionados por uma regra anterior que tamb\xE9m perten\xE7am a um grupo:\n\n```text\nruleSelected("successes") && groupContains("special-dice")\n```\n\nAs express\xF5es de pertin\xEAncia n\xE3o podem usar `groupOutcomeCount` ou `groupOutcomeScore`; esses helpers s\xE3o destinados a entradas num\xE9ricas agregadas. As refer\xEAncias a regras precisam apontar para regras anteriores.\n\n### 5.5 Grupos podem se sobrepor\n\nUm dado pode pertencer a v\xE1rios grupos. Isso \xE9 permitido e \xFAtil para construir classifica\xE7\xF5es compostas. O consumo, entretanto, n\xE3o \xE9 independente por grupo: consumir o dado em uma regra remove-o do pipeline inteiro.\n\n## 6. Linguagem de express\xF5es Post-Roll\n\nO Forge usa um interpretador aritm\xE9tico/booleano pr\xF3prio, com fun\xE7\xF5es permitidas explicitamente. N\xE3o \xE9 JavaScript e n\xE3o executa c\xF3digo arbitr\xE1rio. N\xE3o existem acesso a `window`, objetos globais, atribui\xE7\xF5es, loops, chamadas arbitr\xE1rias ou navega\xE7\xE3o livre por propriedades.\n\nExistem dois contextos importantes:\n\n1. **Express\xE3o de pertin\xEAncia do grupo:** avaliada para cada dado e, por isso, tem acesso a `die.*`, `ruleSelected`, `ruleOutcome`, `ruleGroupCount` e `groupContains`.\n2. **Entrada num\xE9rica din\xE2mica:** calculada uma vez como n\xFAmero agregado, sem um dado atual. Pode consultar resultados, Fields num\xE9ricos e estat\xEDsticas de grupos, mas n\xE3o pode usar vari\xE1veis ou helpers que dependem de um dado individual.\n\nAs express\xF5es aceitam at\xE9 **500 caracteres** e **256 tokens**. Valores intermedi\xE1rios devem ser finitos e n\xE3o podem ultrapassar o limite absoluto `1.000.000.000`. A entrada num\xE9rica final deve respeitar o intervalo espec\xEDfico daquele par\xE2metro.\n\n### 6.1 Literais e operadores\n\n| Categoria | Sintaxe |\n|---|---|\n| N\xFAmeros | `10`, `2.5`, `.5` |\n| Booleanos | `true`, `false` |\n| Texto | `"hunger"` ou `\'hunger\'` |\n| Par\xEAnteses | `(a + b) * 2` |\n| Un\xE1rios | `+a`, `-a`, `!a` |\n| Aritm\xE9ticos | `+`, `-`, `*`, `/`, `%` |\n| Compara\xE7\xE3o | `>`, `>=`, `<`, `<=` |\n| Igualdade estrita | `==`, `!=` |\n| L\xF3gica | `&&`, `||` |\n| Condicional | `condi\xE7\xE3o ? valorSeVerdadeiro : valorSeFalso` |\n\nCompara\xE7\xF5es de ordem exigem dois n\xFAmeros. `==` e `!=` exigem tipos iguais e comparam valores estritamente. Portanto, `10 == "10"` n\xE3o \xE9 verdadeiro.\n\nPara l\xF3gica, `true` e n\xFAmeros diferentes de zero s\xE3o considerados verdadeiros. `false` e `0` s\xE3o falsos. Strings n\xE3o contam como verdadeiras em um teste l\xF3gico; use compara\xE7\xF5es expl\xEDcitas como `die.label == "hunger"`. Os nomes das fun\xE7\xF5es s\xE3o interpretados sem diferenciar mai\xFAsculas/min\xFAsculas, mas IDs e keys passados como argumentos s\xE3o consultados exatamente como escritos. O interpretador avalia os dois lados de `&&`/`||` e os dois ramos de uma express\xE3o tern\xE1ria antes de escolher o resultado; n\xE3o use esses operadores como prote\xE7\xE3o para esconder uma refer\xEAncia inv\xE1lida em um dos ramos.\n\nDivis\xE3o ou resto por zero invalida a express\xE3o. Resultados n\xE3o finitos, refer\xEAncias desconhecidas, tipos incompat\xEDveis ou estouro de limite fazem a avalia\xE7\xE3o ficar indispon\xEDvel. A express\xE3o n\xE3o \xE9 interpretada parcialmente.\n\n### 6.2 Vari\xE1veis `die.*` (somente por dado)\n\nEstas vari\xE1veis s\xF3 existem nas express\xF5es de pertin\xEAncia de grupos:\n\n| Vari\xE1vel | Valor |\n|---|---|\n| `die.value` | Valor num\xE9rico rolado. |\n| `die.index` | \xCDndice zero-based do dado no resultado original completo. |\n| `die.sides` | Quantidade de faces (`die.max`). |\n| `die.max` | M\xE1ximo do dado (`RolledDie.max`). |\n| `die.min` | M\xEDnimo do dado; usa `1` quando n\xE3o houver m\xEDnimo expl\xEDcito. |\n| `die.label` | Label do dado; string vazia quando ausente. |\n| `die.name` | Nome do dado; se n\xE3o existir, usa sua nota\xE7\xE3o (como `d10`). |\n\nExemplos:\n\n```text\ndie.value >= 8\n```\n\n```text\ndie.sides == 20 && die.value == die.max\n```\n\n```text\ndie.label == "fire" || die.label == "ice"\n```\n\nLabels usados em express\xF5es de igualdade s\xE3o sens\xEDveis a mai\xFAsculas/min\xFAsculas. J\xE1 os filtros de labels e `ruleGroupCount` comparam labels sem diferenciar caixa.\n\n### 6.3 `fieldValue("field-key")`\n\nL\xEA o valor num\xE9rico exibido de um Field Number/Rating da ficha, usando a **key exata** do Field:\n\n```text\nfieldValue("difficulty")\n```\n\nN\xE3o use o label vis\xEDvel, aliases ou a key de outro Field. A compara\xE7\xE3o \xE9 por key exata. O valor \xE9 capturado no contexto da rolagem; n\xE3o \xE9 uma leitura ao vivo que muda durante o pipeline.\n\nSe o Field estiver vazio, n\xE3o num\xE9rico ou n\xE3o puder ser resolvido, `fieldValue` retorna valor indispon\xEDvel (`null`) e uma express\xE3o que dependa dele n\xE3o consegue produzir resultado. Nesta vers\xE3o, um fallback num\xE9rico ativo de **WhenEmpty** tamb\xE9m \xE9 considerado quando se aplica de forma inequ\xEDvoca ao Number/Rating; o fallback \xE9 apenas uma entrada de c\xE1lculo e n\xE3o \xE9 gravado no Field. Um valor real preenchido sempre prevalece.\n\n### 6.4 Fun\xE7\xF5es que consultam regras anteriores\n\nTodas as fun\xE7\xF5es abaixo usam o ID exato da regra. Elas s\xF3 podem consultar regras anteriores.\n\n| Fun\xE7\xE3o | Contexto | Retorno |\n|---|---|---|\n| `ruleResult("id")` | Ambos | Resultado num\xE9rico agregado da regra, incluindo modificadores anteriores aplicados a ela. |\n| `ruleSelected("id")` | Por dado | `true` se o dado atual est\xE1 em `selectedDiceIndices` da regra. |\n| `ruleConsumed("id")` | Por dado | `true` se o dado atual foi consumido por aquela regra. |\n| `ruleSelectedCount("id")` | Ambos | Quantidade de dados selecionados pela regra. |\n| `ruleConsumedCount("id")` | Ambos | Quantidade de dados consumidos. |\n| `ruleRemainingCount("id")` | Ambos | Quantidade de dados dispon\xEDveis depois da regra. |\n| `ruleInputCount("id")` | Ambos | Quantidade de dados dispon\xEDveis antes da regra. |\n| `ruleOutcome("id", "outcome")` | Por dado | `true` se o trace da regra atribuiu o outcome indicado ao dado atual. |\n| `ruleGroupCount("id", "label")` | Por dado | Quantidade de dados com aquele label no mesmo conjunto da regra `matching-sets` que cont\xE9m o dado atual. |\n\n`ruleGroupCount` exige uma regra anterior do tipo `matching-sets`. Se o dado atual n\xE3o pertencer a nenhum conjunto daquela regra, a fun\xE7\xE3o retorna `0`. O label \xE9 comparado sem diferenciar mai\xFAsculas/min\xFAsculas.\n\nOutcomes aceitos por `ruleOutcome`:\n\n`filtered-out`, `neutral`, `matched`, `not-matched`, `success`, `failure`, `success-and-failure`, `grouped`, `not-grouped`, `not-selected`, `selected`, `below-threshold`, `critical-success`, `critical-failure`, `group-excluded`, `group-condition-excluded`, `group-source-excluded` e `group-expression-excluded`.\n\nExemplo: um dado est\xE1 em uma regra anterior de sucessos e tamb\xE9m n\xE3o foi consumido:\n\n```text\nruleSelected("successes") && !ruleConsumed("successes")\n```\n\nExemplo: classificar os dados que est\xE3o em um par e que compartilham o par com pelo menos um dado marcado como `hunger`:\n\n```text\nruleSelected("matching-pairs") && ruleGroupCount("matching-pairs", "hunger") > 0\n```\n\n`ruleGroupCount` olha somente o conjunto espec\xEDfico que cont\xE9m o dado atual; n\xE3o conta labels em todos os pares da rolagem.\n\n### 6.5 Fun\xE7\xF5es de grupos\n\nAs fun\xE7\xF5es abaixo consultam os membros do grupo indicado por ID. Elas usam os dados dispon\xEDveis no est\xE1gio atual do pipeline.\n\n| Fun\xE7\xE3o | Retorno |\n|---|---|\n| `groupCount("id")` | Quantidade de dados no grupo. |\n| `groupSum("id")` | Soma dos valores. |\n| `groupAvg("id")` / `groupAverage("id")` | M\xE9dia aritm\xE9tica. |\n| `groupMedian("id")` | Mediana; m\xE9dia dos dois valores centrais quando a quantidade \xE9 par. |\n| `groupMin("id")` | Menor valor. |\n| `groupMax("id")` | Maior valor. |\n| `groupContains("id")` | Por dado: `true` se o dado atual pertence ao grupo. |\n\nQuando um grupo est\xE1 vazio, count e sum retornam `0`; m\xE9dia, mediana, m\xEDnimo e m\xE1ximo ficam indispon\xEDveis (`null`). `groupContains` \xE9 falso se o dado atual n\xE3o pertence ao grupo.\n\nExemplo: o grupo precisa conter pelo menos dois dados e soma m\xEDnima 15:\n\n```text\ngroupCount("special") >= 2 && groupSum("special") >= 15\n```\n\n### 6.6 Opera\xE7\xF5es entre grupos\n\nEstas fun\xE7\xF5es calculam opera\xE7\xF5es de conjuntos usando os \xEDndices originais dos dados. Se o mesmo dado pertence a ambos os grupos, \xE9 contado uma vez na uni\xE3o.\n\n| Fun\xE7\xE3o | Significado |\n|---|---|\n| `groupIntersectionCount("A", "B")` | Quantidade de dados presentes em A e B. |\n| `groupUnionCount("A", "B")` | Quantidade de dados presentes em A ou B, sem duplicar. |\n| `groupDifferenceCount("A", "B")` | Quantidade de dados em A que n\xE3o est\xE3o em B. |\n| `groupSymmetricDifferenceCount("A", "B")` | Quantidade de dados em somente um dos grupos. |\n| `groupIntersectionSum("A", "B")` | Soma dos valores da interse\xE7\xE3o. |\n| `groupUnionSum("A", "B")` | Soma dos valores da uni\xE3o sem duplicatas. |\n| `groupDifferenceSum("A", "B")` | Soma dos valores que est\xE3o em A, mas n\xE3o em B. |\n\nExemplo: detectar pelo menos um dado que perten\xE7a a `red` e `successes`:\n\n```text\ngroupIntersectionCount("red", "successes") > 0\n```\n\nN\xE3o existe helper de soma para diferen\xE7a sim\xE9trica; use as contagens dispon\xEDveis ou crie grupos intermedi\xE1rios que representem a opera\xE7\xE3o necess\xE1ria.\n\n### 6.7 Outcomes agregados de grupos\n\nEstes helpers s\xE3o adequados a **entradas num\xE9ricas din\xE2micas** (os par\xE2metros que aceitam `Formula`). Eles consultam um grupo e uma regra anterior `critical-outcomes`:\n\n| Fun\xE7\xE3o | Retorno |\n|---|---|\n| `groupOutcomeCount("group-id", "outcome-rule-id", "success")` | Quantidade de membros do grupo com o outcome especificado. |\n| `groupOutcomeScore("group-id", "outcome-rule-id")` | Soma dos pesos de outcome dos membros do grupo. |\n\nOutcomes permitidos: `critical-success`, `critical-failure`, `success`, `failure`. O ID passado como segundo argumento precisa apontar para uma regra anterior `critical-outcomes` que forne\xE7a `outcomeValues`.\n\nExemplo de par\xE2metro num\xE9rico que concede 2 por sucesso no grupo:\n\n```text\ngroupOutcomeCount("targets", "outcomes", "success") * 2\n```\n\nEsses dois helpers n\xE3o s\xE3o aceitos na express\xE3o booleana de pertin\xEAncia de grupo; use-os em um campo num\xE9rico din\xE2mico.\n\n### 6.8 Fun\xE7\xF5es matem\xE1ticas\n\n`floor(x)`, `ceil(x)`, `round(x)`, `abs(x)`, `min(a, b, ...)` e `max(a, b, ...)` s\xE3o aceitas. `floor`, `ceil`, `round` e `abs` recebem exatamente um n\xFAmero; `min` e `max` recebem um ou mais n\xFAmeros.\n\nExemplo:\n\n```text\nmax(0, groupSum("pool") - fieldValue("penalty"))\n```\n\n## 7. Entradas num\xE9ricas din\xE2micas\n\nMuitos par\xE2metros de Post-Roll podem receber mais do que um n\xFAmero fixo. A estrutura de entrada num\xE9rica aceita tr\xEAs formatos:\n\n```json\n5\n```\n\n```json\n{ "ruleResult": "successes" }\n```\n\n```json\n{ "expression": "groupCount(\\"special\\") + 1" }\n```\n\n- N\xFAmero fixo: valor literal dentro do intervalo e tipo exigidos pelo par\xE2metro.\n- Resultado de regra: l\xEA o `successes` de uma regra anterior.\n- Expression: calcula um n\xFAmero usando helpers agregados de regra/grupo e `fieldValue()`.\n\nEntradas num\xE9ricas din\xE2micas n\xE3o t\xEAm um `die` atual. Portanto, `die.value`, `ruleSelected`, `ruleConsumed`, `ruleOutcome`, `ruleGroupCount` e `groupContains` n\xE3o podem ser usados nelas. Esses helpers precisam de contexto por dado. O editor valida as refer\xEAncias e rejeita IDs de regras que ainda n\xE3o foram declarados antes.\n\nAlguns par\xE2metros exigem inteiros (por exemplo, quantidade de dados por conjunto, face espec\xEDfica, quantidade de grupos e comprimento de sequ\xEAncia). Outros aceitam decimais. A faixa tamb\xE9m depende do par\xE2metro; consulte a tabela do tipo de regra.\n\n## 8. Classifica\xE7\xE3o visual personalizada\n\nUma regra que seleciona dados pode definir `Visual classification`: um label livre e uma cor hexadecimal. Isso separa a apresenta\xE7\xE3o visual da terminologia do sistema de RPG.\n\n```json\n"visualClassification": {\n  "label": "Special result",\n  "color": "#09DB06",\n  "priority": 20\n}\n```\n\n| Propriedade | Limites e comportamento |\n|---|---|\n| `label` | Texto n\xE3o vazio, de 1 a 40 caracteres. |\n| `color` | Cor hexadecimal `#RRGGBB`. |\n| `priority` | Inteiro de `-100` a `100`; padr\xE3o `0`. |\n| `outcomes` | Opcional; um ou mais entre `critical-success`, `critical-failure`, `success`, `failure`. |\n\nQuando `outcomes` n\xE3o \xE9 informado, a cor se aplica aos dados selecionados pela regra (`selectedDiceIndices`). Quando `outcomes` \xE9 informado, a classifica\xE7\xE3o considera os outcomes correspondentes no trace da regra. Para uma regra de pares ou sequ\xEAncias, normalmente omita `outcomes`, pois ela registra `grouped` em vez de uma categoria universal de outcome.\n\nSe mais de uma regra atribuir classifica\xE7\xE3o ao mesmo dado:\n\n1. vence a classifica\xE7\xE3o com maior prioridade num\xE9rica;\n2. se houver empate, vence a primeira regra na ordem de `postRollRules`.\n\nA prioridade padr\xE3o `0` \xE9 usada quando o campo n\xE3o existe. Essa prioridade afeta somente r\xF3tulo/cor visual; n\xE3o muda sucessos, consumo ou classifica\xE7\xE3o num\xE9rica. `result-modifier.priority` \xE9 outro recurso, independente. A propriedade `outcomes` s\xF3 funciona quando a regra produz no trace uma das quatro categorias listadas; `critical-outcomes` e `cancel-successes` podem produzi-las. Uma regra `success-count` usa `matched`/`not-matched`, e uma regra de pares usa `grouped`/`not-grouped`; nesses tipos, deixe `outcomes` omitido para colorir os dados selecionados.\n\nA propriedade antiga `visualOutcome` (`messy`, `clean`, `bestial`) \xE9 mantida apenas para compatibilidade com Templates antigos. Para Templates novos, use `visualClassification`.\n\n## 9. Presets reutiliz\xE1veis\n\nO editor oferece presets gen\xE9ricos como ponto de partida. Entre os presets internos est\xE3o:\n\n- **Success Pool:** conta dados acima de um limiar.\n- **Successes with Failure Cancellation:** conta sucessos e subtrai falhas.\n- **Critical Outcome Bands:** classifica resultados cr\xEDticos, sucessos e falhas.\n- **Matching Pairs / Matching Triples:** encontra resultados repetidos.\n- **Sum-to-Target Groups:** procura combina\xE7\xF5es cuja soma atinge um alvo.\n- **Threshold Steps:** calcula total e etapas.\n- **Highest Result / Lowest Result:** testa apenas o maior ou menor dado.\n- **Ascending Sequence / Descending Sequence:** encontra sequ\xEAncias consecutivas.\n- **Two-stage Success Pool:** consome dados em uma etapa e avalia o restante em outra.\n\nVoc\xEA pode salvar uma configura\xE7\xE3o do Field como preset pr\xF3prio e reutiliz\xE1-la em outro Dice Field. O Template pode armazenar at\xE9 **30 presets**. Um preset salvo inclui as regras e os grupos usados por elas.\n\n> [!warning] Aplicar um preset substitui a configura\xE7\xE3o atual\n> Ao aplicar um preset, o Forge substitui `postRollRules` e `postRollGroups` do Dice Field selecionado. Salve a configura\xE7\xE3o atual como preset antes de substitu\xED-la se quiser preserv\xE1-la.\n\n## 10. Estrutura JSON de refer\xEAncia\n\nUm exemplo reduzido com contagem de sucessos, agrupamento de pares e duas classifica\xE7\xF5es calculadas:\n\n```json\n{\n  "key": "test_roll",\n  "label": "Test Roll",\n  "type": "dice",\n  "diceFormula": "4d10",\n  "postRollRules": [\n    {\n      "id": "successes",\n      "type": "success-count",\n      "consumeDice": false,\n      "when": { "operator": ">=", "value": 6 },\n      "successesPerDie": 1\n    },\n    {\n      "id": "pairs",\n      "type": "matching-sets",\n      "consumeDice": false,\n      "matchSize": 2,\n      "face": null,\n      "successesPerSet": 2,\n      "visualClassification": {\n        "label": "Matching pair",\n        "color": "#2563EB",\n        "priority": 0\n      }\n    }\n  ],\n  "postRollGroups": [\n    {\n      "id": "high-pairs",\n      "name": "High pairs",\n      "filter": {},\n      "expression": "die.value >= 8 && ruleSelected(\\"pairs\\")"\n    }\n  ]\n}\n```\n\nA regra `pairs` usa `face: null` e `matchSize: 2`, ent\xE3o agrupa quaisquer dois dados de mesmo valor. O grupo `high-pairs` cont\xE9m os dados de valor `8` ou maior que tamb\xE9m foram selecionados pela regra de pares. Observe que o ID da regra \xE9 `pairs`, e o ID do grupo \xE9 `high-pairs`; express\xF5es precisam usar esses IDs exatamente.\n\n### 10.1 Exemplo de classifica\xE7\xE3o por composi\xE7\xE3o do par\n\nSuponha que os dados possuam labels `normal` e `hunger`. Depois de criar uma regra anterior `matching-pairs`, duas express\xF5es podem separar os dados do par conforme exista ou n\xE3o algum dado `hunger` naquele mesmo par:\n\n**Par que cont\xE9m pelo menos um dado `hunger`:**\n\n```text\ndie.value == 10 &&\nruleSelected("matching-pairs") &&\nruleGroupCount("matching-pairs", "hunger") > 0\n```\n\n**Par sem dados `hunger`:**\n\n```text\ndie.value == 10 &&\nruleSelected("matching-pairs") &&\nruleGroupCount("matching-pairs", "hunger") == 0\n```\n\nAs duas express\xF5es classificam os dois dados do par, n\xE3o apenas o dado que cont\xE9m o label `hunger`. Elas n\xE3o decidem se o par \xE9 um cr\xEDtico bem-sucedido: para exigir um total de sucessos m\xEDnimo, acrescente uma compara\xE7\xE3o com `ruleResult()` e `fieldValue()` \xE0 express\xE3o.\n\n## 11. Roll Log e diagn\xF3stico\n\nCada regra produz uma trilha com:\n\n- ID e tipo;\n- descri\xE7\xE3o resumida (`detail`);\n- valor num\xE9rico produzido (`successes`);\n- quantidade de dados recebidos (`inputDice`);\n- quantidade considerada ap\xF3s grupo e filtros;\n- dados selecionados e consumidos;\n- quantidade restante para a pr\xF3xima regra;\n- grupos l\xF3gicos e os \xEDndices dos dados que os comp\xF5em;\n- rastreamento individual (`dieTrace`);\n- contadores de outcomes, pesos e modifica\xE7\xF5es, quando aplic\xE1vel;\n- estat\xEDsticas da busca para combina\xE7\xF5es por soma.\n\nO `dieTrace` registra um outcome por dado para aquela regra, al\xE9m de um motivo curto. Outcomes poss\xEDveis:\n\n| Trace | Interpreta\xE7\xE3o geral |\n|---|---|\n| `filtered-out` | Exclu\xEDdo pelo filtro local da regra. |\n| `neutral` | N\xE3o recebeu outcome de sucesso/falha na regra. |\n| `matched` / `not-matched` | Satisfez ou n\xE3o a condi\xE7\xE3o de `success-count`. |\n| `success` / `failure` | Satisfez a condi\xE7\xE3o de sucesso ou falha. |\n| `success-and-failure` | Satisfez as duas condi\xE7\xF5es de `cancel-successes`. |\n| `grouped` / `not-grouped` | Entrou ou n\xE3o em um conjunto, combina\xE7\xE3o ou sequ\xEAncia selecionada. |\n| `not-selected` | Estava no escopo, mas n\xE3o foi escolhido. |\n| `selected` | Foi escolhido por uma regra agregada/extremo. |\n| `below-threshold` | Contribuiu para um total que n\xE3o atingiu o limiar. |\n| `critical-success` / `critical-failure` | Outcome atribu\xEDdo por `critical-outcomes`. |\n| `group-excluded` | N\xE3o passou pelo filtro do grupo. |\n| `group-source-excluded` | N\xE3o passou pela fonte de pertencimento do grupo. |\n| `group-condition-excluded` | N\xE3o passou por `resultCondition` do grupo. |\n| `group-expression-excluded` | N\xE3o passou pela express\xE3o do grupo. |\n\nO trace \xE9 relativo a uma regra; o mesmo dado pode ser `grouped` em uma regra e `critical-success` em outra.\n\n### Problemas comuns\n\n| Sintoma | Verifica\xE7\xF5es |\n|---|---|\n| A regra retorna zero | Confirme a condi\xE7\xE3o, o filtro, o grupo selecionado e se dados anteriores consumiram os candidatos. |\n| Uma f\xF3rmula n\xE3o consegue ler uma regra | Confirme que a regra referenciada aparece antes e use o ID, n\xE3o o nome. |\n| `fieldValue()` n\xE3o funciona | Use a key exata de um Number/Rating num\xE9rico; um Field vazio sem WhenEmpty num\xE9rico resolv\xEDvel n\xE3o vira zero. |\n| `ruleSelected()` retorna falso | O helper verifica sele\xE7\xE3o individual da regra anterior; n\xE3o significa apenas que a regra teve resultado positivo. |\n| `ruleGroupCount()` retorna zero | O dado atual precisa pertencer a um conjunto da regra `matching-sets`; o label \xE9 contado somente nesse conjunto. |\n| Os pares aparecem, mas a cor n\xE3o | Verifique se a regra de pares seleciona esses dados e se a classifica\xE7\xE3o est\xE1 configurada nessa regra ou numa regra posterior que tamb\xE9m os seleciona. Confira prioridade e `outcomes`. |\n| Um dado some das regras seguintes | Confira `consumeDice` nas regras anteriores. |\n| O grupo est\xE1 vazio | Verifique Filter, Source, Result condition e Expression; todos s\xE3o combinados por AND. |\n| A regra \xE9 ignorada | Verifique par\xE2metros num\xE9ricos, inteiro exigido, divis\xE3o por zero, refer\xEAncia a regra posterior ou condi\xE7\xE3o que n\xE3o foi atendida. |\n| A busca por soma n\xE3o encontra o melhor conjunto | Veja `searchStats.optimal`; se for `false`, o or\xE7amento foi atingido antes de provar a solu\xE7\xE3o \xF3tima. |\n| Um modificador de outcome n\xE3o altera o dado | Confirme que o alvo \xE9 `critical-outcomes`, que o dado corresponde ao outcome de origem, n\xE3o est\xE1 protegido e a prioridade permite a mudan\xE7a. |\n\n## 12. Limites e valida\xE7\xE3o\n\n| Recurso | Limite |\n|---|---:|\n| Regras por Dice Field | 12 |\n| Grupos nomeados por Dice Field | 8 |\n| Presets por Template | 30 |\n| ID de regra/grupo | 1\u201340 caracteres; letras, n\xFAmeros, `_`, `-` |\n| Nome de grupo | 1\u201340 caracteres; \xFAnico sem diferenciar caixa |\n| Condi\xE7\xF5es em um grupo `all`/`any` | 2\u20138 |\n| Cl\xE1usulas em um n\xF3 `source` composto | 2\u20138 |\n| Profundidade m\xE1xima do `source` | 4 |\n| N\xF3s m\xE1ximos no `source` | 32 |\n| Express\xE3o Post-Roll | 500 caracteres |\n| Tokens por express\xE3o | 256 |\n| Resultado intermedi\xE1rio de express\xE3o | valor absoluto at\xE9 1.000.000.000 |\n| Comprimento de matching set | 2\u201320 dados |\n| Tamanho de sequ\xEAncia | 2\u201320 valores |\n| M\xE1ximo de grupos pontuados por regra | 1\u2013500 |\n| Search budget de soma | 100\u2013500.000 n\xF3s; padr\xE3o 50.000 |\n| Prioridade visual | inteiro de -100 a 100; padr\xE3o 0 |\n| Peso de sucesso/penalidade | 0\u20131000 |\n\nO Forge valida os dados antes de executar. Entre os motivos para uma configura\xE7\xE3o inv\xE1lida est\xE3o IDs duplicados, grupo inexistente, refer\xEAncia circular entre grupos, regra consultando uma regra futura, refer\xEAncia a outcome em regra que n\xE3o seja `critical-outcomes`, opera\xE7\xE3o incompat\xEDvel com o tipo de alvo, filtro malformado ou entrada num\xE9rica fora da faixa.\n\nTemplates antigos sem `postRollRules` ou `postRollGroups` continuam sem essas regras; ambas as propriedades s\xE3o opcionais. A propriedade legada `visualOutcome` \xE9 lida para compatibilidade, mas novos Templates devem usar `visualClassification`.\n\n## 13. Recomenda\xE7\xF5es de arquitetura\n\n- Comece com uma regra por fun\xE7\xE3o: contagem, agrupamento, outcomes e modificadores.\n- D\xEA IDs curtos e sem\xE2nticos: `successes`, `matching-pairs`, `outcomes`, `difficulty-adjustment`.\n- N\xE3o use o nome vis\xEDvel do grupo em express\xF5es; use o ID copiado do editor.\n- Mantenha `consumeDice` desativado at\xE9 ter certeza de que regras posteriores n\xE3o precisam daqueles dados.\n- Use grupos nomeados para centralizar crit\xE9rios compartilhados, em vez de copiar express\xF5es longas em v\xE1rias regras.\n- Use express\xF5es de grupo para l\xF3gica por dado; use entradas num\xE9ricas din\xE2micas para c\xE1lculos agregados.\n- Separe classifica\xE7\xE3o mec\xE2nica (`critical-outcomes`) de apresenta\xE7\xE3o (`visualClassification`) sempre que poss\xEDvel.\n- D\xEA prioridades visuais diferentes somente quando duas classifica\xE7\xF5es realmente puderem atingir o mesmo dado.\n- Salve configura\xE7\xF5es reutiliz\xE1veis como presets antes de aplic\xE1-las a v\xE1rios Dice Fields.\n- Teste com resultados simples e previs\xEDveis (por exemplo, dois dados com valores conhecidos) antes de testar pools grandes e f\xF3rmulas complexas.\n\n## Refer\xEAncias relacionadas\n\n- [[25 - F\xF3rmulas em Number e Rating]] \u2014 f\xF3rmulas de Fields e refer\xEAncias num\xE9ricas.\n- [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 Checkboxes como entradas de f\xF3rmulas.\n- [[27 - Dice Fields e Set Dice]] \u2014 constru\xE7\xE3o da f\xF3rmula e origem dos dados.\n- [[28 - Counters]] \u2014 valores din\xE2micos de recursos e usos.\n- [[34 - F\xF3rmulas em Tables]] \u2014 c\xE1lculos em c\xE9lulas e agregados.'
+  },
+  {
+    "name": "36 - Compendium.md",
+    "content": '---\ntitle: Statblock Forge \u2014 Compendium\naliases:\n  - Comp\xEAndio do Statblock Forge\n  - Biblioteca de Collections\n  - Compendium do Forge\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o\n  - compendium\n  - collections\nforge-version: 0.9.0\n---\n\n# Compendium\n\nO **Compendium** \xE9 uma biblioteca reutiliz\xE1vel de conte\xFAdo vinculada a Fields da categoria **Collections** de um Template. Ele permite cadastrar habilidades, itens de lista, pares de valores e grupos de magias uma \xFAnica vez e inserir c\xF3pias desses conte\xFAdos em statblocks criados a partir do Template.\n\nO Compendium pertence ao Template e ao Field que o possui. Ele n\xE3o \xE9 uma biblioteca global do Vault, n\xE3o \xE9 uma lista compartilhada automaticamente entre Templates e n\xE3o sincroniza altera\xE7\xF5es feitas em uma ficha de volta para a biblioteca.\n\n## 1. Para que serve\n\nUse o Compendium quando v\xE1rios statblocks precisarem reutilizar entradas com a mesma estrutura. Exemplos:\n\n- Habilidades, a\xE7\xF5es, tra\xE7os, rea\xE7\xF5es e talentos em Fields `entries`.\n- Op\xE7\xF5es reutiliz\xE1veis em Fields `list`.\n- Ataques, per\xEDcias, defesas ou b\xF4nus em Fields `pairs`.\n- Grupos de magias, poderes ou capacidades em Fields `spells`.\n\nO fluxo normal \xE9:\n\n1. Configure um Field compat\xEDvel no Template.\n2. Abra a aba **Compendium** do Template Editor.\n3. Cadastre e organize os conte\xFAdos da biblioteca.\n4. Salve o Template como `.forgetemplate`.\n5. Abra um statblock criado com esse Template e entre em modo de edi\xE7\xE3o.\n6. Use o bot\xE3o **Compendium** do Field para inserir uma c\xF3pia do conte\xFAdo desejado.\n7. Edite a c\xF3pia na ficha sem alterar o item original da biblioteca.\n\nO Compendium \xE9 especialmente \xFAtil quando a mesma estrutura aparece em criaturas, personagens, equipamentos ou fichas de NPCs diferentes.\n\n## 2. Fields compat\xEDveis\n\nO Compendium s\xF3 \xE9 habilitado para Fields da categoria **Collections** cujo tipo nativo esteja entre os quatro tipos abaixo.\n\n| Tipo do Field | Conte\xFAdo de cada item | Exemplo de uso |\n|---|---|---|\n| `entries` | Uma entrada estruturada, normalmente uma habilidade com nome, descri\xE7\xE3o e Ability Parts. | A\xE7\xF5es, tra\xE7os, talentos, rea\xE7\xF5es e habilidades especiais. |\n| `list` | Um valor de texto por item. | Idiomas, resist\xEAncias, profici\xEAncias, equipamentos ou etiquetas. |\n| `pairs` | Um par nome/valor; o valor precisa ser num\xE9rico ou uma f\xF3rmula de dados reconhecida. | Ataques, b\xF4nus, per\xEDcias, CDs e dano. |\n| `spells` | Um ou mais grupos no formato de Groups compat\xEDvel com Atlas. | Magias organizadas por c\xEDrculo, uso, categoria ou frequ\xEAncia. |\n\nFields de outras categorias \u2014 como `number`, `rating`, `dice`, `checkboxes`, `choice`, `text`, `markdown`, `image` e `counters` \u2014 n\xE3o possuem uma biblioteca Compendium pr\xF3pria.\n\n> [!important] O tipo precisa corresponder\n> A biblioteca registra o tipo do Field (`fieldType`). Um item `entries` n\xE3o pode ser inserido em um Field `list`, por exemplo. Para compartilhar uma biblioteca entre Fields, os dois precisam ter exatamente o mesmo tipo nativo.\n\n## 3. Onde os dados ficam armazenados\n\nO Compendium \xE9 metadado do Forge armazenado no layout do Template. Cada Field recebe uma identidade est\xE1vel (`fieldId`) separada de sua `key` edit\xE1vel e de seu `label` vis\xEDvel.\n\nNo arquivo `.forgetemplate`, esses dados ficam dentro do objeto `statblockForge.layout`:\n\n- `fieldIds`: associa a `key` atual de cada Field a um ID est\xE1vel.\n- `compendiumByFieldId`: armazena os itens da biblioteca, indexados pelo ID est\xE1vel do Field propriet\xE1rio.\n- `compendiumSourceByFieldId`: registra Fields que usam a biblioteca pertencente a outro Field.\n\nExemplo estrutural simplificado:\n\n```json\n{\n  "statblockForge": {\n    "format": "statblock-forge-metadata",\n    "version": 1,\n    "layout": {\n      "format": "statblock-forge-layout",\n      "version": 1,\n      "templateId": "example-template-id",\n      "fieldIds": {\n        "abilities": "field_abilities_001"\n      },\n      "compendiumByFieldId": {\n        "field_abilities_001": [\n          {\n            "id": "fid_0123456789abcdef0123",\n            "name": "Second Wind",\n            "fieldType": "entries",\n            "category": "Features",\n            "value": {\n              "name": "Second Wind",\n              "desc": "Recover a small amount of stamina."\n            }\n          }\n        ]\n      },\n      "compendiumSourceByFieldId": {}\n    }\n  }\n}\n```\n\nO exemplo n\xE3o \xE9 um arquivo completo; ele mostra somente os campos relevantes para o Compendium. O restante do Template e do layout foi omitido.\n\n### 3.1 Identidade est\xE1vel do Field\n\nA biblioteca n\xE3o \xE9 indexada pelo texto do r\xF3tulo. Ela usa o ID est\xE1vel do Field. Por isso:\n\n- Alterar o `label` n\xE3o muda a biblioteca.\n- Renomear a `key` no editor do Field preserva o ID e mant\xE9m a biblioteca ligada ao Field.\n- Dois Fields com o mesmo `label` ainda podem ter bibliotecas independentes.\n- Duplicar um Field n\xE3o deve ser entendido como compartilhar sua biblioteca automaticamente; o compartilhamento precisa ser configurado na aba Compendium.\n\nN\xE3o edite manualmente `fieldIds`, `compendiumByFieldId` ou `compendiumSourceByFieldId` sem compreender as refer\xEAncias entre eles. Um ID removido ou uma refer\xEAncia incompat\xEDvel pode fazer a biblioteca deixar de aparecer para o Field.\n\n### 3.2 `.forgetemplate` e Templates nativos do Atlas\n\nA forma recomendada de preservar o Compendium \xE9 salvar o Template como arquivo Forge `.forgetemplate`. O formato incorpora os metadados Forge junto da estrutura nativa do Template.\n\nUm `.atlastemplate` \xE9 um formato nativo do Atlas e n\xE3o transforma o Compendium em uma biblioteca nativa do Atlas. O Forge pode importar um Template Atlas e criar uma c\xF3pia Forge; os recursos exclusivos do Forge, incluindo o Compendium, pertencem \xE0 c\xF3pia e aos metadados Forge. O espelho nativo publicado para compatibilidade com Atlas Roles n\xE3o torna a biblioteca Compendium dispon\xEDvel no editor nativo do Atlas.\n\n## 4. Abrir a aba Compendium\n\n1. Abra o Template no **Template Editor**.\n2. Na navega\xE7\xE3o lateral, selecione **Compendium**.\n3. Use o seletor **Field** para escolher o Field `entries`, `list`, `pairs` ou `spells` que deseja administrar.\n4. A lista mostra os itens da biblioteca efetiva daquele Field.\n\nSe nenhum Field compat\xEDvel existir, a aba informa que \xE9 necess\xE1rio adicionar um Field da categoria **Collections**.\n\nCada Field tem uma biblioteca pr\xF3pria por padr\xE3o. O seletor de Field n\xE3o muda o tipo nem a configura\xE7\xE3o do Field; apenas escolhe qual biblioteca ser\xE1 exibida e editada.\n\n## 5. Criar e organizar itens\n\nClique em **Novo** para abrir o formul\xE1rio. Todos os itens precisam de um **Nome** de biblioteca e aceitam uma **Categoria** opcional. Para alguns tipos, o formul\xE1rio pode sugerir/preencher o nome a partir do pr\xF3prio conte\xFAdo.\n\n### 5.1 Nome\n\nO nome identifica o item na biblioteca e aparece como t\xEDtulo no cart\xE3o do Compendium e no seletor do statblock.\n\n- O nome n\xE3o pode ficar vazio.\n- O nome \xE9 uma identifica\xE7\xE3o de biblioteca, n\xE3o necessariamente o texto que ser\xE1 inserido no Field.\n- Em `list`, se o nome ficar vazio, o texto do pr\xF3prio item \xE9 usado como nome.\n- Em `pairs`, se o nome ficar vazio, o r\xF3tulo do par \xE9 usado como nome.\n- Em `spells`, se o nome ficar vazio, o Forge tenta usar o cabe\xE7alho ou o primeiro valor como nome.\n\nN\xE3o h\xE1 uma exig\xEAncia de que todos os nomes da biblioteca sejam \xFAnicos; use nomes claros para facilitar a pesquisa.\n\n### 5.2 Categoria\n\nA categoria \xE9 um r\xF3tulo opcional de organiza\xE7\xE3o da biblioteca. Exemplos: `Actions`, `Traits`, `Reactions`, `Weapons`, `Defenses`, `Level 1`.\n\n- A categoria pertence ao item do Compendium, n\xE3o ao Field nem ao conte\xFAdo inserido.\n- Categorias existentes aparecem como sugest\xF5es no formul\xE1rio.\n- Tamb\xE9m \xE9 poss\xEDvel digitar uma categoria nova.\n- A lista agrupa os itens por categoria em ordem alfab\xE9tica.\n- Itens sem categoria aparecem no grupo **Sem categoria**.\n- A categoria n\xE3o \xE9 inserida no valor do Field.\n- Cada biblioteca tem suas pr\xF3prias categorias; elas n\xE3o s\xE3o globais nem sincronizadas entre bibliotecas independentes.\n\n### 5.3 Pesquisar e filtrar\n\nA lista do editor permite pesquisar por texto e filtrar por categoria.\n\nA pesquisa considera:\n\n- Nome do item.\n- Categoria.\n- Resumo leg\xEDvel do conte\xFAdo, de acordo com o tipo do Field.\n- Representa\xE7\xE3o JSON do valor armazenado, como fallback de pesquisa.\n\nA pesquisa n\xE3o diferencia mai\xFAsculas de min\xFAsculas e procura correspond\xEAncias de texto. O filtro de categoria permite mostrar todas, uma categoria espec\xEDfica ou **Sem categoria**.\n\nA pesquisa e o filtro afetam somente a visualiza\xE7\xE3o da lista; n\xE3o alteram nem removem itens.\n\n## 6. Formatos por tipo de Field\n\nOs formul\xE1rios s\xE3o espec\xEDficos para manter o conte\xFAdo no formato nativo esperado pelo Field.\n\n### 6.1 Entries \u2014 habilidades e entradas estruturadas\n\nUm item `entries` \xE9 uma entrada de habilidade. O formul\xE1rio oferece:\n\n- **Nome** da habilidade.\n- **Descri\xE7\xE3o**.\n- Campos para cada **Ability Part** configurada no Field.\n\nAs chaves do nome e da descri\xE7\xE3o s\xE3o configur\xE1veis no formato do Field. Quando n\xE3o h\xE1 personaliza\xE7\xE3o, o Forge usa `name` e `desc`.\n\nAs Ability Parts s\xE3o definidas na configura\xE7\xE3o do Field `entries` e podem ter os tipos suportados pelo editor de Parts, como `text`, `number`, `dice`, `list`, `choice` e `counter`. O formul\xE1rio do Compendium exibe os controles de acordo com as Parts configuradas.\n\n| Ability Part | Como o conte\xFAdo \xE9 salvo |\n|---|---|\n| `text` | Texto. |\n| `number` | N\xFAmero quando o texto inteiro \xE9 num\xE9rico; caso contr\xE1rio, mant\xE9m o texto digitado. |\n| `dice` | Texto da f\xF3rmula de dados, para que o renderer do Field possa interpret\xE1-la. |\n| `list` | Lista separada por v\xEDrgulas ou quebras de linha, respeitando separadores dentro de par\xEAnteses, colchetes ou chaves. |\n| `choice` | Texto escolhido/digitado; as op\xE7\xF5es permitidas v\xEAm da configura\xE7\xE3o da Part. |\n| `counter` | Marcas booleanas e m\xE1ximo da linha. O m\xE1ximo pode ser individual por entrada. |\n\nO cart\xE3o de uma habilidade no Compendium apresenta uma pr\xE9via somente de leitura com nome, descri\xE7\xE3o e Parts. Counters s\xE3o apresentados como marcas e contagem.\n\nExemplo simplificado do valor de uma habilidade:\n\n```json\n{\n  "name": "Second Wind",\n  "desc": "Recover stamina during a short rest.",\n  "uses": [false, false, false],\n  "range": "Self"\n}\n```\n\n`uses` e `range` s\xE3o exemplos de chaves de Parts; no seu Template, use as keys que realmente foram configuradas. N\xE3o copie esse exemplo se as Parts do Field tiverem outros nomes ou tipos.\n\n### 6.2 List \u2014 itens de texto\n\nCada item da biblioteca armazena um \xFAnico texto. O formul\xE1rio pede o texto do item; o nome da biblioteca \xE9 opcional, pois pode ser preenchido automaticamente com o pr\xF3prio texto.\n\nExemplos:\n\n- `Darkvision 60 ft.`\n- `Resistance to fire`\n- `Thieves\' tools`\n\nAo inserir, o texto \xE9 acrescentado \xE0 lista atual do Field. Os valores atuais s\xE3o preservados. A inser\xE7\xE3o n\xE3o substitui toda a lista.\n\n### 6.3 Pairs \u2014 r\xF3tulo e valor\n\nCada item \xE9 um par com um r\xF3tulo e um valor. O r\xF3tulo identifica a linha; o valor aceita:\n\n- N\xFAmero, como `+5`, `12` ou `-2`.\n- F\xF3rmula de dados reconhecida pelo parser, como `2d8+3`.\n\nExemplos:\n\n| Nome | Valor |\n|---|---:|\n| Perception | `+5` |\n| Claw | `2d6+3` |\n| Difficulty | `15` |\n\nO valor num\xE9rico \xE9 armazenado como n\xFAmero. F\xF3rmulas v\xE1lidas permanecem como texto de f\xF3rmula para que a apresenta\xE7\xE3o nativa possa reconhec\xEA-las como rolagens. Texto arbitr\xE1rio que n\xE3o seja n\xFAmero nem f\xF3rmula v\xE1lida \xE9 rejeitado.\n\nAo inserir, o Forge acrescenta um novo par ao valor atual. N\xE3o substitui os pares j\xE1 existentes.\n\n### 6.4 Spells \u2014 grupos compat\xEDveis com Atlas\n\nO editor organiza o conte\xFAdo em **grupos**, e cada grupo cont\xE9m linhas de **Categoria / uso** e **Valores**.\n\n- **Nome do grupo** \xE9 opcional. Exemplo: `Arcane spells`.\n- Cada linha possui um r\xF3tulo, como `At will`, `3/day`, `1/day`, `Recharge 5\u20136`, `Circle 2` ou `Passive`.\n- O campo **Valores** aceita uma lista separada por v\xEDrgulas.\n- \xC9 poss\xEDvel adicionar/remover grupos e linhas.\n- Linhas sem valores s\xE3o ignoradas ao salvar.\n- Um r\xF3tulo de linha vazio recebe o padr\xE3o `Geral` em portugu\xEAs ou `General` em ingl\xEAs.\n\nO Forge serializa o conte\xFAdo no formato de Groups compat\xEDvel com Atlas: cabe\xE7alhos de grupo como strings terminadas em `:` e linhas como objetos de uma \xFAnica chave.\n\nExemplo simplificado:\n\n```json\n[\n  "Arcane spells:",\n  { "At will": "Light, Mage Hand" },\n  { "3/day": "Shield, Misty Step" },\n  "Special abilities:",\n  { "Recharge 5\u20136": "Arcane Burst" }\n]\n```\n\nO **Nome** do item Compendium \xE9 usado para localizar e identificar o pacote na biblioteca; os grupos e linhas acima s\xE3o o conte\xFAdo efetivamente inserido no Field.\n\n## 7. Compartilhar uma biblioteca entre Fields\n\nO Compendium pode ser compartilhado entre dois ou mais Fields compat\xEDveis do mesmo Template.\n\n1. Abra a aba **Compendium**.\n2. Selecione o Field que dever\xE1 reutilizar a biblioteca.\n3. Em **Origem do Compendium**, escolha outro Field compat\xEDvel.\n4. A biblioteca exibida passa a ser a do Field de origem.\n\nA lista de origens mostra somente Fields da categoria Collections que tenham exatamente o mesmo tipo nativo do Field selecionado. Por exemplo:\n\n- `entries` pode compartilhar com `entries`.\n- `list` pode compartilhar com `list`.\n- `pairs` pode compartilhar com `pairs`.\n- `spells` pode compartilhar com `spells`.\n- `entries` n\xE3o pode compartilhar com `list`, `pairs` ou `spells`.\n\n### 7.1 O que significa compartilhar\n\nO Field vinculado n\xE3o recebe uma c\xF3pia da biblioteca. Ele passa a usar a biblioteca efetiva do Field de origem.\n\nConsequ\xEAncias:\n\n- Adicionar um item por qualquer Field vinculado adiciona \xE0 mesma biblioteca.\n- Editar um item altera a vers\xE3o compartilhada.\n- Excluir um item remove-o da biblioteca compartilhada.\n- Os demais Fields vinculados veem as altera\xE7\xF5es quando consultam a biblioteca.\n- As categorias tamb\xE9m s\xE3o compartilhadas, pois pertencem aos itens da biblioteca.\n\nO v\xEDnculo \xE9 resolvido at\xE9 a biblioteca propriet\xE1ria efetiva. Se um Field j\xE1 compartilha uma biblioteca, outro Field pode usar essa mesma biblioteca sem criar uma cadeia independente. Refer\xEAncias circulares s\xE3o rejeitadas/descartadas durante a normaliza\xE7\xE3o.\n\nEscolher **Compendium pr\xF3prio** remove o v\xEDnculo e volta a usar uma biblioteca independente daquele Field. Isso n\xE3o copia automaticamente os itens compartilhados para a nova biblioteca pr\xF3pria.\n\n> [!warning] Edi\xE7\xF5es e exclus\xF5es s\xE3o compartilhadas\n> Se dois Fields usam a mesma biblioteca, n\xE3o edite ou exclua um item supondo que a mudan\xE7a afetar\xE1 somente o Field atualmente selecionado. A altera\xE7\xE3o \xE9 feita na biblioteca compartilhada.\n\n## 8. Inserir conte\xFAdo em um statblock\n\nO seletor aparece em Fields compat\xEDveis quando o statblock est\xE1 em um contexto edit\xE1vel.\n\n1. Abra um statblock criado com o Template que cont\xE9m o Compendium.\n2. Entre no modo de edi\xE7\xE3o permitido para esse statblock.\n3. Localize o Field `entries`, `list`, `pairs` ou `spells`.\n4. Clique em **Compendium**.\n5. Pesquise pelo nome, categoria ou conte\xFAdo, se necess\xE1rio.\n6. Clique em **Adicionar** no item desejado.\n\nO popover inclui:\n\n- Pesquisa de texto.\n- Filtro por categoria.\n- Contagem de itens.\n- Grupos de categorias.\n- Pr\xE9via de habilidade para Fields `entries`.\n- Mensagens para biblioteca vazia ou filtro sem resultado.\n\nO bot\xE3o n\xE3o aparece se o Field n\xE3o puder ser editado ou se o tipo n\xE3o for compat\xEDvel.\n\n### 8.1 A inser\xE7\xE3o \xE9 uma c\xF3pia\n\nO Forge clona profundamente o valor do item antes de acrescent\xE1-lo ao statblock. Isso protege a biblioteca: editar a c\xF3pia na ficha n\xE3o altera o conte\xFAdo armazenado no Template.\n\nO conte\xFAdo j\xE1 presente no Field \xE9 preservado. A nova entrada \xE9 acrescentada, n\xE3o mesclada automaticamente com um item existente e n\xE3o substitui o Field inteiro.\n\n### 8.2 O seletor trata Entries de forma especial\n\nPara Fields `entries`, o Forge rastreia qual item da biblioteca originou uma c\xF3pia. Se a mesma habilidade j\xE1 estiver presente sem ter sido modificada, ela fica indispon\xEDvel no seletor nos Fields que compartilham aquela biblioteca. Essa verifica\xE7\xE3o \xE9 feita em todos os Fields vinculados \xE0 mesma biblioteca.\n\nIsso evita inserir a mesma habilidade v\xE1rias vezes por engano em diferentes abas ou Fields que representam uma \xFAnica cole\xE7\xE3o l\xF3gica.\n\n- Remover a c\xF3pia do statblock torna o item dispon\xEDvel novamente.\n- Editar a c\xF3pia faz com que ela se torne uma habilidade personalizada daquele statblock; o v\xEDnculo com o item de origem \xE9 liberado e o item da biblioteca pode ser inserido novamente.\n- A c\xF3pia continua sendo independente da biblioteca, mesmo depois de editada.\n\nO rastreamento de Entries \xE9 um recurso de disponibilidade do seletor, n\xE3o uma sincroniza\xE7\xE3o em tempo real.\n\nPara `list`, `pairs` e `spells`, o seletor n\xE3o aplica a mesma regra de item \xFAnico usado. Esses tipos podem permitir inserir o mesmo item mais de uma vez, conforme o caso de uso.\n\n### 8.3 Conte\xFAdo personalizado\n\nItens adicionados diretamente \xE0 ficha n\xE3o entram automaticamente no Compendium.\n\n- `list`, `pairs` e `spells` apresentam a a\xE7\xE3o **Personalizado** para abrir o editor do Field e incluir conte\xFAdo exclusivo daquela ficha.\n- `entries` usa o editor de habilidades/entradas do pr\xF3prio Field para criar uma habilidade local.\n\nPara cadastrar algo reutiliz\xE1vel em outros statblocks, abra o Template Editor e adicione-o na aba **Compendium**.\n\n## 9. Editar e excluir itens da biblioteca\n\nNa aba Compendium do Template Editor, cada cart\xE3o tem a\xE7\xF5es **Editar** e **Excluir**.\n\n### Editar\n\n1. Selecione o Field propriet\xE1rio da biblioteca ou um Field vinculado a ela.\n2. Clique em **Editar** no item.\n3. Altere o nome, a categoria e os valores espec\xEDficos daquele tipo.\n4. Clique em **Salvar conte\xFAdo**.\n\nO ID do item \xE9 preservado durante a edi\xE7\xE3o. Isso mant\xE9m a identidade do item para o rastreamento de Entries.\n\n**Itens j\xE1 copiados para statblocks n\xE3o s\xE3o atualizados automaticamente.** A edi\xE7\xE3o muda a biblioteca para inser\xE7\xF5es futuras. Cada statblock continua com seu pr\xF3prio conte\xFAdo copiado.\n\n### Excluir\n\n1. Clique em **Excluir**.\n2. Confirme a opera\xE7\xE3o.\n\nA exclus\xE3o remove o item da biblioteca efetiva. N\xE3o remove as c\xF3pias que j\xE1 foram inseridas em statblocks. Uma c\xF3pia j\xE1 presente continua existindo como conte\xFAdo local.\n\n> [!warning] Fa\xE7a backup antes de altera\xE7\xF5es grandes\n> Excluir ou modificar itens em uma biblioteca compartilhada afeta todos os Fields que usam aquela biblioteca para inser\xE7\xF5es futuras. Fa\xE7a uma c\xF3pia do `.forgetemplate` antes de opera\xE7\xF5es em lote.\n\n## 10. O que acontece quando um Field \xE9 renomeado, removido ou muda de tipo\n\n### Renomear a key\n\nA identidade est\xE1vel do Field \xE9 mantida pelo editor. A biblioteca continua ligada ao Field mesmo se sua `key` for alterada.\n\n### Alterar o label\n\nO `label` \xE9 apenas texto de apresenta\xE7\xE3o. Alter\xE1-lo n\xE3o cria uma biblioteca nova nem altera o ID do Compendium.\n\n### Remover o Field\n\nA biblioteca pertencente ao Field removido tamb\xE9m \xE9 removida do layout. Os v\xEDnculos apontados diretamente para aquele Field s\xE3o limpos. Antes de excluir um Field que possui uma biblioteca compartilhada, verifique os outros Fields e fa\xE7a backup do Template.\n\n### Alterar o tipo\n\nOs itens armazenados carregam o `fieldType` original. O seletor de biblioteca s\xF3 mostra itens cujo tipo corresponde ao tipo atual do Field. Um v\xEDnculo de compartilhamento tamb\xE9m precisa continuar entre Fields do mesmo tipo. N\xE3o use uma altera\xE7\xE3o de tipo como m\xE9todo de convers\xE3o de uma biblioteca; crie ou configure um Field compat\xEDvel e revise o conte\xFAdo.\n\n## 11. Rela\xE7\xE3o com outros recursos\n\n| Recurso | Rela\xE7\xE3o com o Compendium |\n|---|---|\n| **Category Collections** | Define os tipos de Field que podem possuir biblioteca. |\n| **Entries** | Usa o Compendium para habilidades estruturadas e Ability Parts. |\n| **Ability Parts** | Define os campos que o formul\xE1rio de Entries exibe e salva. |\n| **Counters dentro de Entries** | Os estados e m\xE1ximos configurados para a habilidade s\xE3o parte do valor copiado. |\n| **Inline editing** | Permite editar a c\xF3pia no statblock; a edi\xE7\xE3o de uma Entry libera o v\xEDnculo com o item de biblioteca. |\n| **Template `.forgetemplate`** | Armazena a biblioteca e os v\xEDnculos de origem nos metadados Forge. |\n| **Atlas native mirror** | Mant\xE9m compatibilidade de Template/Role, mas n\xE3o exp\xF5e a biblioteca Forge como uma fun\xE7\xE3o nativa do Atlas. |\n\nO Compendium n\xE3o substitui `lookups` do Template. `lookups` s\xE3o tabelas de substitui\xE7\xE3o de texto para Patterns; o Compendium \xE9 uma biblioteca de itens completos inseridos em Fields Collection.\n\n## 12. Diagn\xF3stico e solu\xE7\xE3o de problemas\n\n| Sintoma | Causa prov\xE1vel | O que verificar |\n|---|---|---|\n| A aba Compendium informa que n\xE3o h\xE1 Fields | O Template n\xE3o possui `entries`, `list`, `pairs` ou `spells`. | Crie um Field da categoria **Collections** com um desses tipos. |\n| A biblioteca aparece vazia | O Field ainda n\xE3o tem itens, o ID est\xE1 ausente/incompat\xEDvel ou est\xE1 vinculado a outra biblioteca vazia. | Confira o Field selecionado e **Origem do Compendium**. Adicione um item ou selecione **Compendium pr\xF3prio**. |\n| Um Field n\xE3o aparece como origem poss\xEDvel | Os dois Fields n\xE3o t\xEAm o mesmo tipo nativo ou o Field n\xE3o \xE9 Collections. | Use dois Fields do mesmo tipo (`entries`, `list`, `pairs` ou `spells`). |\n| Um item n\xE3o pode ser salvo | Nome vazio ou valor espec\xEDfico inv\xE1lido. | Preencha o nome e confira o formato do valor de acordo com o tipo. |\n| Pairs rejeita o valor | O valor n\xE3o \xE9 n\xFAmero nem f\xF3rmula de dados reconhecida. | Use `+5`, `-2`, `12` ou uma f\xF3rmula como `2d8+3`. |\n| Spells n\xE3o exibe uma linha | A linha est\xE1 vazia ou n\xE3o tem valores. | Preencha **Valores**. Linhas sem valores s\xE3o descartadas ao salvar. |\n| O bot\xE3o Compendium n\xE3o aparece | O Field \xE9 incompat\xEDvel ou o statblock est\xE1 somente em leitura. | Confirme o tipo Collection e as permiss\xF5es de edi\xE7\xE3o. |\n| Um item Entries n\xE3o aparece no seletor | A habilidade j\xE1 est\xE1 presente em um Field vinculado \xE0 mesma biblioteca. | Edite ou remova a c\xF3pia existente; editar a c\xF3pia a desvincula da origem. |\n| Uma c\xF3pia n\xE3o mudou depois de editar a biblioteca | O Compendium insere c\xF3pias independentes. | Remova a c\xF3pia antiga e insira o item atualizado, ou atualize o conte\xFAdo local manualmente. |\n| Alterar item afeta outra Collection | Os Fields usam a mesma biblioteca compartilhada. | Confira **Origem do Compendium**; escolha **Compendium pr\xF3prio** para separar a biblioteca. |\n| Biblioteca desapareceu ap\xF3s excluir Field | A biblioteca pertencia ao Field removido. | Restaure o Template a partir do backup; a exclus\xE3o do Field remove sua biblioteca propriet\xE1ria. |\n| Biblioteca n\xE3o aparece no Atlas nativo | O Compendium \xE9 metadado exclusivo do Forge. | Abra/salve a c\xF3pia `.forgetemplate` no Forge; o espelho `.atlastemplate` n\xE3o disponibiliza esse recurso nativamente. |\n\n## 13. Boas pr\xE1ticas\n\n- Configure primeiro o Field e suas Parts; depois cadastre as entradas.\n- Use nomes curtos, descritivos e consistentes.\n- Use categorias para separar a\xE7\xF5es, tra\xE7os, rea\xE7\xF5es, equipamentos ou n\xEDveis.\n- Compartilhe uma biblioteca somente quando os Fields realmente representarem o mesmo cat\xE1logo.\n- N\xE3o compartilhe Fields com formatos diferentes.\n- Lembre-se de que edi\xE7\xE3o/exclus\xE3o em uma biblioteca compartilhada afeta todos os Fields vinculados.\n- Trate itens inseridos como c\xF3pias locais; atualiza\xE7\xF5es do Compendium n\xE3o atualizam fichas antigas.\n- Use **Personalizado** para exce\xE7\xF5es espec\xEDficas de uma ficha e **Compendium** para conte\xFAdo reutiliz\xE1vel.\n- Fa\xE7a backup do `.forgetemplate` antes de excluir Fields ou reorganizar bibliotecas.\n- Para Entries, verifique se uma habilidade j\xE1 existe em uma aba vinculada antes de tentar inseri-la novamente.\n\n## Refer\xEAncias relacionadas\n\n- [[05 - Fields]] \u2014 tipos de Fields e categoria Collections.\n- [[06 - Criar e preencher statblocks]] \u2014 edi\xE7\xE3o de Values por statblock.\n- [[04 - Criar e editar templates]] \u2014 cria\xE7\xE3o, salvamento e c\xF3pia de Templates.\n- [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 campos de escolha que podem complementar habilidades.\n- [[28 - Counters]] \u2014 Counters de Fields e recursos; Counters em Ability Parts t\xEAm configura\xE7\xE3o por entrada.\n- [[36 - Compendium]] \u2014 esta refer\xEAncia.'
   }
 ];
 function normalizeDocumentationFolder(value) {
@@ -42732,6 +47047,26 @@ var DICE_ROLL_TOGETHER_REST_STORE_KEY = "diceRollTogetherRestStore";
 var DICE_ROLL_TOGETHER_REST_MARKER_KEY = "statblockForgeRestTransaction";
 var MAX_STORED_RECEIPTS = 500;
 var MAX_PENDING_TRANSACTIONS = 64;
+function postRollNumericFieldReferences(field, templateFields3) {
+  const ids = /* @__PURE__ */ new Set();
+  const collect = (value) => {
+    if (typeof value === "string") {
+      const pattern = /\bfieldValue\s*\(\s*["']([A-Za-z0-9_-]{1,100})["']\s*\)/gi;
+      for (const match of value.matchAll(pattern)) ids.add(match[1]);
+    } else if (Array.isArray(value)) value.forEach(collect);
+    else if (value && typeof value === "object") Object.values(value).forEach(collect);
+  };
+  collect(field.postRollRules);
+  collect(field.postRollGroups);
+  const byKey = new Map(templateFields3.map((candidate) => [candidate.key, candidate]));
+  for (const id of ids) {
+    const referenced = byKey.get(id);
+    if (!referenced || !["number", "rating"].includes(referenced.type)) {
+      throw new Error(`Post-Roll fieldValue("${id}") must reference an existing Number or Rating Field.`);
+    }
+  }
+  return [...ids];
+}
 function dataWithBoxFormulaReferences(template, source) {
   const data = { ...source };
   const tableReferences = tableCellReferenceIndex(template.layout.blocks);
@@ -42875,6 +47210,92 @@ function normalizeTemplateInstallFolder(value) {
     throw new Error("The Forge Template folder setting is invalid.");
   }
   return normalized;
+}
+function sanitizePostRollPresentation(value, maxDice) {
+  if (!value || !Number.isFinite(value.successes) || value.successes < 0 || value.successes > 1e7 || !Number.isFinite(value.netSuccesses) || Math.abs(value.netSuccesses) > 1e7 || !Number.isSafeInteger(value.diceCount) || value.diceCount < 0 || value.diceCount > maxDice || !Array.isArray(value.rules) || value.rules.length > 12) {
+    throw new Error("The shared Post-Roll result cannot be displayed because its summary is invalid.");
+  }
+  const validIndices = (indices) => {
+    if (indices === void 0) return void 0;
+    if (!Array.isArray(indices) || indices.length > maxDice || indices.some((index) => !Number.isSafeInteger(index) || index < 0 || index >= maxDice)) {
+      throw new Error("The shared Post-Roll result contains an invalid die reference.");
+    }
+    return [...indices];
+  };
+  const rules = value.rules.map((rule) => {
+    if (!rule || typeof rule.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(rule.id) || typeof rule.type !== "string" || !Number.isFinite(rule.successes) || Math.abs(rule.successes) > 1e7 || typeof rule.detail !== "string" || rule.detail.length > 240 || rule.groupName !== void 0 && (typeof rule.groupName !== "string" || rule.groupName.length > 80) || rule.visualClassification !== void 0 && (!rule.visualClassification || typeof rule.visualClassification.label !== "string" || !rule.visualClassification.label.trim() || rule.visualClassification.label.length > 40 || typeof rule.visualClassification.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(rule.visualClassification.color) || rule.visualClassification.priority !== void 0 && (!Number.isSafeInteger(rule.visualClassification.priority) || rule.visualClassification.priority < -100 || rule.visualClassification.priority > 100) || rule.visualClassification.outcomes !== void 0 && (!Array.isArray(rule.visualClassification.outcomes) || rule.visualClassification.outcomes.length < 1 || rule.visualClassification.outcomes.length > 4 || rule.visualClassification.outcomes.some((outcome) => !["critical-success", "critical-failure", "success", "failure"].includes(outcome)) || new Set(rule.visualClassification.outcomes).size !== rule.visualClassification.outcomes.length)) || rule.cancelled !== void 0 && typeof rule.cancelled !== "boolean") {
+      throw new Error("The shared Post-Roll result contains an invalid rule summary.");
+    }
+    const groups = rule.groups?.map((group) => {
+      if (!Array.isArray(group) || group.length < 1 || group.length > maxDice) {
+        throw new Error("The shared Post-Roll result contains an invalid dice group.");
+      }
+      const indices = validIndices(group);
+      if (!indices || new Set(indices).size !== indices.length) {
+        throw new Error("The shared Post-Roll result contains an invalid dice group.");
+      }
+      return indices;
+    });
+    if (groups && groups.length > maxDice) {
+      throw new Error("The shared Post-Roll result contains too many dice groups.");
+    }
+    const metrics = [rule.criticalSuccessDice, rule.normalSuccessDice, rule.failureDice, rule.criticalFailureDice];
+    if (metrics.some((count) => count !== void 0 && (!Number.isSafeInteger(count) || count < 0 || count > maxDice))) {
+      throw new Error("The shared Post-Roll result contains invalid classification counts.");
+    }
+    const modifications = rule.modifications?.map((item) => {
+      if (!item || typeof item.ruleId !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(item.ruleId) || typeof item.operation !== "string" || !Number.isFinite(item.before) || !Number.isFinite(item.after) || Math.abs(item.before) > 1e7 || Math.abs(item.after) > 1e7 || typeof item.detail !== "string" || item.detail.length > 160) {
+        throw new Error("The shared Post-Roll result contains an invalid modifier detail.");
+      }
+      return { ...item };
+    });
+    const dieTrace = rule.dieTrace?.map((item) => {
+      if (!item || !Number.isSafeInteger(item.dieIndex) || item.dieIndex < 0 || item.dieIndex >= maxDice || typeof item.outcome !== "string" || item.outcome.length > 40 || typeof item.reason !== "string" || item.reason.length > 160 || typeof item.consumed !== "boolean" || item.groupIndex !== void 0 && !Number.isSafeInteger(item.groupIndex) || item.classificationProtected !== void 0 && typeof item.classificationProtected !== "boolean" || item.classificationPriority !== void 0 && !Number.isSafeInteger(item.classificationPriority)) {
+        throw new Error("The shared Post-Roll result contains an invalid die trace.");
+      }
+      return { ...item };
+    });
+    return {
+      id: rule.id,
+      type: rule.type,
+      successes: Number(rule.successes),
+      detail: rule.detail,
+      ...rule.groupName ? { groupName: rule.groupName } : {},
+      ...rule.visualClassification ? { visualClassification: {
+        label: rule.visualClassification.label.trim(),
+        color: rule.visualClassification.color,
+        ...rule.visualClassification.priority !== void 0 ? { priority: rule.visualClassification.priority } : {},
+        ...rule.visualClassification.outcomes ? { outcomes: [...rule.visualClassification.outcomes] } : {}
+      } } : {},
+      ...typeof rule.cancelled === "boolean" ? { cancelled: rule.cancelled } : {},
+      ...(() => {
+        const indices = validIndices(rule.selectedDiceIndices);
+        return indices ? { selectedDiceIndices: indices } : {};
+      })(),
+      ...groups?.length ? { groups } : {},
+      ...(() => {
+        const indices = validIndices(rule.consumedDiceIndices);
+        return indices ? { consumedDiceIndices: indices } : {};
+      })(),
+      ...rule.criticalSuccessDice !== void 0 ? { criticalSuccessDice: rule.criticalSuccessDice } : {},
+      ...rule.normalSuccessDice !== void 0 ? { normalSuccessDice: rule.normalSuccessDice } : {},
+      ...rule.failureDice !== void 0 ? { failureDice: rule.failureDice } : {},
+      ...rule.criticalFailureDice !== void 0 ? { criticalFailureDice: rule.criticalFailureDice } : {},
+      ...modifications ? { modifications } : {},
+      ...dieTrace ? { dieTrace } : {}
+    };
+  });
+  if (value.remainingDice !== void 0 && (!Number.isSafeInteger(value.remainingDice) || value.remainingDice < 0 || value.remainingDice > maxDice) || value.consumedDice !== void 0 && (!Number.isSafeInteger(value.consumedDice) || value.consumedDice < 0 || value.consumedDice > maxDice)) {
+    throw new Error("The shared Post-Roll result contains invalid dice totals.");
+  }
+  return {
+    successes: Number(value.successes),
+    netSuccesses: Number(value.netSuccesses),
+    diceCount: value.diceCount,
+    ...value.remainingDice !== void 0 ? { remainingDice: value.remainingDice } : {},
+    ...value.consumedDice !== void 0 ? { consumedDice: value.consumedDice } : {},
+    rules
+  };
 }
 var ForgeDiceRollTogetherApi = class {
   constructor(input) {
@@ -43170,15 +47591,16 @@ var ForgeDiceRollTogetherApi = class {
     const diceSet = resolvedDiceSet.diceSet;
     const fields = clone(template.fields);
     const diceFields = template.fields.filter((field) => field.type === "dice" && hasDiceFieldFormula(field)).map((field) => {
-      if (field.postRollRules !== void 0 && !isPostRollRules(field.postRollRules)) {
+      if (field.postRollGroups !== void 0 && !isPostRollDieGroups(field.postRollGroups) || field.postRollRules !== void 0 && !isPostRollRules(field.postRollRules, field.postRollGroups ?? [])) {
         throw new Error(`Dice Field ${field.label || field.key} contains invalid Post-Roll Rules.`);
       }
       return {
         fieldKey: field.key,
         label: field.label || field.key,
         formula: diceFieldFormula(field),
-        references: diceFieldFormulaReferences(diceFieldFormula(field), template.fields),
-        ...Array.isArray(field.postRollRules) && field.postRollRules.length ? { postRollRules: clone(field.postRollRules) } : {}
+        references: [.../* @__PURE__ */ new Set([...diceFieldFormulaReferences(diceFieldFormula(field), template.fields), ...postRollNumericFieldReferences(field, template.fields)])].sort(),
+        ...Array.isArray(field.postRollRules) && field.postRollRules.length ? { postRollRules: clone(field.postRollRules) } : {},
+        ...Array.isArray(field.postRollGroups) && field.postRollGroups.length ? { postRollGroups: clone(field.postRollGroups) } : {}
       };
     });
     const headerHitPoints = isPlainRecord(template.header?.hitPoints) ? clone(template.header.hitPoints) : null;
@@ -43319,7 +47741,7 @@ var ForgeDiceRollTogetherApi = class {
     if (!field) return null;
     const originalFormula = diceFieldFormula(field);
     if (!originalFormula.trim()) return null;
-    const references = [...new Set(diceFieldFormulaReferences(originalFormula, context.template.fields))];
+    const references = [.../* @__PURE__ */ new Set([...diceFieldFormulaReferences(originalFormula, context.template.fields), ...postRollNumericFieldReferences(field, context.template.fields)])].sort();
     if (references.length > 80) throw new Error(`Dice Field ${fieldKey} uses more than 80 references; simplify its formula before submitting it.`);
     const tableReferences = tableCellReferenceIndex(context.template.layout.blocks);
     const formulaData = dataWithBoxFormulaReferences(context.template, context.data);
@@ -43333,7 +47755,7 @@ var ForgeDiceRollTogetherApi = class {
         tableReferences,
         formulaData
       );
-      if (typeof value === "number" && Number.isSafeInteger(value) && Math.abs(value) <= 1e9) {
+      if (typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e9) {
         referenceValues[reference] = value;
       }
     }
@@ -43358,7 +47780,9 @@ var ForgeDiceRollTogetherApi = class {
     if (!originalFormula.trim()) return null;
     const tableReferences = tableCellReferenceIndex(context.template.layout.blocks);
     const formulaData = dataWithBoxFormulaReferences(context.template, context.data);
-    const references = diceFieldFormulaReferences(originalFormula, context.template.fields);
+    const formulaReferences = diceFieldFormulaReferences(originalFormula, context.template.fields);
+    const postRollReferences = postRollNumericFieldReferences(field, context.template.fields);
+    const references = [.../* @__PURE__ */ new Set([...formulaReferences, ...postRollReferences])].sort();
     const referenceValues = {};
     const resolvedFormula = resolveDiceFieldFormula(field, context.template.fields, formulaData, void 0, (reference) => {
       const value = evaluatePreviewFormula(
@@ -43374,6 +47798,21 @@ var ForgeDiceRollTogetherApi = class {
       return value;
     });
     if (!resolvedFormula) throw new Error(`Dice Formula for ${fieldKey} could not be resolved with the current character values.`);
+    for (const reference of postRollReferences) {
+      if (reference in referenceValues) continue;
+      const value = evaluatePreviewFormula(
+        `{${reference}}`,
+        formulaData,
+        void 0,
+        context.template.fields,
+        tableReferences,
+        formulaData
+      );
+      if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > 1e9) {
+        throw new Error(`Post-Roll field ${reference} has no valid numeric value on this character.`);
+      }
+      referenceValues[reference] = value;
+    }
     const templateId = typeof context.template.id === "string" ? context.template.id.trim() : "";
     if (!templateId || templateId.length > 128) throw new Error("The linked Forge Template does not have a valid ID.");
     const templateContract = await this.buildTemplateRollContract(context.template, context.templateFile.basename, { requireDiceSet: false });
@@ -43421,12 +47860,12 @@ var ForgeDiceRollTogetherApi = class {
       total: Number(result.total),
       ...result.linear === false ? { linear: false } : {},
       ...result.crit === "high" || result.crit === "low" ? { crit: result.crit } : { crit: null },
-      ...isRecord3(result.diceSet) && typeof result.diceSet.id === "string" && typeof result.diceSet.name === "string" ? { diceSet: { id: result.diceSet.id, name: result.diceSet.name } } : {},
+      ...isRecord4(result.diceSet) && typeof result.diceSet.id === "string" && typeof result.diceSet.name === "string" ? { diceSet: { id: result.diceSet.id, name: result.diceSet.name } } : {},
       ...result.advantage === "advantage" || result.advantage === "disadvantage" ? { advantage: result.advantage } : {}
     };
   }
   showDiceRollTogetherResult(request) {
-    if (!text3(request.characterPath, 2048) || !text3(request.characterName, 80) || !text3(request.playerName, 80) || !text3(request.fieldLabel, 100) || !isRecord3(request.result) || !text3(request.result.formula, 500) || !Array.isArray(request.result.rolls) || request.result.rolls.length > 120 || !Number.isFinite(request.result.total) || !Number.isFinite(request.result.modifiers)) {
+    if (request.characterPath !== void 0 && !text3(request.characterPath, 2048) || !text3(request.characterName, 80) || !text3(request.playerName, 80) || !text3(request.fieldLabel, 100) || !isRecord4(request.result) || !text3(request.result.id, 128) || !Number.isFinite(request.result.timestamp) || !text3(request.result.formula, 500) || !Array.isArray(request.result.rolls) || request.result.rolls.length > 120 || !Number.isFinite(request.result.total) || !Number.isFinite(request.result.modifiers)) {
       throw new Error("The shared Forge dice result cannot be displayed because its data is invalid.");
     }
     const diceSet = request.result.diceSet && text3(request.result.diceSet.id, 128) && text3(request.result.diceSet.name, 80) ? { id: request.result.diceSet.id, name: request.result.diceSet.name } : { id: "dice-roll-together", name: "Dice Roll Together" };
@@ -43434,16 +47873,17 @@ var ForgeDiceRollTogetherApi = class {
       id: request.result.id,
       timestamp: request.result.timestamp,
       formula: request.result.formula,
-      rolls: request.result.rolls.filter(isRecord3).map((die) => ({ ...die })),
+      rolls: request.result.rolls.filter(isRecord4).map((die) => ({ ...die })),
       modifiers: Number(request.result.modifiers),
       total: Number(request.result.total),
       crit: request.result.crit === "high" || request.result.crit === "low" ? request.result.crit : null,
       diceSet,
       ...request.result.advantage === "advantage" || request.result.advantage === "disadvantage" ? { advantage: request.result.advantage } : {},
+      ...request.result.postRoll ? { postRoll: sanitizePostRollPresentation(request.result.postRoll, request.result.rolls.length) } : {},
       player: request.playerName,
       source: {
         type: "statblock",
-        statblockPath: request.characterPath,
+        statblockPath: request.characterPath ?? request.characterName,
         tokenName: request.characterName,
         abilityName: request.fieldLabel
       }
@@ -43651,6 +48091,7 @@ var DEFAULT_SETTINGS = {
   customThemes: [],
   customBorders: [],
   showCanvasGrid: true,
+  templateEditorSidebarWidth: 300,
   toggleStatblockModeShortcut: DEFAULT_TOGGLE_STATBLOCK_MODE_SHORTCUT
 };
 var StatblockForgePlugin = class extends import_obsidian26.Plugin {
@@ -43684,7 +48125,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
     const { editorDrafts, forgeTokenLinks: storedForgeTokenLinks, forgeDiceHistory: storedForgeDiceHistory, diceRollTogetherRestStore: storedDiceRollTogetherRestStore, ...storedSettings } = storedData ?? {};
     this.hasPersistedDiceRollTogetherRestStore = Object.prototype.hasOwnProperty.call(storedData ?? {}, DICE_ROLL_TOGETHER_REST_STORE_KEY);
     this.persistedDiceRollTogetherRestStoreRaw = storedDiceRollTogetherRestStore;
-    if (isRecord3(storedDiceRollTogetherRestStore) && storedDiceRollTogetherRestStore.version === 1 && Array.isArray(storedDiceRollTogetherRestStore.receipts) && Array.isArray(storedDiceRollTogetherRestStore.pending)) {
+    if (isRecord4(storedDiceRollTogetherRestStore) && storedDiceRollTogetherRestStore.version === 1 && Array.isArray(storedDiceRollTogetherRestStore.receipts) && Array.isArray(storedDiceRollTogetherRestStore.pending)) {
       this.diceRollTogetherRestStore = storedDiceRollTogetherRestStore;
     }
     this.editorRecoveryDrafts = readPersistedTemplateEditorDrafts(editorDrafts);
@@ -43707,6 +48148,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
       customThemes: normalizeForgeCustomThemes(storedSettings.customThemes),
       customBorders: normalizeForgeCustomBorders(storedSettings.customBorders),
       showCanvasGrid: storedSettings.showCanvasGrid !== false,
+      templateEditorSidebarWidth: Number.isFinite(Number(storedSettings.templateEditorSidebarWidth)) ? Math.max(220, Math.min(560, Math.round(Number(storedSettings.templateEditorSidebarWidth)))) : DEFAULT_SETTINGS.templateEditorSidebarWidth,
       toggleStatblockModeShortcut: normalizeForgeShortcut(storedSettings.toggleStatblockModeShortcut)
     };
     this.statblockNotePanels = new StatblockNotePanels(this.app, this, { syncAtlasPicker: !import_obsidian26.Platform.isMobile });
@@ -43760,7 +48202,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
           if (!(note instanceof import_obsidian26.TFile) || note.extension.toLowerCase() !== "md") return false;
           let changed = false;
           await this.app.fileManager.processFrontMatter(note, (frontmatter) => {
-            if (isRecord3(frontmatter)) changed = update(frontmatter);
+            if (isRecord4(frontmatter)) changed = update(frontmatter);
           });
           return changed;
         },
@@ -44269,7 +48711,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
   async repairMovedForgeTemplatePath(note, template, previousPath) {
     try {
       await this.app.fileManager.processFrontMatter(note, (frontmatter) => {
-        if (!isRecord3(frontmatter)) {
+        if (!isRecord4(frontmatter)) {
           throw new Error("O frontmatter YAML n\xE3o cont\xE9m um objeto v\xE1lido.");
         }
         refreshForgeStatblockTemplateLinkPath(frontmatter, template.path);

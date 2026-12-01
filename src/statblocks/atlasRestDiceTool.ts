@@ -2,6 +2,7 @@ import type { App } from 'obsidian';
 import type { ForgeRestDiceSet } from './restDiceRoller.ts';
 import { forgeStatblockAdvantageSides, type ForgeAdvantageSide } from './statblockDiceMenuModel.ts';
 import { rollForgeOffMapDiceFormula, type ForgeOffMapDiceRollResult, type ForgeOffMapRollSource } from './atlasOffMapDiceRoller.ts';
+import type { RolledDie } from './atlasDiceEngine/diceFormula.ts';
 import { enableAtlasLocalPlayerDiceRolls } from '../atlas/atlasLocalPlayerViewSettings.ts';
 import { combineWrittenAdvantage, writtenAdvantage } from './atlasDiceEngine/writtenAdvantage.ts';
 import {
@@ -29,6 +30,8 @@ export interface AtlasRestDiceAttempt {
   available: boolean;
   /** Null when the selected roller refused or failed to roll the formula. */
   roll: AtlasRestDiceRoll | null;
+  /** Normalized result details when the active engine exposes individual dice. */
+  details?: ForgeOffMapDiceRollResult;
   error?: string;
   engine?: 'atlas' | 'forge';
   details?: ForgeOffMapDiceRollResult;
@@ -72,6 +75,67 @@ function diceSetForAtlas(set: ForgeRestDiceSet): ForgeRestDiceSet {
     ...(set.explode ? { explode: { ...set.explode } } : {}),
     ...(set.advantage ? { advantage: { ...set.advantage } } : {}),
     ...(set.disadvantage ? { disadvantage: { ...set.disadvantage } } : {}),
+  };
+}
+
+function rolledDiceFromAtlasResult(result: AtlasDiceRollResultLike): RolledDie[] | null {
+  const raw = Array.isArray(result.rolls) ? result.rolls : Array.isArray(result.dice) ? result.dice : null;
+  if (!raw || raw.length > 120) return null;
+  const dice: RolledDie[] = [];
+  for (const item of raw) {
+    if (!isRecord(item) || typeof item.die !== 'string' || !item.die.trim()
+      || typeof item.value !== 'number' || !Number.isFinite(item.value)
+      || typeof item.max !== 'number' || !Number.isFinite(item.max)
+      || item.max < 2 || item.value < 0 || item.value > item.max) return null;
+    dice.push({
+      die: item.die,
+      value: Number(item.value),
+      max: Number(item.max),
+      ...(typeof item.min === 'number' && Number.isFinite(item.min) ? { min: item.min } : {}),
+      ...(item.negative === true ? { negative: true } : {}),
+      ...(item.exploded === true ? { exploded: true } : {}),
+      ...(item.rerolled === true ? { rerolled: true } : {}),
+      ...(item.dropped === true ? { dropped: true } : {}),
+      ...(item.success === true ? { success: true } : {}),
+      ...(item.failure === true ? { failure: true } : {}),
+      ...(typeof item.label === 'string' ? { label: item.label } : {}),
+      ...(typeof item.name === 'string' ? { name: item.name } : {}),
+      ...(typeof item.colour === 'string' ? { colour: item.colour } : {}),
+      ...(item.advantage === true ? { advantage: true } : {}),
+      ...(item.sharedUnits === true ? { sharedUnits: true } : {}),
+    });
+  }
+  return dice;
+}
+
+function detailsFromAtlasResult(
+  result: AtlasDiceRollResultLike,
+  formula: string,
+  set: ForgeRestDiceSet | null,
+  source: AtlasRollSource,
+  advantage?: 'advantage' | 'disadvantage' | null,
+): ForgeOffMapDiceRollResult | undefined {
+  const rolls = rolledDiceFromAtlasResult(result);
+  if (!rolls) return undefined;
+  const timestamp = Number.isFinite(result.timestamp) ? Number(result.timestamp) : Date.now();
+  return {
+    id: typeof result.id === 'string' && result.id.trim() ? result.id : `atlas-${timestamp}`,
+    timestamp,
+    formula: typeof result.formula === 'string' && result.formula.trim() ? result.formula : formula,
+    rolls,
+    modifiers: typeof result.modifiers === 'number' && Number.isFinite(result.modifiers) ? result.modifiers : 0,
+    total: Math.trunc(result.total),
+    crit: result.crit === 'high' || result.crit === 'low' ? result.crit : null,
+    diceSet: set ? { id: set.id, name: set.name } : { id: 'atlas-native', name: 'Atlas Dice Set' },
+    ...(advantage === 'advantage' || advantage === 'disadvantage' ? { advantage } : {}),
+    player: 'Statblock Forge',
+    source: {
+      type: 'statblock', statblockPath: source.statblockPath,
+      ...(source.tokenId ? { tokenId: source.tokenId } : {}),
+      ...(source.tokenName ? { tokenName: source.tokenName } : {}),
+      ...(source.tokenImagePath ? { tokenImagePath: source.tokenImagePath } : {}),
+      ...(source.abilityName ? { abilityName: source.abilityName } : {}),
+    },
   };
 }
 
@@ -446,6 +510,7 @@ export function rollForgeStatblockWithAtlasDiceTool(
       if (!result || !Number.isFinite(result.total)) return { available: true, engine: 'atlas', roll: null };
       const recipe = recipeFor('atlas', rollSource, effectiveSet, effectiveAdvantage, target.context);
       recordSuccessfulRoll(app, result, rollSource, recipe, 'atlas');
+      const details = detailsFromAtlasResult(result, formula, effectiveSet, rollSource, effectiveAdvantage);
       return {
         available: true,
         engine: 'atlas',
@@ -454,6 +519,7 @@ export function rollForgeStatblockWithAtlasDiceTool(
           total: Math.trunc(result.total),
           ...(typeof result.id === 'string' ? { id: result.id } : {}),
         },
+        ...(details ? { details } : {}),
       };
     }
 

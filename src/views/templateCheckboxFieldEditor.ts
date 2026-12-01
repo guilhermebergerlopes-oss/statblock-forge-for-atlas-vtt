@@ -50,6 +50,19 @@ export function renderCheckboxFieldOptions(
   panel.append(el('p', 'statblock-forge__hint', translateForgeText(
     'When enabled, more than one option can be checked in this set. Other Checkbox Fields are independent.', language,
   )));
+  const uncheckAfterRoll = toggleControl(
+    translateForgeText('Uncheck after roll', language),
+    field.uncheckAfterRoll === true,
+    (enabled) => {
+      if (enabled) field.uncheckAfterRoll = true;
+      else delete field.uncheckAfterRoll;
+      context.renderPreviewOnly();
+    },
+  );
+  panel.append(uncheckAfterRoll);
+  panel.append(el('p', 'statblock-forge__hint', translateForgeText(
+    'When this Checkbox Field is used by a roll formula, clear its selected options after the roll is executed.', language,
+  )));
   const optionLayout = selectInput(checkboxFieldOptionLayout(field), [
     { value: 'rows', label: translateForgeText('One option per row', language) },
     { value: 'inline', label: translateForgeText('Inline, wrap as needed', language) },

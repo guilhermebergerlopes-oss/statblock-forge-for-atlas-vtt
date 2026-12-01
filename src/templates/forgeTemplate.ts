@@ -6,6 +6,7 @@ import { DEFAULT_FORGE_SHEET_WIDTH, normalizeForgeSheetWidth } from './sheetWidt
 import { normalizeFieldCompendium, normalizeFieldCompendiumSources, normalizeFieldIds } from './fieldCompendiumModel.ts';
 import { normalizeFieldTypographyMap } from './fieldTypographyModel.ts';
 import { DEFAULT_COUNTERS_PER_ROW, normalizeCountersPerRow } from './counterLayoutModel.ts';
+import { normalizePostRollRulePresets, type PostRollRulePreset } from '../statblocks/postRollRules.ts';
 import { normalizeForgeJsonFieldTypes, serializeForgeJsonFieldTypes } from './fieldTypeJsonModel.ts';
 /**
  * Forge-owned editing model for the public Atlas .atlastemplate JSON shape.
@@ -73,18 +74,22 @@ export interface BlockAppearance {
   fontStyle?: 'normal' | 'italic';
   textDecoration?: 'none' | 'underline' | 'line-through';
   letterSpacing?: number;
+  /** Unitless line-height multiplier shared by text in this block. */
+  lineHeight?: number;
   /** Typography overrides for field labels and headings. */
   labelFontSize?: number;
   labelFontWeight?: '400' | '500' | '600' | '700';
   labelFontStyle?: 'normal' | 'italic';
   labelTextDecoration?: 'none' | 'underline' | 'line-through';
   labelLetterSpacing?: number;
+  labelLineHeight?: number;
   /** Typography overrides for field values and descriptions. */
   valueFontSize?: number;
   valueFontWeight?: '400' | '500' | '600' | '700';
   valueFontStyle?: 'normal' | 'italic';
   valueTextDecoration?: 'none' | 'underline' | 'line-through';
   valueLetterSpacing?: number;
+  valueLineHeight?: number;
   padding?: number;
   textAlign?: 'start' | 'center' | 'end';
   verticalAlign?: 'start' | 'center' | 'end';
@@ -115,6 +120,8 @@ export interface ForgeBlockLayout {
   appearanceMode?: AppearanceMode;
   /** Allow users to adjust this block's height in each rendered statblock. */
   adjustableHeight?: boolean;
+  /** Auto follows the rendered content; manual uses the per-statblock resize grip. */
+  heightMode?: 'manual' | 'auto';
   /** Stable Grid column used while Dense Layout is disabled. */
   anchorColumn?: number;
   /** Stable Grid row used while Dense Layout is disabled; collisions may only push it downward. */
@@ -165,6 +172,8 @@ export interface ForgeLayoutDocument {
   fieldTypography?: Record<string, FieldTypographyAppearance>;
   /** Forge-only computed Text Fields, keyed by stable Field ID. */
   forgeLookups?: Record<string, import('./forgeLookupFieldModel.ts').ForgeLookupDefinition>;
+  /** Reusable ordered post-roll rule sets scoped to this Template. */
+  postRollPresets?: PostRollRulePreset[];
   /** Forge-only field category used when a registered field is later dragged to the canvas. */
   fieldKinds?: Record<string, 'values' | 'choice' | 'text' | 'image' | 'collections' | 'value' | 'metric' | 'table' | 'resources' | 'abilities' | 'counters' | 'checkboxes' | 'tags' | 'pairs' | 'spells'>;
   /** Image Fields whose template sample is copied into every new statblock and locked from note-level removal/replacement. */
@@ -505,7 +514,7 @@ export function createForgeLayout(template: ForgeTemplate): ForgeLayoutDocument 
   return {
     format: 'statblock-forge-layout', version: 1, templateId: template.id,
     columns: DEFAULT_GRID_COLUMN_COUNT, dense: true, sheetWidth: DEFAULT_FORGE_SHEET_WIDTH, themeId: 'default', tokenAppearance: { enabled: false }, blocks, containers, abilityParts: {}, fieldTypography: {}, fieldKinds: {}, pinnedImageFields: [],
-    fieldIds: normalizeFieldIds({}, template.fields), forgeLookups: {}, compendiumByFieldId: {}, compendiumSourceByFieldId: {},
+    fieldIds: normalizeFieldIds({}, template.fields), forgeLookups: {}, postRollPresets: [], compendiumByFieldId: {}, compendiumSourceByFieldId: {},
   };
 }
 
@@ -562,7 +571,7 @@ export function parseForgeLayout(text: string, template: ForgeTemplate): ForgeLa
       || parsed.templateId !== template.id || !isRecord(parsed.blocks)) return createForgeLayout(template);
     normalizeForgeJsonFieldTypes(parsed);
     const defaults = createForgeLayout(template);
-    const knownRootKeys = new Set(['format', 'version', 'templateId', 'columns', 'dense', 'sheetWidth', 'themeId', 'themeOverrides', 'customTheme', 'frame', 'tokenAppearance', 'blocks', 'containers', 'abilityParts', 'fieldTypography', 'fieldKinds', 'pinnedImageFields', 'fieldIds', 'forgeLookups', 'compendiumByFieldId', 'compendiumSourceByFieldId']);
+    const knownRootKeys = new Set(['format', 'version', 'templateId', 'columns', 'dense', 'sheetWidth', 'themeId', 'themeOverrides', 'customTheme', 'frame', 'tokenAppearance', 'blocks', 'containers', 'abilityParts', 'fieldTypography', 'fieldKinds', 'pinnedImageFields', 'fieldIds', 'forgeLookups', 'postRollPresets', 'compendiumByFieldId', 'compendiumSourceByFieldId']);
     const futureRootProperties = Object.fromEntries(Object.entries(parsed).filter(([key]) => !knownRootKeys.has(key)));
     const customTheme = normalizeForgeCustomTheme(parsed.customTheme);
     const frame = normalizeForgeCustomBorder(parsed.frame);
@@ -594,6 +603,7 @@ export function parseForgeLayout(text: string, template: ForgeTemplate): ForgeLa
         ...(dataFieldKey ? { dataFieldKey } : {}),
       };
     });
+    base.postRollPresets = normalizePostRollRulePresets(parsed.postRollPresets);
     base.fieldIds = normalizeFieldIds(parsed.fieldIds, template.fields);
     const validFieldIds = new Set(Object.values(base.fieldIds));
     const rawForgeLookups = isRecord(parsed.forgeLookups) ? parsed.forgeLookups : {};

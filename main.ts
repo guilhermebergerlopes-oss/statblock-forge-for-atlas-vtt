@@ -80,6 +80,8 @@ export interface StatblockForgeSettings {
   customBorders: ForgeCustomBorder[];
   /** Whether to display alignment guides in the template Canvas. */
   showCanvasGrid: boolean;
+  /** Preferred width in pixels for the Template Editor's resizable sidebar. */
+  templateEditorSidebarWidth: number;
   /** Keyboard shortcut for toggling Statblock Mode while the Forge editor is active. */
   toggleStatblockModeShortcut: string;
 }
@@ -92,6 +94,7 @@ const DEFAULT_SETTINGS: StatblockForgeSettings = {
   customThemes: [],
   customBorders: [],
   showCanvasGrid: true,
+  templateEditorSidebarWidth: 300,
   toggleStatblockModeShortcut: DEFAULT_TOGGLE_STATBLOCK_MODE_SHORTCUT,
 };
 
@@ -148,6 +151,8 @@ export default class StatblockForgePlugin extends Plugin {
       customThemes: normalizeForgeCustomThemes(storedSettings.customThemes),
       customBorders: normalizeForgeCustomBorders(storedSettings.customBorders),
       showCanvasGrid: storedSettings.showCanvasGrid !== false,
+      templateEditorSidebarWidth: Number.isFinite(Number(storedSettings.templateEditorSidebarWidth))
+        ? Math.max(220, Math.min(560, Math.round(Number(storedSettings.templateEditorSidebarWidth)))) : DEFAULT_SETTINGS.templateEditorSidebarWidth,
       toggleStatblockModeShortcut: normalizeForgeShortcut(storedSettings.toggleStatblockModeShortcut),
     };
 

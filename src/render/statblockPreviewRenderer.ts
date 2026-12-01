@@ -31,6 +31,7 @@ import { foldedSectionFooterLabel, isFoldedSectionExpanded, setFoldedSectionExpa
 import { alignTargetAtViewportY } from './foldedSectionPointerAnchor.ts';
 import { DEFAULT_GRID_COLUMN_COUNT, GRID_COLUMN_COUNT, MAX_BLOCK_ROWS, MAX_GRID_COLUMN_COUNT } from '../templates/layoutLimits.ts';
 import { gridRowsFromScaledPointerDelta, readTemplateGridGeometry } from '../views/templateGridGeometry.ts';
+import { rowsForIntrinsicContentHeight } from '../statblocks/statblockAutoHeight.ts';
 import { evaluatePreviewFormula, groupPreviewGroups } from './previewValueModel.ts';
 import { createStatblockRenderModel, templatePreviewData } from './statblockRenderModel.ts';
 import { calculateNumericFieldValue, hasNumericFieldFormulaSettings, isFormulaCapableNumericField } from '../templates/numericFieldModel.ts';
@@ -50,7 +51,8 @@ import { addInlineListItem, inlineListItems, removeInlineListItem, splitInlineLi
 import { inlinePairName, inlinePairValueText, inlinePairsFromValue, serializeInlinePairsDraftRows, type InlinePairDraft } from '../statblocks/inlinePairsFieldEditorModel.ts';
 import { inlineEntryDraftValue, insertInlineEntryValue, moveInlineEntryValue, removeInlineEntryValue, updateInlineEntriesValue, type InlineEntryDraft } from '../statblocks/inlineEntriesFieldEditorModel.ts';
 import { inlineEntryDropIndex, inlineEntryIndexAfterMove, moveInlineEntryBetweenFields } from '../statblocks/inlineEntryDragModel.ts';
-import { checkboxFieldOptions, checkboxFieldOptionLayout, checkboxOptionIsEnabled, withCheckboxOptionValue } from '../templates/checkboxFieldModel.ts';
+import { checkboxFieldOptions, checkboxFieldOptionLayout, checkboxOptionIsEnabled, withCheckboxOptionValue, checkboxFieldValueAfterRoll } from '../templates/checkboxFieldModel.ts';
+import { FORGE_DICE_ROLL_EXECUTED_EVENT } from '../statblocks/checkboxRollReset.ts';
 import { parseSelectionFieldPicks, readSelectionField, serializeSelectionFieldPicks, type SelectionFieldPick } from '../templates/selectionFieldModel.ts';
 import { resolveInlineCounterRows, updateInlineCounterPipValue, updateInlineCounterUsedValue } from '../statblocks/inlineCountersFieldEditorModel.ts';
 import { counterUsesNumericDisplay, shouldShowCounterNumericValue } from '../statblocks/counterDisplayModel.ts';
@@ -2404,13 +2406,13 @@ function applyBlockAppearance(node: HTMLElement, block: ForgeBlock, layout: Forg
   const typographyFlags: Array<[keyof BlockAppearance, string]> = [
     ['fontSize', 'customTextFontSize'], ['fontWeight', 'customTextFontWeight'],
     ['fontStyle', 'customTextFontStyle'], ['textDecoration', 'customTextTextDecoration'],
-    ['letterSpacing', 'customTextLetterSpacing'],
+    ['letterSpacing', 'customTextLetterSpacing'], ['lineHeight', 'customTextLineHeight'],
     ['labelFontSize', 'customLabelFontSize'], ['labelFontWeight', 'customLabelFontWeight'],
     ['labelFontStyle', 'customLabelFontStyle'], ['labelTextDecoration', 'customLabelTextDecoration'],
-    ['labelLetterSpacing', 'customLabelLetterSpacing'],
+    ['labelLetterSpacing', 'customLabelLetterSpacing'], ['labelLineHeight', 'customLabelLineHeight'],
     ['valueFontSize', 'customValueFontSize'], ['valueFontWeight', 'customValueFontWeight'],
     ['valueFontStyle', 'customValueFontStyle'], ['valueTextDecoration', 'customValueTextDecoration'],
-    ['valueLetterSpacing', 'customValueLetterSpacing'],
+    ['valueLetterSpacing', 'customValueLetterSpacing'], ['valueLineHeight', 'customValueLineHeight'],
   ];
   for (const [key, flag] of typographyFlags) {
     if (appearance[key] !== undefined) node.dataset[flag] = 'true';
@@ -7386,6 +7388,15 @@ function renderCheckboxes(
       if (optionKey) input.checked = checkboxOptionIsEnabled(data, field, optionKey);
     }
   };
+  // The final statblock supplies the batched persistence callback through the
+  // numeric runtime (`onFieldValuesChange`), not the single-value callback used
+  // by the Template Editor and a few inline editors. Route Checkbox changes
+  // through that runtime when no more specific callback was provided, or the
+  // visual state would change only in memory and disappear after reopening.
+  const persistViaRuntime = !onFieldValueChange && numericRuntime?.canEdit === true;
+  const persistFieldValue = onFieldValueChange ?? (persistViaRuntime
+    ? (fieldKey: string, value: unknown) => numericRuntime!.setBaseValue(fieldKey, value)
+    : undefined);
   for (const option of options) {
     const optionLabel = element('label', 'statblock-forge__preview-checkbox-option');
     const checkbox = element('input');
@@ -7398,17 +7409,27 @@ function renderCheckboxes(
       const hadPrevious = Object.prototype.hasOwnProperty.call(data, field.key);
       const previous = data[field.key];
       const next = withCheckboxOptionValue(data, field, option.key, checkbox.checked);
-      data[field.key] = next;
-      syncCheckboxInputs();
+      // setBaseValue compares against and updates the same live data object.
+      // Do not optimistically assign first in that path, or the runtime sees
+      // the value as unchanged and skips the Vault write entirely.
+      if (!persistViaRuntime) data[field.key] = next;
       const refreshDependentFields = (): void => numericRuntime?.refreshFields([field.key]);
       const rollbackCheckboxValue = (): void => {
-        if (hadPrevious) data[field.key] = previous;
-        else delete data[field.key];
+        // The runtime tracks write versions and restores the last committed
+        // value itself. A second, unconditional rollback here could overwrite
+        // a newer checkbox click while an earlier save is still pending.
+        if (!persistViaRuntime) {
+          if (hadPrevious) data[field.key] = previous;
+          else delete data[field.key];
+        }
         syncCheckboxInputs();
         refreshDependentFields();
       };
       try {
-        const result = onFieldValueChange?.(field.key, next);
+        const result = persistFieldValue?.(field.key, next);
+        // Runtime persistence updates the shared data synchronously before its
+        // Promise settles; direct callbacks rely on the optimistic assignment.
+        syncCheckboxInputs();
         if (result && typeof (result as Promise<void>).then === 'function') {
           // In the final statblock the live-data provider is updated only after
           // the Vault write completes. Refreshing before that commit makes
@@ -7429,6 +7450,11 @@ function renderCheckboxes(
     optionLabel.title = `${field.key}.${option.key}`;
     list.append(optionLabel);
   }
+  // Auto-reset after a successful roll, and any other batched Field update,
+  // changes the shared data through NumericFieldRuntime rather than through
+  // this control's own change listener. Subscribe so the visible inputs always
+  // reflect that authoritative value (including persisted roll resets).
+  numericRuntime?.subscribe(field.key, syncCheckboxInputs);
   wrapper.append(list);
   return wrapper;
 }
@@ -7542,13 +7568,15 @@ function renderLeafBlock(
       // left a literal block.text value behind. Otherwise a Markdown Field can
       // silently turn into a static text block and never expose its textarea.
       const isFieldSource = typeof block.field === 'string' && block.field.trim().length > 0;
+      // Resolve this before rendering the heading: Lookup-backed Text Fields
+      // are computed/read-only and must not expose the inline text editor.
+      const computedLookup = isFieldSource && isForgeLookupField(layout, field);
       const textHeading = visibleFieldBlockLabel(block, block.heading, isFieldSource ? field : undefined, key, false, false);
       if (textHeading) wrapper.append(markInlineFieldNameForEdit(
         element('strong', 'statblock-forge__preview-block-heading', textHeading),
         isFieldSource ? field : undefined, numericRuntime, isFieldSource && !computedLookup && isInlineTextField(field),
       ));
       const pattern = expandBlockPattern(block.pattern, sample, templateLookups, fields, sourceBlocks, header, numericRuntime);
-      const computedLookup = isFieldSource && isForgeLookupField(layout, field);
       const value = pattern ?? (isFieldSource ? readablePreviewValue(valueOf(sample, key)) : block.text as string);
       const content = element('div', 'atlas-sb-prose statblock-forge__preview-text-content');
       if (pattern !== null) {
@@ -7771,24 +7799,121 @@ function renderBlockNode(
   node.tabIndex = -1;
   applyBlockAppearance(node, block, layout);
   applyGridPlacement(node, placement);
+  let contentNode: HTMLElement;
   // Every descendant Grid uses the root statblock's global tracks. Do not
   // shrink the grid's column count to the containing block's physical span.
-  if (block.type === 'section') node.append(renderSection(block, template, layout, sample, options, false, uiState, nestingDepth));
-  else if (block.type === 'row') node.append(renderRow(block, template, layout, sample, options, uiState, nestingDepth));
-  else if (block.type === 'tabs') node.append(renderTabs(block, template, layout, sample, options, uiState, nestingDepth));
+  if (block.type === 'section') contentNode = renderSection(block, template, layout, sample, options, false, uiState, nestingDepth);
+  else if (block.type === 'row') contentNode = renderRow(block, template, layout, sample, options, uiState, nestingDepth);
+  else if (block.type === 'tabs') contentNode = renderTabs(block, template, layout, sample, options, uiState, nestingDepth);
   else {
-    const source = renderLeafBlock(
+    contentNode = renderLeafBlock(
       options.app, options.markdownComponent!, options.sourcePath ?? '', block, template.fields, sample, layout, options.resolveImage, options.onScoreTableEdit,
       options.interactiveCounters, insideTab, options.language ?? 'en', options.onAbilityCounterMaxChange, options.numericFieldRuntime, options.onFieldValueChange, options.onImageFieldAction, options.onImageBlockSelect, options.imageFrames, options.onImageFrameChange, template.header, template.layout.blocks, template.lookups,
     );
-    node.append(source);
+    node.append(contentNode);
     applyFieldTypographyToNode(node, layout, boundField?.key);
-    appendWhenEmptyFallback(node, source, block, sample, options);
+    appendWhenEmptyFallback(node, contentNode, block, sample, options);
   }
-  if (layout.blocks[block.id]?.adjustableHeight === true && options.onBlockHeightChange && uiState) {
-    attachStatblockBlockHeightHandle(node, block, layout, options, uiState, nestingDepth);
+  if (block.type === 'section' || block.type === 'row' || block.type === 'tabs') node.append(contentNode);
+  const heightMetadata = layout.blocks[block.id];
+  if (heightMetadata?.adjustableHeight === true && uiState) {
+    if (heightMetadata.heightMode === 'auto') {
+      attachStatblockBlockAutoHeight(node, contentNode, block, layout, uiState);
+    } else if (options.onBlockHeightChange) {
+      attachStatblockBlockHeightHandle(
+        node, block, layout, options, uiState, nestingDepth,
+        block.type === 'tabs' ? 'tabs' : 'default',
+      );
+    }
   }
   return node;
+}
+
+/**
+ * In automatic mode, measure the intrinsic rendered content and translate it
+ * into square Grid tracks. This deliberately observes the inner content, not
+ * the Grid item: measuring the item itself would create a feedback loop because
+ * its height is already determined by the current row allocation.
+ */
+function attachStatblockBlockAutoHeight(
+  node: HTMLElement,
+  contentNode: HTMLElement,
+  block: ForgeBlock,
+  layout: ForgeLayoutDocument,
+  uiState: StatblockLayoutUiState,
+): void {
+  node.classList.add('is-statblock-height-auto');
+  node.dataset.forgeHeightMode = 'auto';
+
+  // Structural containers derive their height from the Grid placements of
+  // their descendants. Leaf blocks, including Tags, use their rendered
+  // intrinsic content height. Tags used to rely on a character-count estimate
+  // in gridLayout.ts, which could miss real wrapping and did not react
+  // consistently to font, width, or presentation changes.
+  if (block.type === 'section' || block.type === 'row' || block.type === 'tabs') return;
+
+  const baseRows = Math.max(1, Number(layout.blocks[block.id]?.rows) || 1);
+  const metadataForBlock = () => layout.blocks[block.id]
+    ?? (layout.blocks[block.id] = { span: 12, rows: baseRows, appearance: {} });
+  const intrinsicSources = [
+    contentNode,
+    ...Array.from(node.children).filter((child): child is HTMLElement =>
+      child instanceof HTMLElement && child.classList.contains('statblock-forge__preview-when-empty-fallback'),
+    ),
+  ];
+  let pendingFrame = 0;
+  let disposed = false;
+  let observer: ResizeObserver | undefined;
+
+  const measure = (): void => {
+    if (disposed) return;
+    if (!node.isConnected) {
+      disposed = true;
+      observer?.disconnect();
+      return;
+    }
+    const rootGrid = node.closest<HTMLElement>('.statblock-forge__statblock')
+      ?.querySelector<HTMLElement>('.statblock-forge__preview-grid.is-root')
+      ?? node.closest<HTMLElement>('.statblock-forge__preview-grid');
+    if (!rootGrid) return;
+    const geometry = readTemplateGridGeometry(rootGrid);
+    const intrinsicHeight = intrinsicSources.reduce((height, source) => {
+      if (source.hidden) return height;
+      const rectHeight = source.getBoundingClientRect().height;
+      return Math.max(height, rectHeight, source.scrollHeight || 0);
+    }, 0);
+    const nextRows = rowsForIntrinsicContentHeight(
+      intrinsicHeight,
+      geometry.rowHeight,
+      geometry.rowGap,
+      baseRows,
+      MAX_BLOCK_ROWS,
+    );
+    const metadata = metadataForBlock();
+    if (metadata.rows === nextRows) return;
+    metadata.rows = nextRows;
+    // Updating every registered nested/root Grid keeps Sections, Rows and Tabs
+    // in sync when an Entry is added, removed, or edited inside them.
+    for (const update of uiState.gridUpdates) update();
+  };
+
+  const scheduleMeasure = (): void => {
+    if (disposed || pendingFrame) return;
+    const view = node.ownerDocument.defaultView;
+    if (view?.requestAnimationFrame) {
+      pendingFrame = view.requestAnimationFrame(() => {
+        pendingFrame = 0;
+        measure();
+      });
+    } else measure();
+  };
+
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(scheduleMeasure);
+    for (const source of intrinsicSources) observer.observe(source);
+    observer.observe(node);
+  }
+  scheduleMeasure();
 }
 
 /** Adds a note-local vertical resize grip. Layout updates use stable anchors,
@@ -7800,6 +7925,7 @@ function attachStatblockBlockHeightHandle(
   options: StatblockRenderOptions,
   uiState: StatblockLayoutUiState,
   nestingDepth = 0,
+  handleContext: 'tabs' | 'tab-panel' | 'default' = 'default',
 ): void {
   if (node.querySelector(':scope > .statblock-forge__statblock-height-handle')) return;
   // packPhysicalGrid() normalizes sparse-layout anchors by replacing each
@@ -7813,8 +7939,14 @@ function attachStatblockBlockHeightHandle(
   // Parent and descendant blocks can share the same bottom-right coordinates
   // when nested grids fill their container. Give each nesting level a distinct
   // corner so resize hit targets never sit directly on top of one another.
-  const handlePositions = ['bottom-right', 'top-right', 'top-left', 'bottom-left'] as const;
-  const handlePosition = handlePositions[Math.abs(Math.trunc(nestingDepth)) % handlePositions.length] ?? 'bottom-right';
+  // Keep all resize affordances on the right edge. A left-edge grip inside
+  // Tabs was easy to lose against the panel's content and tab labels.
+  const handlePositions = ['bottom-right', 'top-right', 'center-right'] as const;
+  const handlePosition = handleContext === 'tabs'
+    ? 'tabs'
+    : handleContext === 'tab-panel'
+      ? 'tab-panel'
+      : handlePositions[Math.abs(Math.trunc(nestingDepth)) % handlePositions.length] ?? 'bottom-right';
   handle.classList.add(`is-height-handle-${handlePosition}`);
   handle.dataset.forgeHeightHandleDepth = String(Math.max(0, Math.trunc(nestingDepth)));
   handle.type = 'button';
@@ -7967,9 +8099,30 @@ function appendWhenEmptyFallback(
 
   const fieldKey = typeof block.field === 'string' ? block.field : '';
   const field = fieldOf(options.template.fields, fieldKey);
-  const overlay = element('div', `statblock-forge__preview-when-empty-fallback${block.type === 'title' ? ' atlas-sb-heading statblock-forge__preview-title' : ''}${block.type === 'line' ? ' statblock-forge__preview-line' : ''}`);
-  overlay.setAttribute('aria-hidden', 'true');
+  const keepsInteractiveSource = block.type === 'track' || block.type === 'counters' || block.type === 'checkboxes';
+  const overlay = element('div', `statblock-forge__preview-when-empty-fallback${keepsInteractiveSource ? ' is-interactive-hint' : ''}${block.type === 'title' ? ' atlas-sb-heading statblock-forge__preview-title' : ''}${block.type === 'line' ? ' statblock-forge__preview-line' : ''}`);
   overlay.hidden = true;
+  if (keepsInteractiveSource) sourceNode.classList.add('is-when-empty-fallback-interactive-source');
+  else {
+    overlay.setAttribute('role', 'button');
+    overlay.tabIndex = 0;
+    overlay.setAttribute('aria-label', options.language === 'pt-BR' ? 'Editar campo vazio' : 'Edit empty field');
+    const activateEditor = (): void => {
+      const MouseEventConstructor = blockNode.ownerDocument.defaultView?.MouseEvent ?? MouseEvent;
+      blockNode.dispatchEvent(new MouseEventConstructor('click', { bubbles: true, cancelable: true, view: blockNode.ownerDocument.defaultView }));
+    };
+    overlay.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      activateEditor();
+    });
+    overlay.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      event.stopPropagation();
+      activateEditor();
+    });
+  }
 
   let heading = '';
   let headingClass = 'statblock-forge__preview-block-heading';
@@ -7996,7 +8149,9 @@ function appendWhenEmptyFallback(
     case 'track':
     case 'counters':
     case 'checkboxes':
-      heading = visibleFieldBlockLabel(block, block.label, field, fieldKey, true, false);
+      // The actual Boxes/Gauge/Checkbox controls remain mounted while the
+      // fallback is shown, so use a compact hint instead of duplicating labels.
+      heading = '';
       stacked = true;
       break;
     case 'text':
@@ -8024,7 +8179,8 @@ function appendWhenEmptyFallback(
   }
   if (stacked && !statValue) overlay.classList.add('is-stacked');
   if (statValue && !heading) overlay.classList.add('is-value-only');
-  blockNode.append(overlay);
+  if (keepsInteractiveSource) blockNode.insertBefore(overlay, sourceNode);
+  else blockNode.append(overlay);
 
   let lastRenderedText: string | null = null;
   let wasActive = false;
@@ -8350,9 +8506,15 @@ function renderTabs(
       applyBlockAppearance(sectionNode, section, layout);
       const tabSectionPlacement = packPhysicalGrid([section], { ...layout, dense: true }, true, sample)[0];
       applyGridPlacement(sectionNode, tabSectionPlacement);
-      sectionNode.append(renderSection(section, template, layout, sample, options, true, uiState, nestingDepth + 1));
-      if (layout.blocks[section.id]?.adjustableHeight === true && options.onBlockHeightChange && uiState) {
-        attachStatblockBlockHeightHandle(sectionNode, section, layout, options, uiState, nestingDepth + 1);
+      const sectionContent = renderSection(section, template, layout, sample, options, true, uiState, nestingDepth + 1);
+      sectionNode.append(sectionContent);
+      const sectionHeightMetadata = layout.blocks[section.id];
+      if (sectionHeightMetadata?.adjustableHeight === true && uiState) {
+        if (sectionHeightMetadata.heightMode === 'auto') {
+          attachStatblockBlockAutoHeight(sectionNode, sectionContent, section, layout, uiState);
+        } else if (options.onBlockHeightChange) {
+          attachStatblockBlockHeightHandle(sectionNode, section, layout, options, uiState, nestingDepth + 1, 'tab-panel');
+        }
       }
       panel.append(sectionNode);
       tab.addEventListener('click', (event) => {
@@ -8478,9 +8640,11 @@ export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
   const sourceModel = createStatblockRenderModel(options.template, options.layout, options.data);
   const sourceLayout = sourceModel.layout;
   const visualDenseLayout = sourceLayout.dense;
-  const hasAdjustableBlocks = typeof options.onBlockHeightChange === 'function'
-    && Object.values(sourceLayout.blocks).some((metadata) => metadata.adjustableHeight === true);
-  const layout: ForgeLayoutDocument = hasAdjustableBlocks
+  const hasManagedHeightBlocks = Object.values(sourceLayout.blocks).some((metadata) =>
+    metadata.adjustableHeight === true
+    && (metadata.heightMode === 'auto' || typeof options.onBlockHeightChange === 'function'),
+  );
+  const layout: ForgeLayoutDocument = hasManagedHeightBlocks
     ? {
       ...sourceLayout,
       blocks: Object.fromEntries(Object.entries(sourceLayout.blocks).map(([id, metadata]) => [id, {
@@ -8489,7 +8653,7 @@ export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
       }])),
     }
     : sourceLayout;
-  if (hasAdjustableBlocks) {
+  if (hasManagedHeightBlocks) {
     // Capture the exact compact (possibly Dense) arrangement using the
     // Template's base heights. Per-statblock overrides are applied afterwards,
     // so a saved taller block pushes collisions down without compacting peers.
@@ -8500,7 +8664,9 @@ export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
       visualDenseLayout,
     );
     for (const [blockId, rows] of Object.entries(options.blockHeightOverrides ?? {})) {
-      if (layout.blocks[blockId]?.adjustableHeight !== true || !Number.isFinite(rows)) continue;
+      if (layout.blocks[blockId]?.adjustableHeight !== true
+        || layout.blocks[blockId]?.heightMode === 'auto'
+        || !Number.isFinite(rows)) continue;
       layout.blocks[blockId]!.rows = Math.max(1, Math.min(MAX_BLOCK_ROWS, Math.round(rows)));
     }
     // Runtime placement is always anchor-based for statblocks with adjustable
@@ -8529,6 +8695,20 @@ export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
   const card = element('div', 'atlas-statblock atlas-sb-sheet atlas-sb-sheet--full statblock-forge__statblock statblock-forge__preview-card');
   card.addEventListener(FORGE_STATBLOCK_SOURCE_DATA_CHANGED_EVENT, () => {
     numericRuntime.refreshCompendiumAvailability();
+  });
+  card.addEventListener(FORGE_DICE_ROLL_EXECUTED_EVENT, (event) => {
+    if (!numericRuntime.canEdit) return;
+    const detail = (event as CustomEvent<{ fieldKeys?: unknown }>).detail;
+    const fieldKeys = Array.isArray(detail?.fieldKeys)
+      ? [...new Set(detail.fieldKeys.filter((key): key is string => typeof key === 'string'))]
+      : [];
+    const changes: Record<string, unknown> = {};
+    for (const fieldKey of fieldKeys) {
+      const field = template.fields.find((candidate) => candidate.key === fieldKey);
+      if (field?.type !== 'checkboxes' || field.uncheckAfterRoll !== true) continue;
+      changes[fieldKey] = checkboxFieldValueAfterRoll(field, data[fieldKey]);
+    }
+    if (Object.keys(changes).length > 0) void numericRuntime.setBaseValues(changes).catch(() => undefined);
   });
   card.dataset.templateId = template.id;
   card.dataset.template = template.id;

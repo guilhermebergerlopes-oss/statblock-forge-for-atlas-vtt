@@ -10,7 +10,7 @@ import type { TemplateBlockInspectorContext } from './templateBlockInspectorCont
 export type BlockAppearanceSectionKey = 'surface' | 'text' | 'indicators';
 
 type TypographyScope = 'text' | 'label' | 'value';
-type TypographyProperty = 'fontSize' | 'fontWeight' | 'fontStyle' | 'textDecoration' | 'letterSpacing';
+type TypographyProperty = 'fontSize' | 'fontWeight' | 'fontStyle' | 'textDecoration' | 'letterSpacing' | 'lineHeight';
 
 function typographyKey(scope: TypographyScope, property: TypographyProperty): string {
   if (scope === 'text') return property;
@@ -122,6 +122,29 @@ export function appendTypographyControls(
     context.renderPreviewOnly();
   });
   group.append(labeledControl(translateForgeText('Letter spacing (px)', context.language), spacing), spacingToggle);
+  const lineHeightKey = typographyKey(scope, 'lineHeight');
+  const currentLineHeight = typeof record[lineHeightKey] === 'number' ? Number(record[lineHeightKey]) : undefined;
+  const lineHeight = numberInput(currentLineHeight ?? 1.4, 0.8, 3, 0.05);
+  lineHeight.disabled = currentLineHeight === undefined;
+  lineHeight.setAttribute('aria-label', `${title} line spacing`);
+  const lineHeightEnabled = checkboxInput(currentLineHeight !== undefined, (enabled) => {
+    if (enabled) {
+      record[lineHeightKey] = 1.4;
+      lineHeight.value = '1.4';
+    } else {
+      delete record[lineHeightKey];
+    }
+    lineHeight.disabled = !enabled;
+    context.renderPreviewOnly();
+  });
+  const lineHeightToggle = el('label', 'statblock-forge__inline-toggle');
+  lineHeightToggle.append(lineHeightEnabled, document.createTextNode(translateForgeText('Customize line spacing', context.language)));
+  lineHeight.addEventListener('change', () => {
+    const parsed = Number(lineHeight.value);
+    if (Number.isFinite(parsed)) record[lineHeightKey] = Math.max(0.8, Math.min(3, parsed));
+    context.renderPreviewOnly();
+  });
+  group.append(labeledControl(translateForgeText('Line spacing', context.language), lineHeight), lineHeightToggle);
   parent.append(group);
 }
 

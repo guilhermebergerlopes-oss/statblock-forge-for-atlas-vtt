@@ -21,6 +21,35 @@ export interface ForgeOffMapRollSource {
   readonly abilityName?: string;
 }
 
+export interface ForgePostRollRulePresentation {
+  readonly id: string;
+  readonly type: string;
+  readonly successes: number;
+  readonly detail: string;
+  readonly groupName?: string;
+  readonly visualClassification?: { readonly label: string; readonly color: string; readonly priority?: number; readonly outcomes?: readonly string[] };
+  readonly cancelled?: boolean;
+  readonly selectedDiceIndices?: readonly number[];
+  /** Logical groups of selected dice (matching sets, combinations, sequences, etc.). */
+  readonly groups?: readonly (readonly number[])[];
+  readonly consumedDiceIndices?: readonly number[];
+  readonly criticalSuccessDice?: number;
+  readonly normalSuccessDice?: number;
+  readonly failureDice?: number;
+  readonly criticalFailureDice?: number;
+  readonly modifications?: readonly { readonly ruleId: string; readonly operation: string; readonly before: number; readonly after: number; readonly detail: string }[];
+  readonly dieTrace?: readonly { readonly dieIndex: number; readonly outcome: string; readonly reason: string; readonly consumed: boolean; readonly groupIndex?: number; readonly classificationProtected?: boolean; readonly classificationPriority?: number }[];
+}
+
+export interface ForgePostRollPresentation {
+  readonly successes: number;
+  readonly netSuccesses: number;
+  readonly diceCount: number;
+  readonly remainingDice?: number;
+  readonly consumedDice?: number;
+  readonly rules: readonly ForgePostRollRulePresentation[];
+}
+
 export interface ForgeOffMapDiceRollResult {
   readonly id: string;
   readonly timestamp: number;
@@ -33,6 +62,7 @@ export interface ForgeOffMapDiceRollResult {
   readonly crit: ForgeOffMapCrit;
   readonly diceSet: { readonly id: string; readonly name: string };
   readonly advantage?: 'advantage' | 'disadvantage';
+  readonly postRoll?: ForgePostRollPresentation;
   readonly player: string;
   readonly source: ForgeOffMapRollSource;
 }

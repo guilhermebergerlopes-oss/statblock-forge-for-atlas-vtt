@@ -147,8 +147,9 @@ test('final renderer captures Dense positions before applying note overrides and
   assert.match(renderer, /aria-valuenow/);
   assert.match(renderer, /const boundedRows = Math\.max\(1, Math\.min\(MAX_BLOCK_ROWS, Math\.round\(rows\)\)\);/);
   assert.match(renderer, /visualDenseLayout/);
-  assert.match(renderer, /layout\.blocks\[block\.id\]\?\.adjustableHeight === true && options\.onBlockHeightChange && uiState/);
-  assert.match(renderer, /attachStatblockBlockHeightHandle\(node, block, layout, options, uiState, nestingDepth\)/);
+  assert.match(renderer, /heightMetadata\?\.adjustableHeight === true && uiState/);
+  assert.match(renderer, /heightMetadata\.heightMode === 'auto'[\s\S]*?attachStatblockBlockAutoHeight/);
+  assert.match(renderer, /attachStatblockBlockHeightHandle\([\s\S]*?node, block, layout, options, uiState, nestingDepth,[\s\S]*?'default'/);
   assert.match(renderer, /dataset\.forgeBlockHeightResizeHandle = 'true'/);
   assert.match(renderer, /querySelector<HTMLElement>\('\.statblock-forge__preview-grid\.is-root'\)/, 'nested blocks must measure the root statblock grid tracks');
   const handleStart = renderer.indexOf('function attachStatblockBlockHeightHandle(');

@@ -2,6 +2,9 @@ import { Notice, TFile, type App } from 'obsidian';
 import type StatblockForgePlugin from '../../main';
 import { projectForgeStatblockDataForLegacyNote } from '../atlas/atlasTemplateAdapter.ts';
 import { assessAtlasTokenCreation } from '../atlas/atlasTokenWorkflow.ts';
+import { getAtlasTokenAdapterContexts } from '../atlas/atlasTokenAdapter.ts';
+import { readAtlasTokenStateFromContext } from '../atlas/atlasTokenStateReader.ts';
+import { linkedAtlasTokenImagePathForStatblock } from '../atlas/atlasStatblockTokenImageModel.ts';
 import {
   ATLAS_TOKEN_IMAGE_EXTENSIONS, assessForgeTokenAssetCreation, createForgeTokenAssetFromImage,
   forgeTokenAssetAssessmentMessage,
@@ -16,7 +19,7 @@ import { parseTemplateFileText } from '../templates/forgeFileFormat.ts';
 import { createLoadedStatblockSource, loadStatblockSource, type LoadedStatblockSource } from '../statblocks/statblockDataSources.ts';
 import { FORGE_STATBLOCK_SOURCE_DATA_CHANGED_EVENT, renderStatblock } from '../render/statblockPreviewRenderer.ts';
 import { withTemplateImagePreviewFallback } from '../render/statblockRenderModel.ts';
-import { resolveVaultImageResource } from '../render/vaultImageResolver.ts';
+import { imageReferenceText, resolveVaultImageResource } from '../render/vaultImageResolver.ts';
 import { renderStatblockCardActionsMenu } from '../render/statblockCardActionsMenu.ts';
 import { attachForgeStatblockDiceRolling } from '../render/statblockDiceLinks.ts';
 import { openImageSocketActionsMenu, type ImageSocketMenuAction } from '../render/imageSocketActionsMenu.ts';
@@ -344,7 +347,33 @@ export class StatblockRenderSurface {
         ];
       },
     });
-    const statblockData = forgeRestDataWithResources(source.binding.data, source.raw);
+    const statblockData = { ...forgeRestDataWithResources(source.binding.data, source.raw) };
+    const nativeTokenArtField = headerFieldForPart(template.fields, 'image');
+    const tokenArtField = nativeTokenArtField?.type === 'image'
+      ? nativeTokenArtField
+      : template.fields.find((field) => field.type === 'image' && ['token-image', 'token'].includes(field.key));
+    if (tokenArtField
+      && pinnedTemplateImageValue(template, layout, tokenArtField.key) === null
+      && !imageReferenceText(statblockData[tokenArtField.key])) {
+      // Atlas token links are intentionally created with updateStatblockAvatar:false,
+      // so their imagePath is not copied into the note's frontmatter. Preview
+      // windows receive the active token explicitly; the regular Forge sheet
+      // must resolve its linked token art from Atlas' read-only token snapshots.
+      const contexts = getAtlasTokenAdapterContexts(this.app);
+      const selectedTokens: Array<{ imagePath: string | null; resolvedStatblockPath: string | null }> = [];
+      const linkedTokens: Array<{ imagePath: string | null; resolvedStatblockPath: string | null }> = [];
+      for (const context of contexts) {
+        try {
+          const snapshot = readAtlasTokenStateFromContext(context);
+          selectedTokens.push(...snapshot.selectedTokens);
+          linkedTokens.push(...snapshot.tokens);
+        } catch {
+          // Atlas can be between map initialization and teardown while the sheet renders.
+        }
+      }
+      const linkedImagePath = linkedAtlasTokenImagePathForStatblock(source.path, selectedTokens, linkedTokens);
+      if (linkedImagePath) statblockData[tokenArtField.key] = linkedImagePath;
+    }
     const renderData = withTemplateImagePreviewFallback(template, statblockData);
     // Template sample art is only a visual fallback for absent Image values.
     // Resolve those paths relative to the template file before rendering so
@@ -1264,6 +1293,9 @@ export class StatblockRenderSurface {
         ? `${action}: ${result.changedCount}. Ignorados: ${result.skippedCount}.`
         : `${action}: ${result.changedCount}. Skipped: ${result.skippedCount}.`;
       this.showNotice(summary, 7000);
+      // Refresh immediately so a newly linked Token's art is reflected by the
+      // regular statblock surface without requiring the user to reopen it.
+      await this.refresh();
     } catch (error) {
       this.showNotice(isPortuguese
         ? `Falha ao atualizar os vínculos dos tokens: ${error instanceof Error ? error.message : String(error)}`

@@ -1,7 +1,7 @@
 import { Modal, Notice, type App } from 'obsidian';
 import { createTemplateVaultStorage } from '../templates/templateVaultStorage.ts';
 import { listTemplateBackups, restoreTemplateBackup, type TemplateBackupListItem } from '../templates/templateBackup.ts';
-import { normalizeForgeLanguage, type ForgeLanguage } from '../i18n/localization.ts';
+import { normalizeForgeLanguage, translateForgeText, type ForgeLanguage } from '../i18n/localization.ts';
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -59,7 +59,7 @@ export class TemplateBackupManagerModal extends Modal {
       'Backups are stored under .statblock-forge/backups. Forge validates the backup before offering restoration.',
       'Os backups ficam em .statblock-forge/backups. O Forge valida o arquivo antes de permitir a restauração.',
     )));
-    if (this.failure) this.contentEl.append(element('p', 'statblock-forge__backup-error', this.failure));
+    if (this.failure) this.contentEl.append(element('p', 'statblock-forge__backup-error', translateForgeText(this.failure, this.language)));
     if (this.busy) {
       this.contentEl.append(element('p', 'statblock-forge__hint', this.label('Loading backups…', 'Carregando backups…')));
       return;
@@ -83,7 +83,7 @@ export class TemplateBackupManagerModal extends Modal {
       row.append(element('div', 'statblock-forge__backup-destination', backup.targetPath
         ? `${this.label('Restore to:', 'Restaurar em:')} ${backup.targetPath}`
         : this.label('No safe destination could be identified.', 'Não foi possível identificar um destino seguro.')));
-      row.append(element('p', backup.canRestore ? 'statblock-forge__hint' : 'statblock-forge__backup-error', backup.message));
+      row.append(element('p', backup.canRestore ? 'statblock-forge__hint' : 'statblock-forge__backup-error', translateForgeText(backup.message, this.language)));
       const button = element('button', backup.canRestore ? 'mod-cta' : '', backup.canRestore
         ? this.label('Review restore…', 'Revisar restauração…')
         : this.label('Unavailable', 'Indisponível'));
@@ -145,7 +145,7 @@ export class TemplateBackupManagerModal extends Modal {
       await this.load();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      new Notice(`${this.label('Could not restore template backup:', 'Não foi possível restaurar o backup:')} ${message}`, 10000);
+      new Notice(`${this.label('Could not restore template backup:', 'Não foi possível restaurar o backup:')} ${translateForgeText(message, this.language)}`, 10000);
       this.busy = false;
       restoreButton.disabled = false;
       cancelButton.disabled = false;

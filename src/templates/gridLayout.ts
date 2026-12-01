@@ -155,6 +155,14 @@ function requiredRowsForTags(
   metadataRows: number,
   sample?: Readonly<Record<string, unknown>>,
 ): number {
+  const blockMetadata = layout.blocks[block.id];
+  // Auto-height Tags are measured from the actual rendered DOM by
+  // attachStatblockBlockAutoHeight(). Returning the saved/measured row count
+  // here avoids letting the legacy character-width estimate override a real
+  // measurement (or prevent the block from shrinking after items are removed).
+  if (blockMetadata?.adjustableHeight === true && blockMetadata.heightMode === 'auto') {
+    return metadataRows;
+  }
   const fieldKey = typeof block.field === 'string' ? block.field : '';
   if (!fieldKey || !sample) return metadataRows;
   const items = inlineListItems(sample[fieldKey]);

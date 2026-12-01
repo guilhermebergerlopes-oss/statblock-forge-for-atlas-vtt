@@ -1,5 +1,5 @@
 import { sha256Hex } from '../utils/sha256.ts';
-import { isPostRollRules, type PostRollRule } from '../statblocks/postRollRules.ts';
+import { isPostRollDieGroups, isPostRollRules, type PostRollDieGroupDefinition, type PostRollRule } from '../statblocks/postRollRules.ts';
 import { TFile, TFolder, type App } from 'obsidian';
 import { headerFieldForPart, isRecord, type ForgeField, type ForgeTemplate, type JsonRecord } from '../templates/forgeTemplate.ts';
 import { parseTemplateFileText } from '../templates/forgeFileFormat.ts';
@@ -16,7 +16,7 @@ import { refreshForgeBoxFormulaReferences } from '../statblocks/forgeBoxFormulaR
 import { tableCellReferenceIndex } from '../statblocks/tableFormulaModel.ts';
 import { forgeRestDiceSetById, findForgeRestDiceSetInVault, type ForgeRestDiceSet } from '../statblocks/restDiceRoller.ts';
 import { rollForgeDiceFieldThroughAtlas } from '../statblocks/atlasRestDiceTool.ts';
-import type { ForgeOffMapDiceRollResult } from '../statblocks/atlasOffMapDiceRoller.ts';
+import type { ForgeOffMapDiceRollResult, ForgePostRollPresentation } from '../statblocks/atlasOffMapDiceRoller.ts';
 
 type ForgeSharedRollResultPresenter = (result: ForgeOffMapDiceRollResult, footerMessage: string) => void;
 
@@ -24,6 +24,27 @@ export const DICE_ROLL_TOGETHER_REST_STORE_KEY = 'diceRollTogetherRestStore';
 export const DICE_ROLL_TOGETHER_REST_MARKER_KEY = 'statblockForgeRestTransaction';
 const MAX_STORED_RECEIPTS = 500;
 const MAX_PENDING_TRANSACTIONS = 64;
+
+function postRollNumericFieldReferences(field: ForgeField, templateFields: readonly ForgeField[]): string[] {
+  const ids = new Set<string>();
+  const collect = (value: unknown): void => {
+    if (typeof value === 'string') {
+      const pattern = /\bfieldValue\s*\(\s*["']([A-Za-z0-9_-]{1,100})["']\s*\)/gi;
+      for (const match of value.matchAll(pattern)) ids.add(match[1]!);
+    } else if (Array.isArray(value)) value.forEach(collect);
+    else if (value && typeof value === 'object') Object.values(value as Record<string, unknown>).forEach(collect);
+  };
+  collect(field.postRollRules);
+  collect(field.postRollGroups);
+  const byKey = new Map(templateFields.map((candidate) => [candidate.key, candidate] as const));
+  for (const id of ids) {
+    const referenced = byKey.get(id);
+    if (!referenced || !['number', 'rating'].includes(referenced.type)) {
+      throw new Error(`Post-Roll fieldValue("${id}") must reference an existing Number or Rating Field.`);
+    }
+  }
+  return [...ids];
+}
 
 function dataWithBoxFormulaReferences(template: ForgeTemplate, source: JsonRecord): JsonRecord {
   const data: JsonRecord = { ...source };
@@ -114,6 +135,7 @@ export interface DiceTogetherTemplateDiceFieldV3 {
   formula: string;
   references: string[];
   postRollRules?: PostRollRule[];
+  postRollGroups?: PostRollDieGroupDefinition[];
 }
 
 /** Player-local candidate values for GM review; unresolved references are omitted, never coerced to zero. */
@@ -186,6 +208,7 @@ export interface DiceTogetherAtlasRollResult {
   crit?: 'high' | 'low' | null;
   diceSet?: { id: string; name: string };
   advantage?: 'advantage' | 'disadvantage';
+  postRoll?: ForgePostRollPresentation;
 }
 
 export interface DiceTogetherAtlasRollRequest {
@@ -203,7 +226,7 @@ export interface DiceTogetherAtlasRollRequest {
 }
 
 export interface DiceTogetherSharedRollPresentationRequest {
-  characterPath: string;
+  characterPath?: string;
   characterName: string;
   playerName: string;
   fieldLabel: string;
@@ -466,6 +489,107 @@ function normalizeTemplateInstallFolder(value: string): string {
  * Public, versioned integration provider for Dice Roll Together. It only exposes
  * Forge-native Markdown statblocks and persists Rest with a write-ahead journal.
  */
+function sanitizePostRollPresentation(value: ForgePostRollPresentation, maxDice: number): ForgePostRollPresentation {
+  if (!value || !Number.isFinite(value.successes) || value.successes < 0 || value.successes > 10_000_000
+    || !Number.isFinite(value.netSuccesses) || Math.abs(value.netSuccesses) > 10_000_000
+    || !Number.isSafeInteger(value.diceCount) || value.diceCount < 0 || value.diceCount > maxDice
+    || !Array.isArray(value.rules) || value.rules.length > 12) {
+    throw new Error('The shared Post-Roll result cannot be displayed because its summary is invalid.');
+  }
+  const validIndices = (indices: readonly number[] | undefined): number[] | undefined => {
+    if (indices === undefined) return undefined;
+    if (!Array.isArray(indices) || indices.length > maxDice
+      || indices.some((index) => !Number.isSafeInteger(index) || index < 0 || index >= maxDice)) {
+      throw new Error('The shared Post-Roll result contains an invalid die reference.');
+    }
+    return [...indices];
+  };
+  const rules = value.rules.map((rule) => {
+    if (!rule || typeof rule.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(rule.id)
+      || typeof rule.type !== 'string' || !Number.isFinite(rule.successes)
+      || Math.abs(rule.successes) > 10_000_000 || typeof rule.detail !== 'string' || rule.detail.length > 240
+      || (rule.groupName !== undefined && (typeof rule.groupName !== 'string' || rule.groupName.length > 80))
+      || (rule.visualClassification !== undefined && (!rule.visualClassification
+        || typeof rule.visualClassification.label !== 'string' || !rule.visualClassification.label.trim()
+        || rule.visualClassification.label.length > 40 || typeof rule.visualClassification.color !== 'string'
+        || !/^#[0-9a-fA-F]{6}$/.test(rule.visualClassification.color)
+        || (rule.visualClassification.priority !== undefined && (!Number.isSafeInteger(rule.visualClassification.priority)
+          || rule.visualClassification.priority < -100 || rule.visualClassification.priority > 100))
+        || (rule.visualClassification.outcomes !== undefined && (!Array.isArray(rule.visualClassification.outcomes)
+          || rule.visualClassification.outcomes.length < 1 || rule.visualClassification.outcomes.length > 4
+          || rule.visualClassification.outcomes.some((outcome) => !['critical-success', 'critical-failure', 'success', 'failure'].includes(outcome))
+          || new Set(rule.visualClassification.outcomes).size !== rule.visualClassification.outcomes.length))))
+      || (rule.cancelled !== undefined && typeof rule.cancelled !== 'boolean')) {
+      throw new Error('The shared Post-Roll result contains an invalid rule summary.');
+    }
+    const groups = rule.groups?.map((group) => {
+      if (!Array.isArray(group) || group.length < 1 || group.length > maxDice) {
+        throw new Error('The shared Post-Roll result contains an invalid dice group.');
+      }
+      const indices = validIndices(group);
+      if (!indices || new Set(indices).size !== indices.length) {
+        throw new Error('The shared Post-Roll result contains an invalid dice group.');
+      }
+      return indices;
+    });
+    if (groups && groups.length > maxDice) {
+      throw new Error('The shared Post-Roll result contains too many dice groups.');
+    }
+    const metrics = [rule.criticalSuccessDice, rule.normalSuccessDice, rule.failureDice, rule.criticalFailureDice];
+    if (metrics.some((count) => count !== undefined && (!Number.isSafeInteger(count) || count < 0 || count > maxDice))) {
+      throw new Error('The shared Post-Roll result contains invalid classification counts.');
+    }
+    const modifications = rule.modifications?.map((item) => {
+      if (!item || typeof item.ruleId !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(item.ruleId)
+        || typeof item.operation !== 'string' || !Number.isFinite(item.before) || !Number.isFinite(item.after)
+        || Math.abs(item.before) > 10_000_000 || Math.abs(item.after) > 10_000_000
+        || typeof item.detail !== 'string' || item.detail.length > 160) {
+        throw new Error('The shared Post-Roll result contains an invalid modifier detail.');
+      }
+      return { ...item };
+    });
+    const dieTrace = rule.dieTrace?.map((item) => {
+      if (!item || !Number.isSafeInteger(item.dieIndex) || item.dieIndex < 0 || item.dieIndex >= maxDice
+        || typeof item.outcome !== 'string' || item.outcome.length > 40 || typeof item.reason !== 'string'
+        || item.reason.length > 160 || typeof item.consumed !== 'boolean'
+        || (item.groupIndex !== undefined && !Number.isSafeInteger(item.groupIndex))
+        || (item.classificationProtected !== undefined && typeof item.classificationProtected !== 'boolean')
+        || (item.classificationPriority !== undefined && !Number.isSafeInteger(item.classificationPriority))) {
+        throw new Error('The shared Post-Roll result contains an invalid die trace.');
+      }
+      return { ...item };
+    });
+    return {
+      id: rule.id, type: rule.type, successes: Number(rule.successes), detail: rule.detail,
+      ...(rule.groupName ? { groupName: rule.groupName } : {}),
+      ...(rule.visualClassification ? { visualClassification: {
+        label: rule.visualClassification.label.trim(), color: rule.visualClassification.color,
+        ...(rule.visualClassification.priority !== undefined ? { priority: rule.visualClassification.priority } : {}),
+        ...(rule.visualClassification.outcomes ? { outcomes: [...rule.visualClassification.outcomes] } : {}),
+      } } : {}),
+      ...(typeof rule.cancelled === 'boolean' ? { cancelled: rule.cancelled } : {}),
+      ...((() => { const indices = validIndices(rule.selectedDiceIndices); return indices ? { selectedDiceIndices: indices } : {}; })()),
+      ...(groups?.length ? { groups } : {}),
+      ...((() => { const indices = validIndices(rule.consumedDiceIndices); return indices ? { consumedDiceIndices: indices } : {}; })()),
+      ...(rule.criticalSuccessDice !== undefined ? { criticalSuccessDice: rule.criticalSuccessDice } : {}),
+      ...(rule.normalSuccessDice !== undefined ? { normalSuccessDice: rule.normalSuccessDice } : {}),
+      ...(rule.failureDice !== undefined ? { failureDice: rule.failureDice } : {}),
+      ...(rule.criticalFailureDice !== undefined ? { criticalFailureDice: rule.criticalFailureDice } : {}),
+      ...(modifications ? { modifications } : {}),
+      ...(dieTrace ? { dieTrace } : {}),
+    };
+  });
+  if (value.remainingDice !== undefined && (!Number.isSafeInteger(value.remainingDice) || value.remainingDice < 0 || value.remainingDice > maxDice)
+    || value.consumedDice !== undefined && (!Number.isSafeInteger(value.consumedDice) || value.consumedDice < 0 || value.consumedDice > maxDice)) {
+    throw new Error('The shared Post-Roll result contains invalid dice totals.');
+  }
+  return {
+    successes: Number(value.successes), netSuccesses: Number(value.netSuccesses), diceCount: value.diceCount,
+    ...(value.remainingDice !== undefined ? { remainingDice: value.remainingDice } : {}),
+    ...(value.consumedDice !== undefined ? { consumedDice: value.consumedDice } : {}), rules,
+  };
+}
+
 export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
   readonly apiVersion = 3 as const;
   private store: DiceTogetherRestStoreV1;
@@ -809,15 +933,17 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
     // A `dice` Field without a configured Template diceFormula is an editable character value, not a GM-authorized execution formula.
     // Keep it in `fields`/`fieldKeys`, but omit it from the executable Dice Field contract.
     const diceFields = template.fields.filter((field) => field.type === 'dice' && hasDiceFieldFormula(field)).map((field) => {
-      if (field.postRollRules !== undefined && !isPostRollRules(field.postRollRules)) {
+      if ((field.postRollGroups !== undefined && !isPostRollDieGroups(field.postRollGroups))
+        || (field.postRollRules !== undefined && !isPostRollRules(field.postRollRules, field.postRollGroups ?? []))) {
         throw new Error(`Dice Field ${field.label || field.key} contains invalid Post-Roll Rules.`);
       }
       return {
         fieldKey: field.key,
         label: field.label || field.key,
         formula: diceFieldFormula(field),
-        references: diceFieldFormulaReferences(diceFieldFormula(field), template.fields),
+        references: [...new Set([...diceFieldFormulaReferences(diceFieldFormula(field), template.fields), ...postRollNumericFieldReferences(field, template.fields)])].sort(),
         ...(Array.isArray(field.postRollRules) && field.postRollRules.length ? { postRollRules: clone(field.postRollRules) as PostRollRule[] } : {}),
+        ...(Array.isArray(field.postRollGroups) && field.postRollGroups.length ? { postRollGroups: clone(field.postRollGroups) as PostRollDieGroupDefinition[] } : {}),
       };
     });
     const headerHitPoints = isPlainRecord(template.header?.hitPoints) ? clone(template.header.hitPoints) : null;
@@ -972,7 +1098,7 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
     if (!field) return null;
     const originalFormula = diceFieldFormula(field);
     if (!originalFormula.trim()) return null;
-    const references = [...new Set(diceFieldFormulaReferences(originalFormula, context.template.fields))];
+    const references = [...new Set([...diceFieldFormulaReferences(originalFormula, context.template.fields), ...postRollNumericFieldReferences(field, context.template.fields)])].sort();
     if (references.length > 80) throw new Error(`Dice Field ${fieldKey} uses more than 80 references; simplify its formula before submitting it.`);
     const tableReferences = tableCellReferenceIndex(context.template.layout.blocks);
     const formulaData = dataWithBoxFormulaReferences(context.template, context.data);
@@ -980,7 +1106,7 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
     for (const reference of references) {
       const value = evaluatePreviewFormula(`{${reference}}`, formulaData, undefined,
         context.template.fields, tableReferences, formulaData);
-      if (typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) <= 1_000_000_000) {
+      if (typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1_000_000_000) {
         referenceValues[reference] = value;
       }
     }
@@ -1011,7 +1137,9 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
     if (!originalFormula.trim()) return null;
     const tableReferences = tableCellReferenceIndex(context.template.layout.blocks);
     const formulaData = dataWithBoxFormulaReferences(context.template, context.data);
-    const references = diceFieldFormulaReferences(originalFormula, context.template.fields);
+    const formulaReferences = diceFieldFormulaReferences(originalFormula, context.template.fields);
+    const postRollReferences = postRollNumericFieldReferences(field, context.template.fields);
+    const references = [...new Set([...formulaReferences, ...postRollReferences])].sort();
     const referenceValues: Record<string, number> = {};
     const resolvedFormula = resolveDiceFieldFormula(field, context.template.fields, formulaData, undefined, (reference) => {
       const value = evaluatePreviewFormula(`{${reference}}`, formulaData, undefined,
@@ -1021,6 +1149,15 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
       return value;
     });
     if (!resolvedFormula) throw new Error(`Dice Formula for ${fieldKey} could not be resolved with the current character values.`);
+    for (const reference of postRollReferences) {
+      if (reference in referenceValues) continue;
+      const value = evaluatePreviewFormula(`{${reference}}`, formulaData, undefined,
+        context.template.fields, tableReferences, formulaData);
+      if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1_000_000_000) {
+        throw new Error(`Post-Roll field ${reference} has no valid numeric value on this character.`);
+      }
+      referenceValues[reference] = value;
+    }
     const templateId = typeof context.template.id === 'string' ? context.template.id.trim() : '';
     if (!templateId || templateId.length > 128) throw new Error('The linked Forge Template does not have a valid ID.');
     const templateContract = await this.buildTemplateRollContract(context.template, context.templateFile.basename, { requireDiceSet: false });
@@ -1070,10 +1207,10 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
   }
 
   showDiceRollTogetherResult(request: DiceTogetherSharedRollPresentationRequest): void {
-    if (!text(request.characterPath, 2048) || !text(request.characterName, 80)
+    if ((request.characterPath !== undefined && !text(request.characterPath, 2048)) || !text(request.characterName, 80)
       || !text(request.playerName, 80) || !text(request.fieldLabel, 100)
-      || !isRecord(request.result) || !text(request.result.formula, 500)
-      || !Array.isArray(request.result.rolls) || request.result.rolls.length > 120
+      || !isRecord(request.result) || !text(request.result.id, 128) || !Number.isFinite(request.result.timestamp)
+      || !text(request.result.formula, 500) || !Array.isArray(request.result.rolls) || request.result.rolls.length > 120
       || !Number.isFinite(request.result.total) || !Number.isFinite(request.result.modifiers)) {
       throw new Error('The shared Forge dice result cannot be displayed because its data is invalid.');
     }
@@ -1092,10 +1229,11 @@ export class ForgeDiceRollTogetherApi implements DiceTogetherForgeApiV3 {
       diceSet,
       ...(request.result.advantage === 'advantage' || request.result.advantage === 'disadvantage'
         ? { advantage: request.result.advantage } : {}),
+      ...(request.result.postRoll ? { postRoll: sanitizePostRollPresentation(request.result.postRoll, request.result.rolls.length) } : {}),
       player: request.playerName,
       source: {
         type: 'statblock',
-        statblockPath: request.characterPath,
+        statblockPath: request.characterPath ?? request.characterName,
         tokenName: request.characterName,
         abilityName: request.fieldLabel,
       },

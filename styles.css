@@ -2395,6 +2395,56 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   opacity: 0.95; background: var(--background-modifier-hover);
   border-color: var(--background-modifier-border);
 }
+
+/* Automatic height observes intrinsic Field content and lets it flow instead
+   of constraining Entries/Abilities to the currently allocated Grid rows. */
+.statblock-forge__statblock:not(.statblock-forge__help-example)
+.statblock-forge__preview-block.is-statblock-height-auto:not(.is-image) {
+  grid-template-rows: max-content;
+  align-content: start;
+  min-height: 0;
+  overflow: visible;
+}
+.statblock-forge__statblock:not(.statblock-forge__help-example)
+.statblock-forge__preview-block.is-statblock-height-auto:not(.is-image)
+> :not(.statblock-forge__custom-border-frame):not(.statblock-forge__resize-handle):not(.statblock-forge__statblock-height-handle):not(.statblock-forge__section-select-handle):not(.statblock-forge__row-select-handle) {
+  align-self: start !important;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+/* Keep Tab and Section internals intrinsic in Auto mode too; nested Grid
+   placement then determines the parent container's required height. */
+.statblock-forge__statblock:not(.statblock-forge__help-example)
+.statblock-forge__preview-block.is-statblock-height-auto:not(.is-image)
+> :is(.statblock-forge__preview-section, .statblock-forge__preview-row, .statblock-forge__preview-tabs) {
+  display: grid;
+  align-self: start !important;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+}
+/* Tabs grips stay on the right edge and use a visible surface, rather than
+   alternating to the left where panel text can obscure the affordance. */
+.statblock-forge__statblock-height-handle.is-height-handle-center-right {
+  top: 50%; right: 0.12rem; bottom: auto; left: auto;
+  transform: translateY(-50%);
+}
+.statblock-forge__statblock-height-handle.is-height-handle-tabs,
+.statblock-forge__statblock-height-handle.is-height-handle-tab-panel {
+  top: 0.12rem; right: 0.12rem; bottom: auto; left: auto;
+  opacity: 0.48;
+  border-color: var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-normal);
+}
+.statblock-forge__statblock-height-handle.is-height-handle-tabs:hover,
+.statblock-forge__statblock-height-handle.is-height-handle-tabs:focus-visible,
+.statblock-forge__statblock-height-handle.is-height-handle-tab-panel:hover,
+.statblock-forge__statblock-height-handle.is-height-handle-tab-panel:focus-visible {
+  opacity: 1;
+}
 .statblock-forge__resize-indicator {
   position: fixed; z-index: 10000; display: grid; place-items: center;
   min-width: 2.5rem; height: 1.35rem; padding: 0 0.25rem;
@@ -4215,6 +4265,39 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 ) {
   letter-spacing: var(--forge-block-letter-spacing) !important;
 }
+.statblock-forge__preview-block[data-custom-text-line-height="true"] :is(
+  .statblock-forge__preview-stat-label,
+.statblock-forge__preview-field-label,
+.statblock-forge__preview-entry-part-label,
+.statblock-forge__preview-block-heading,
+.statblock-forge__preview-section-heading,
+.statblock-forge__preview-heading,
+.statblock-forge__preview-entry-name,
+.statblock-forge__preview-line-label,
+.statblock-forge__preview-pair-key,
+.statblock-forge__preview-counter-name,
+.statblock-forge__preview-score-table th,
+.statblock-forge__preview-score-lines-table th,
+.statblock-forge__preview-score-derived-heading,
+.statblock-forge__preview-score-derived-label,
+.statblock-forge__preview-spell-level,
+.statblock-forge__preview-title,
+.statblock-forge__preview-stat-value,
+.statblock-forge__preview-field-value,
+.statblock-forge__preview-metric-value,
+.statblock-forge__preview-text-content,
+.statblock-forge__preview-entry-description,
+.statblock-forge__preview-entry-part-value,
+.statblock-forge__preview-line-value,
+.statblock-forge__preview-pair-value,
+.statblock-forge__preview-counter-value,
+.statblock-forge__preview-score-table td,
+.statblock-forge__preview-score-lines-table td,
+.statblock-forge__preview-tag-list li,
+.statblock-forge__preview-spell-list li
+) {
+  line-height: var(--forge-block-line-height) !important;
+}
 .statblock-forge__preview-block[data-custom-label-letter-spacing="true"] :is(
   .statblock-forge__preview-stat-label,
 .statblock-forge__preview-field-label,
@@ -4233,6 +4316,25 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__preview-spell-level
 ) {
   letter-spacing: var(--forge-block-label-letter-spacing) !important;
+}
+.statblock-forge__preview-block[data-custom-label-line-height="true"] :is(
+  .statblock-forge__preview-stat-label,
+.statblock-forge__preview-field-label,
+.statblock-forge__preview-entry-part-label,
+.statblock-forge__preview-block-heading,
+.statblock-forge__preview-section-heading,
+.statblock-forge__preview-heading,
+.statblock-forge__preview-entry-name,
+.statblock-forge__preview-line-label,
+.statblock-forge__preview-pair-key,
+.statblock-forge__preview-counter-name,
+.statblock-forge__preview-score-table th,
+.statblock-forge__preview-score-lines-table th,
+.statblock-forge__preview-score-derived-heading,
+.statblock-forge__preview-score-derived-label,
+.statblock-forge__preview-spell-level
+) {
+  line-height: var(--forge-block-label-line-height) !important;
 }
 .statblock-forge__preview-block[data-custom-value-letter-spacing="true"] :is(
   .statblock-forge__preview-title,
@@ -4253,6 +4355,24 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   letter-spacing: var(--forge-block-value-letter-spacing) !important;
 }
 
+.statblock-forge__preview-block[data-custom-value-line-height="true"] :is(
+  .statblock-forge__preview-title,
+.statblock-forge__preview-stat-value,
+.statblock-forge__preview-field-value,
+.statblock-forge__preview-metric-value,
+.statblock-forge__preview-text-content,
+.statblock-forge__preview-entry-description,
+.statblock-forge__preview-entry-part-value,
+.statblock-forge__preview-line-value,
+.statblock-forge__preview-pair-value,
+.statblock-forge__preview-counter-value,
+.statblock-forge__preview-score-table td,
+.statblock-forge__preview-score-lines-table td,
+.statblock-forge__preview-tag-list li,
+.statblock-forge__preview-spell-list li
+) {
+  line-height: var(--forge-block-value-line-height) !important;
+}
 /* Canvas toolbar layout: keep controls compact and group related actions. */
 .statblock-forge__canvas-toolbar {
   display: flex;
@@ -8960,8 +9080,23 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__preview-block.is-showing-when-empty-fallback {
   position: relative;
 }
-.statblock-forge__preview-block > .is-when-empty-fallback-source {
+.statblock-forge__preview-block.is-showing-when-empty-fallback:not(.atlas-sb-pane-editing) > .is-when-empty-fallback-source:not(.is-when-empty-fallback-interactive-source) {
   display: none !important;
+}
+.statblock-forge__preview-block.is-showing-when-empty-fallback.atlas-sb-pane-editing > .statblock-forge__preview-when-empty-fallback:not(.is-interactive-hint) {
+  display: none !important;
+}
+.statblock-forge__preview-block.is-showing-when-empty-fallback > .statblock-forge__preview-when-empty-fallback:not(.is-interactive-hint) {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.statblock-forge__preview-when-empty-fallback.is-interactive-hint {
+  position: relative;
+  display: block;
+  margin-block-end: 0.25rem;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.35;
 }
 .statblock-forge__preview-when-empty-fallback {
   position: relative;
@@ -9137,8 +9272,57 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__dice-roll-die.is-exploded { border-style: dashed; }
 .statblock-forge__dice-roll-die.is-bonus { box-shadow: inset 0 0 0 1px var(--interactive-accent); }
 .statblock-forge__dice-roll-die.is-negative { border-color: var(--text-warning); }
-.statblock-forge__dice-roll-die.is-success { border-color: var(--text-success); }
-.statblock-forge__dice-roll-die.is-failure { border-color: var(--text-error); }
+.statblock-forge__dice-roll-die.is-success { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--text-success) 70%, transparent); }
+.statblock-forge__dice-roll-die.is-failure { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--text-error) 70%, transparent); }
+.statblock-forge__dice-roll-die.is-postroll-custom-classification { outline: 2px solid var(--forge-postroll-classification-color, var(--interactive-accent)); outline-offset: 1px; background-color: color-mix(in srgb, var(--forge-postroll-classification-color, var(--interactive-accent)) 16%, var(--background-secondary)); }
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-custom-classification,
+.statblock-forge__dice-roll-postroll-group-dice > span.is-postroll-custom-classification { border-color: var(--forge-postroll-classification-color, var(--interactive-accent)); background-color: color-mix(in srgb, var(--forge-postroll-classification-color, var(--interactive-accent)) 16%, var(--background-secondary)); }
+.statblock-forge__dice-roll-die.is-postroll-critical-failure,
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-critical-failure,
+.statblock-forge__dice-roll-postroll-group-dice > span.is-postroll-critical-failure { background-color: color-mix(in srgb, var(--text-error) 18%, var(--background-secondary)); }
+.statblock-forge__dice-roll-die.is-postroll-critical-success,
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-critical-success,
+.statblock-forge__dice-roll-postroll-group-dice > span.is-postroll-critical-success { background-color: color-mix(in srgb, var(--text-success) 18%, var(--background-secondary)); }
+/* Universal Post-Roll outcome colors. These use outlines/backgrounds so the original dice-set border color remains visible. */
+.statblock-forge__dice-roll-die.is-postroll-success,
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-success,
+.statblock-forge__dice-roll-postroll-group-dice > span.is-postroll-success { background-color: color-mix(in srgb, var(--text-success) 10%, var(--background-secondary)); box-shadow: inset 0 -2px 0 var(--text-success); }
+.statblock-forge__dice-roll-die.is-postroll-critical-success,
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-critical-success { background-color: color-mix(in srgb, var(--text-success) 20%, var(--background-secondary)); outline: 2px solid var(--text-success); outline-offset: 1px; }
+.statblock-forge__dice-roll-die.is-postroll-failure,
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-failure,
+.statblock-forge__dice-roll-postroll-group-dice > span.is-postroll-failure { background-color: color-mix(in srgb, var(--text-error) 9%, var(--background-secondary)); box-shadow: inset 0 -2px 0 var(--text-error); }
+.statblock-forge__dice-roll-die.is-postroll-critical-failure,
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-critical-failure { background-color: color-mix(in srgb, var(--text-error) 19%, var(--background-secondary)); outline: 2px solid var(--text-error); outline-offset: 1px; }
+.statblock-forge__dice-roll-die.is-postroll-matched,
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-matched,
+.statblock-forge__dice-roll-postroll-group-dice > span.is-postroll-matched { box-shadow: inset 0 -3px 0 var(--interactive-accent); }
+.statblock-forge__dice-roll-die.is-postroll-consumed,
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-consumed,
+.statblock-forge__dice-roll-postroll-group-dice > span.is-postroll-consumed { border-style: dashed; }
+.statblock-forge__dice-roll-die.is-postroll-protected,
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-protected,
+.statblock-forge__dice-roll-postroll-group-dice > span.is-postroll-protected { border-inline-start: 3px double var(--color-purple, #a78bfa); }
+.statblock-forge__dice-roll-die.is-postroll-modified,
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-modified,
+.statblock-forge__dice-roll-postroll-group-dice > span.is-postroll-modified { border-top: 3px solid var(--text-warning); }
+.statblock-forge__dice-roll-die.is-postroll-filtered,
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-filtered,
+.statblock-forge__dice-roll-postroll-group-dice > span.is-postroll-filtered { opacity: 0.58; border-style: dashed; }
+.statblock-forge__dice-roll-color-legend { margin-top: 0.35rem; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.statblock-forge__dice-roll-color-legend > summary { cursor: pointer; }
+.statblock-forge__dice-roll-color-legend-items { display: flex; flex-wrap: wrap; gap: 0.3rem; padding-top: 0.4rem; }
+.statblock-forge__dice-roll-color-legend-item { padding: 0.12rem 0.4rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); background: var(--background-secondary); }
+.statblock-forge__dice-roll-color-legend-item.is-success { border-color: var(--text-success); }
+.statblock-forge__dice-roll-color-legend-item.is-critical-success { border: 2px solid var(--text-success); background: color-mix(in srgb, var(--text-success) 18%, var(--background-secondary)); }
+.statblock-forge__dice-roll-color-legend-item.is-failure { border-color: var(--text-error); }
+.statblock-forge__dice-roll-color-legend-item.is-critical-failure { border: 2px solid var(--text-error); background: color-mix(in srgb, var(--text-error) 17%, var(--background-secondary)); }
+.statblock-forge__dice-roll-color-legend-item.is-custom { border: 2px solid var(--forge-postroll-classification-color, var(--interactive-accent)); background: color-mix(in srgb, var(--forge-postroll-classification-color, var(--interactive-accent)) 17%, var(--background-secondary)); }
+.statblock-forge__dice-roll-color-legend-item.is-matched { border-bottom: 3px solid var(--interactive-accent); }
+.statblock-forge__dice-roll-color-legend-item.is-consumed { border-style: dashed; }
+.statblock-forge__dice-roll-color-legend-item.is-protected { outline: 1px dotted var(--color-purple, #a78bfa); }
+.statblock-forge__dice-roll-color-legend-item.is-modified { border-top: 3px solid var(--text-warning); }
+.statblock-forge__dice-roll-color-legend-item.is-filtered { opacity: 0.58; border-style: dashed; }
 .statblock-forge__dice-roll-total {
   display: flex;
   align-items: center;
@@ -9884,10 +10068,11 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 }
 .statblock-forge__dice-display-label { display: inline-block; line-height: 1.1; }
 .statblock-forge__dice-display-settings { display: grid; gap: 0.4rem; margin-top: 0.55rem; }
-.statblock-forge__post-roll-rules { display: grid; gap: 0.55rem; margin-top: 0.85rem; padding-top: 0.65rem; border-top: 1px solid var(--background-modifier-border); }
+.statblock-forge__post-roll-rules { display: grid; gap: 0.55rem; min-width: 0; width: 100%; container: post-roll-editor / inline-size; margin-top: 0.85rem; padding-top: 0.65rem; border-top: 1px solid var(--background-modifier-border); }
 .statblock-forge__post-roll-heading,
 .statblock-forge__post-roll-rule-toolbar { display: flex; align-items: end; justify-content: space-between; gap: 0.5rem; min-width: 0; }
 .statblock-forge__post-roll-heading h4 { margin: 0; font-size: var(--font-ui-medium); }
+.statblock-forge__post-roll-rule-body { display: grid; gap: 0.45rem; min-width: 0; }
 .statblock-forge__post-roll-rule { display: grid; gap: 0.45rem; min-width: 0; padding: 0.65rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
 .statblock-forge__post-roll-rule-toolbar .statblock-forge__control { flex: 1 1 auto; min-width: 0; }
 .statblock-forge__post-roll-comparison { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.45rem; }
@@ -10371,4 +10556,502 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 @media (max-width: 620px) {
   .statblock-forge__forge-lookup-rule { padding: 0.7rem; }
   .statblock-forge__forge-lookup-rule-mode { max-width: none; }
+}
+
+
+/* Ordered Post-Roll rule controls */
+
+.statblock-forge__post-roll-rule-toolbar { flex-wrap: wrap; align-items: end; }
+.statblock-forge__post-roll-rule-title { align-self: center; white-space: nowrap; }
+.statblock-forge__post-roll-rule-actions { display: flex; gap: 0.3rem; flex: 0 0 auto; }
+.statblock-forge__post-roll-number-control { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.45rem; min-width: 0; }
+.statblock-forge__post-roll-number-control > .statblock-forge__detail,
+.statblock-forge__post-roll-number-control > .statblock-forge__post-roll-number-formula { grid-column: 1 / -1; }
+.statblock-forge__post-roll-number-control [hidden] { display: none !important; }
+@media (max-width: 520px) {
+  .statblock-forge__post-roll-number-control { grid-template-columns: minmax(0, 1fr); }
+  .statblock-forge__post-roll-rule-toolbar { align-items: stretch; }
+}
+
+
+/* Reusable Post-Roll Rule presets */
+.statblock-forge__post-roll-presets { display: grid; gap: 0.55rem; min-width: 0; padding: 0.7rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-secondary); }
+.statblock-forge__post-roll-preset-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.55rem; }
+.statblock-forge__post-roll-preset-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.statblock-forge__post-roll-preset-actions button { flex: 1 1 8rem; }
+@media (max-width: 520px) { .statblock-forge__post-roll-preset-controls { grid-template-columns: minmax(0, 1fr); } }
+
+/* Post-Roll advanced die filtering and outcome classification */
+.statblock-forge__post-roll-groups { display: grid; gap: 0.55rem; min-width: 0; padding: 0.7rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-secondary); }
+.statblock-forge__post-roll-rule-section { display: grid; gap: 0.55rem; min-width: 0; padding: 0.7rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-secondary); }
+.statblock-forge__post-roll-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.45rem; min-width: 0; flex-wrap: wrap; }
+.statblock-forge__post-roll-section-heading > strong { min-width: 0; flex: 1 1 auto; }
+.statblock-forge__post-roll-section-heading > button { flex: 0 0 auto; }
+.statblock-forge__post-roll-section-content { display: grid; gap: 0.55rem; min-width: 0; }
+.statblock-forge__post-roll-section-content[hidden] { display: none !important; }
+.statblock-forge__post-roll-group-creator, .statblock-forge__post-roll-group-edit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; min-width: 0; }
+.statblock-forge__post-roll-group-list { display: grid; gap: 0.5rem; min-width: 0; }
+.statblock-forge__post-roll-group-row { display: grid; gap: 0.5rem; padding: 0.55rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); min-width: 0; }
+.statblock-forge__post-roll-id-control { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; min-width: 0; padding: 0.25rem 0.35rem; border-radius: var(--radius-s); background: var(--background-primary-alt); }
+.statblock-forge__post-roll-id-label { flex: 0 0 auto; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.statblock-forge__post-roll-id-value { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; white-space: normal; user-select: text; font-size: var(--font-ui-smaller); }
+.statblock-forge__post-roll-id-control > button { flex: 0 0 auto; }
+.statblock-forge__post-roll-rule-toolbar > .statblock-forge__post-roll-id-control { flex: 1 1 16rem; }
+.statblock-forge__post-roll-group-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.statblock-forge__post-roll-group-condition { grid-column: 1 / -1; display: grid; gap: 0.45rem; min-width: 0; padding: 0.55rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); }
+.statblock-forge__post-roll-group-condition-body { display: grid; gap: 0.45rem; min-width: 0; }
+.statblock-forge__post-roll-group-condition-rows { display: grid; gap: 0.4rem; min-width: 0; }
+/* Nested named-group membership expressions (AND/OR trees) */
+.statblock-forge__post-roll-group-source-tree { display: grid; gap: 0.5rem; min-width: 0; }
+.statblock-forge__post-roll-group-source-node { display: grid; gap: 0.5rem; min-width: 0; padding: 0.6rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); background: var(--background-primary-alt); }
+.statblock-forge__post-roll-group-source-node.is-nested { margin-inline-start: 0.75rem; border-inline-start: 3px solid var(--interactive-accent); }
+.statblock-forge__post-roll-group-source-node-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
+.statblock-forge__post-roll-group-source-children { display: grid; gap: 0.5rem; min-width: 0; }
+.statblock-forge__post-roll-group-source-child { display: grid; gap: 0.35rem; min-width: 0; padding: 0.45rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); }
+.statblock-forge__post-roll-group-source-leaf { display: grid; gap: 0.4rem; min-width: 0; }
+.statblock-forge__post-roll-group-source-actions, .statblock-forge__post-roll-group-source-root-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; }
+.statblock-forge__post-roll-group-source-actions button, .statblock-forge__post-roll-group-source-root-actions button { flex: 1 1 8rem; }
+.statblock-forge__post-roll-group-source-row { display: grid; gap: 0.45rem; min-width: 0; }
+.statblock-forge__post-roll-group-source-row > * { min-width: 0; }
+.statblock-forge__post-roll-group-source-outcomes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.4rem;
+  min-width: 0;
+}
+.statblock-forge__post-roll-group-source-outcomes > strong { grid-column: 1 / -1; }
+.statblock-forge__post-roll-group-source-outcomes .statblock-forge__control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.38rem 0.45rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+}
+.statblock-forge__post-roll-group-source-outcomes .statblock-forge__control-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.statblock-forge__post-roll-group-source-outcomes .statblock-forge__checkbox { flex: 0 0 auto; }
+.statblock-forge__post-roll-group-source-aggregate { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem; min-width: 0; }
+.statblock-forge__post-roll-group-condition-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 0.4rem; min-width: 0; }
+.statblock-forge__post-roll-group-condition-row .statblock-forge__control { min-width: 0; }
+@media (max-width: 520px) { .statblock-forge__post-roll-group-condition-row { grid-template-columns: minmax(0, 1fr); } .statblock-forge__post-roll-group-source-aggregate { grid-template-columns: minmax(0, 1fr); } }
+
+.statblock-forge__post-roll-group-creator button, .statblock-forge__post-roll-group-actions button { justify-self: start; }
+@media (max-width: 520px) { .statblock-forge__post-roll-group-creator, .statblock-forge__post-roll-group-edit { grid-template-columns: minmax(0, 1fr); } }
+.statblock-forge__post-roll-filter { display: grid; gap: 0.45rem; min-width: 0; padding: 0.6rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); background: var(--background-secondary); }
+.statblock-forge__post-roll-filter > strong { font-size: var(--font-ui-small); }
+@media (max-width: 520px) {
+  .statblock-forge__post-roll-comparison { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Composite conditions used by Post-Roll classification rules. */
+.statblock-forge__post-roll-condition-group { display: grid; gap: 0.5rem; min-width: 0; padding: 0.6rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); background: var(--background-secondary); }
+.statblock-forge__post-roll-condition-rows { display: grid; gap: 0.45rem; min-width: 0; }
+.statblock-forge__post-roll-condition-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.45rem; align-items: end; min-width: 0; }
+.statblock-forge__post-roll-condition-row .statblock-forge__control { min-width: 0; }
+.statblock-forge__post-roll-condition-row .statblock-forge__control > label { font-size: var(--font-ui-smaller); }
+@media (max-width: 520px) {
+  .statblock-forge__post-roll-condition-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+.statblock-forge__post-roll-priority { display: grid; gap: 0.4rem; min-width: 0; padding: 0.6rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); background: var(--background-secondary); }
+.statblock-forge__post-roll-priority-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; padding: 0.25rem 0; border-bottom: 1px solid var(--background-modifier-border); }
+.statblock-forge__post-roll-priority-row:last-child { border-bottom: 0; }
+.statblock-forge__post-roll-priority-row > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Post-Roll dynamic membership expressions */
+.statblock-forge__post-roll-group-expression { grid-column: 1 / -1; display: grid; gap: 0.45rem; min-width: 0; padding: 0.55rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); }
+.statblock-forge__post-roll-group-expression-body { display: grid; gap: 0.4rem; min-width: 0; }
+.statblock-forge__post-roll-group-expression-body[hidden] { display: none; }
+.statblock-forge__post-roll-expression-input { width: 100%; min-width: 0; resize: vertical; font-family: var(--font-monospace); line-height: 1.45; white-space: pre; }
+
+/* Post-Roll editor responsiveness is based on its own panel width, not the app viewport.
+   This matters when the Template editor is docked in a narrow sidebar on a wide desktop. */
+.statblock-forge__post-roll-rules .statblock-forge__control:has(> .statblock-forge__checkbox) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.statblock-forge__post-roll-rules .statblock-forge__control:has(> .statblock-forge__checkbox) > .statblock-forge__control-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.statblock-forge__post-roll-rules .statblock-forge__control:has(> .statblock-forge__checkbox) > .statblock-forge__checkbox {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
+.statblock-forge__post-roll-outcomes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.4rem;
+  min-width: 0;
+}
+.statblock-forge__post-roll-outcomes > strong { grid-column: 1 / -1; }
+.statblock-forge__post-roll-outcomes > .statblock-forge__control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.38rem 0.45rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+}
+.statblock-forge__post-roll-outcomes .statblock-forge__control-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.statblock-forge__post-roll-outcomes .statblock-forge__checkbox { flex: 0 0 auto; }
+
+@container post-roll-editor (max-width: 560px) {
+  .statblock-forge__post-roll-rule-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .statblock-forge__post-roll-rule-toolbar > *,
+  .statblock-forge__post-roll-rule-toolbar .statblock-forge__control,
+  .statblock-forge__post-roll-rule-toolbar > .statblock-forge__post-roll-id-control {
+    width: 100%;
+    min-width: 0;
+  }
+  .statblock-forge__post-roll-rule-actions { flex-wrap: wrap; }
+  .statblock-forge__post-roll-number-control,
+  .statblock-forge__post-roll-comparison,
+  .statblock-forge__post-roll-preset-controls,
+  .statblock-forge__post-roll-group-creator,
+  .statblock-forge__post-roll-group-edit,
+  .statblock-forge__post-roll-group-source-aggregate {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .statblock-forge__post-roll-group-condition-row,
+  .statblock-forge__post-roll-condition-row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .statblock-forge__post-roll-group-condition-row > button,
+  .statblock-forge__post-roll-condition-row > button {
+    justify-self: start;
+    max-width: 100%;
+  }
+  .statblock-forge__post-roll-group-source-actions button,
+  .statblock-forge__post-roll-group-source-root-actions button,
+  .statblock-forge__post-roll-group-actions button,
+  .statblock-forge__post-roll-preset-actions button {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .statblock-forge__post-roll-group-row,
+  .statblock-forge__post-roll-rule,
+  .statblock-forge__post-roll-filter,
+  .statblock-forge__post-roll-group-condition,
+  .statblock-forge__post-roll-condition-group,
+  .statblock-forge__post-roll-priority {
+    min-width: 0;
+  }
+}
+
+
+/* Template Editor usability refresh: a quieter Post-Roll hierarchy and a user-resizable sidebar. */
+.statblock-forge__editor > .statblock-forge__editor-columns {
+  --statblock-forge-editor-sidebar-width: 300px;
+  grid-template-columns: minmax(220px, var(--statblock-forge-editor-sidebar-width)) 8px minmax(0, 1fr);
+  column-gap: 0.35rem;
+}
+.statblock-forge__editor-columns > .statblock-forge__editor-sidebar {
+  max-width: none;
+  min-width: 0;
+}
+.statblock-forge__editor-sidebar-resize {
+  position: relative;
+  z-index: 5;
+  width: 8px;
+  min-width: 8px;
+  height: 100%;
+  min-height: 8rem;
+  align-self: stretch;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.statblock-forge__editor-sidebar-resize::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 3px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--background-modifier-border);
+  content: "";
+  transition: background-color 120ms ease, width 120ms ease, inset-inline-start 120ms ease;
+}
+.statblock-forge__editor-sidebar-resize:hover::after,
+.statblock-forge__editor-sidebar-resize:focus-visible::after,
+.statblock-forge__editor-sidebar-resize.is-dragging::after {
+  inset-inline-start: 2px;
+  width: 4px;
+  background: var(--interactive-accent);
+}
+.statblock-forge__editor-columns.is-sidebar-resizing,
+.statblock-forge__editor-columns.is-sidebar-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+.statblock-forge__editor-columns.is-sidebar-resizing .statblock-forge__canvas-dropzone {
+  pointer-events: none;
+}
+.statblock-forge__post-roll-disclosure {
+  min-width: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+}
+.statblock-forge__post-roll-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.55rem 0.65rem;
+  color: var(--text-normal);
+  cursor: pointer;
+  font-size: var(--font-ui-small);
+  font-weight: 600;
+  list-style-position: inside;
+}
+.statblock-forge__post-roll-disclosure > summary > strong,
+.statblock-forge__post-roll-disclosure > summary > small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.statblock-forge__post-roll-disclosure > summary > small {
+  margin-inline-start: auto;
+  color: var(--text-muted);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  font-weight: 400;
+}
+.statblock-forge__post-roll-disclosure[open] > summary {
+  border-bottom: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+.statblock-forge__post-roll-group-creator-disclosure > .statblock-forge__post-roll-group-creator {
+  padding: 0.65rem;
+}
+.statblock-forge__post-roll-group-row {
+  gap: 0.55rem;
+  overflow: hidden;
+  background: var(--background-primary);
+}
+.statblock-forge__post-roll-group-row > .statblock-forge__post-roll-id-control,
+.statblock-forge__post-roll-group-row > .statblock-forge__post-roll-group-edit,
+.statblock-forge__post-roll-group-row > .statblock-forge__post-roll-group-actions,
+.statblock-forge__post-roll-group-row > .statblock-forge__detail {
+  margin-inline: 0.6rem;
+}
+.statblock-forge__post-roll-group-row > .statblock-forge__post-roll-group-actions,
+.statblock-forge__post-roll-group-row > .statblock-forge__detail:last-child {
+  margin-bottom: 0.6rem;
+}
+.statblock-forge__post-roll-rule-toolbar {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+}
+.statblock-forge__post-roll-rule-heading {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.statblock-forge__post-roll-rule-heading > .statblock-forge__post-roll-id-control {
+  min-width: 0;
+}
+.statblock-forge__post-roll-rule-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 0.5rem;
+  min-width: 0;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.statblock-forge__post-roll-rule-controls > .statblock-forge__control {
+  min-width: 0;
+}
+.statblock-forge__post-roll-rule-destructive-actions {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.statblock-forge__post-roll-presets {
+  padding: 0.65rem;
+}
+.statblock-forge__post-roll-presets > .statblock-forge__detail {
+  display: block;
+  margin-bottom: 0.5rem;
+}
+@container post-roll-editor (max-width: 560px) {
+  .statblock-forge__post-roll-rule-heading {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .statblock-forge__post-roll-rule-heading > .statblock-forge__post-roll-id-control {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .statblock-forge__post-roll-rule-controls {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .statblock-forge__post-roll-rule-controls > .statblock-forge__control {
+    grid-column: 1 / -1;
+  }
+  .statblock-forge__post-roll-rule-destructive-actions {
+    grid-column: 2;
+  }
+}
+@media (max-width: 820px) {
+  .statblock-forge__editor > .statblock-forge__editor-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .statblock-forge__editor-columns > .statblock-forge__editor-sidebar-resize {
+    display: none;
+  }
+}
+@container template-editor (max-width: 700px) {
+  .statblock-forge__editor > .statblock-forge__editor-columns {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 0.72fr) minmax(0, 1.28fr);
+  }
+  .statblock-forge__editor-columns > .statblock-forge__editor-sidebar {
+    grid-row: 1;
+    max-width: none;
+  }
+  .statblock-forge__editor-columns > .statblock-forge__editor-sidebar-resize {
+    display: none;
+  }
+  .statblock-forge__editor-columns > .statblock-forge__editor-preview-column {
+    grid-row: 2;
+  }
+}
+.statblock-forge__editor {
+  container: template-editor / inline-size;
+}
+
+
+/* Post-Roll reference IDs are intentionally hidden until requested. */
+.statblock-forge__post-roll-reference-disclosure {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-primary-alt);
+}
+.statblock-forge__post-roll-reference-disclosure > summary {
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: var(--font-ui-smaller);
+  user-select: none;
+}
+.statblock-forge__post-roll-reference-disclosure[open] > summary {
+  color: var(--text-normal);
+  margin-bottom: 0.2rem;
+}
+.statblock-forge__post-roll-reference-disclosure > .statblock-forge__post-roll-id-control {
+  margin: 0;
+}
+.statblock-forge__post-roll-group-status {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+  padding: 0.12rem 0.4rem;
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+  font-weight: 500;
+  white-space: normal;
+}
+.statblock-forge__post-roll-group-status.is-saved {
+  color: var(--text-success, var(--color-green));
+  background: color-mix(in srgb, var(--color-green) 10%, transparent);
+}
+.statblock-forge__post-roll-group-status.is-dirty {
+  color: var(--text-warning, var(--color-orange));
+  background: color-mix(in srgb, var(--color-orange) 12%, transparent);
+}
+.statblock-forge__post-roll-expression-rule-references {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+/* Post-Roll result summary and expandable rule breakdown. */
+
+.statblock-forge__dice-roll-postroll {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 0.75rem;
+  padding: 0.7rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+.statblock-forge__dice-roll-postroll-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.7rem;
+}
+.statblock-forge__dice-roll-postroll-label { color: var(--text-muted); font-size: var(--font-ui-small); }
+.statblock-forge__dice-roll-postroll-successes { margin-inline-start: auto; font-size: 1.4em; font-variant-numeric: tabular-nums; }
+.statblock-forge__dice-roll-postroll-net { color: var(--text-muted); }
+.statblock-forge__dice-roll-postroll-outcomes,
+.statblock-forge__dice-roll-postroll-metrics,
+.statblock-forge__dice-roll-postroll-dice { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.statblock-forge__dice-roll-postroll-groups { display: grid; gap: 0.4rem; }
+.statblock-forge__dice-roll-postroll-group { display: grid; gap: 0.3rem; min-width: 0; padding: 0.4rem; border: 1px solid var(--background-modifier-border); border-inline-start: 3px solid var(--interactive-accent); border-radius: var(--radius-s); background: var(--background-secondary); }
+.statblock-forge__dice-roll-postroll-group.is-ungrouped { border-inline-start-color: var(--text-muted); }
+.statblock-forge__dice-roll-postroll-group-label { color: var(--text-muted); font-size: var(--font-ui-smaller); font-weight: 600; }
+.statblock-forge__dice-roll-postroll-group-dice { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.statblock-forge__dice-roll-postroll-badge,
+.statblock-forge__dice-roll-postroll-metrics > span,
+.statblock-forge__dice-roll-postroll-dice > span,
+.statblock-forge__dice-roll-postroll-group-dice > span {
+  padding: 0.15rem 0.4rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+}
+.statblock-forge__dice-roll-postroll-badge.is-success { color: var(--text-success); border-color: var(--text-success); }
+.statblock-forge__dice-roll-postroll-badge.is-failure { color: var(--text-error); border-color: var(--text-error); background: color-mix(in srgb, var(--text-error) 12%, var(--background-secondary)); }
+.statblock-forge__dice-roll-postroll-badge.is-custom { color: var(--forge-postroll-classification-color, var(--text-normal)); border-color: var(--forge-postroll-classification-color, var(--interactive-accent)); background: color-mix(in srgb, var(--forge-postroll-classification-color, var(--interactive-accent)) 12%, var(--background-secondary)); }
+.statblock-forge__dice-roll-postroll-rules { border-top: 1px solid var(--background-modifier-border); padding-top: 0.45rem; }
+.statblock-forge__dice-roll-postroll-rules-title { display: block; font-size: var(--font-ui-small); font-weight: 600; }
+.statblock-forge__dice-roll-postroll-rule-list { display: grid; gap: 0.35rem; margin-top: 0.5rem; }
+.statblock-forge__dice-roll-postroll-rule { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); background: var(--background-primary); }
+.statblock-forge__dice-roll-postroll-rule-summary { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; padding: 0.4rem 0.5rem; cursor: pointer; font-size: var(--font-ui-small); }
+.statblock-forge__dice-roll-postroll-rule-value { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.statblock-forge__dice-roll-postroll-rule-body { display: grid; gap: 0.3rem; padding: 0 0.5rem 0.5rem; min-width: 0; }
+.statblock-forge__dice-roll-postroll-rule-body > p { margin: 0; color: var(--text-muted); font-size: var(--font-ui-small); }
+.statblock-forge__dice-roll-postroll-rule-body > small { color: var(--text-muted); }
+.statblock-forge__dice-roll-postroll-change { padding-inline-start: 0.45rem; border-inline-start: 2px solid var(--interactive-accent); }
+/* User-defined Post-Roll visual classifications override the default outcome tint. */
+.statblock-forge__dice-roll-die.is-postroll-custom-classification,
+.statblock-forge__dice-roll-postroll-dice > span.is-postroll-custom-classification,
+.statblock-forge__dice-roll-postroll-group-dice > span.is-postroll-custom-classification {
+  background-color: color-mix(in srgb, var(--forge-postroll-classification-color, var(--interactive-accent)) 18%, var(--background-secondary));
+  outline: 2px solid var(--forge-postroll-classification-color, var(--interactive-accent));
+  outline-offset: 1px;
 }

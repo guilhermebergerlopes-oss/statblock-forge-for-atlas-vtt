@@ -1,4 +1,6 @@
 import type { ForgeBlock, ForgeField, JsonRecord } from './forgeTemplate.ts';
+import { checkboxFieldOptions, checkboxOptionIsEnabled } from './checkboxFieldModel.ts';
+import { expandStatblockPattern } from './patternValueModel.ts';
 
 const NON_VALUE_BLOCK_TYPES = new Set([
   'section', 'row', 'tabs', 'heading', 'divider', 'vertical-divider', 'script', 'opaque',
@@ -119,6 +121,18 @@ export function whenEmptyFallbackSourceFieldKeys(block: ForgeBlock, fields: read
       // source had a value.
       addFieldValueSources(keys, block.field, fields);
       break;
+    case 'track': {
+      addFieldValueSources(keys, block.field, fields);
+      // A tracked gauge/box display can depend on a separate maximum Field.
+      // When Empty must consider both the current and maximum source values.
+      const trackField = fields.find((candidate) => candidate.key === block.field);
+      const tracks = trackField && trackField.tracks && typeof trackField.tracks === 'object' && !Array.isArray(trackField.tracks)
+        ? trackField.tracks as Record<string, unknown> : {};
+      if (typeof tracks.max === 'string' && tracks.max !== block.field) {
+        addFieldValueSources(keys, tracks.max, fields);
+      }
+      break;
+    }
     case 'scores':
       addKey(keys, block.field);
       if (Array.isArray(block.fields)) block.fields.forEach((key) => addFieldValueSources(keys, key, fields));
@@ -136,8 +150,102 @@ export function whenEmptyFallbackSourceFieldKeys(block: ForgeBlock, fields: read
 }
 
 /** Whether a block should show its fallback instead of its empty bound values. */
+function isWhenEmptyFieldValue(field: ForgeField | undefined, sample: JsonRecord): boolean {
+  if (field?.type === 'checkboxes') {
+    const options = checkboxFieldOptions(field);
+    if (options.length > 0) {
+      // An initialized Checkbox Field contains explicit false values. Treat an
+      // entirely unchecked set as empty, while any selected option is content.
+      return options.every((option) => !checkboxOptionIsEnabled(sample, field, option.key));
+    }
+  }
+  return isWhenEmptySourceValue(field ? sample[field.key] : undefined);
+}
+
 export function shouldShowWhenEmptyFallback(block: ForgeBlock, sample: JsonRecord, fields: readonly ForgeField[] = []): boolean {
   if (block.whenEmpty !== 'fallback' || typeof block.fallback !== 'string' || !block.fallback.trim()) return false;
   const sourceKeys = whenEmptyFallbackSourceFieldKeys(block, fields);
-  return sourceKeys.length > 0 && sourceKeys.every((key) => isWhenEmptySourceValue(sample[key]));
+  return sourceKeys.length > 0 && sourceKeys.every((key) =>
+    isWhenEmptyFieldValue(fields.find((field) => field.key === key), sample));
+}
+
+
+function readableWhenEmptyValue(value: unknown): string {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) return value.map(readableWhenEmptyValue).filter(Boolean).join(', ');
+  if (typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>)
+      .filter(([key]) => key !== '_atlasCounterMaxes')
+      .map(([key, item]) => `${key}: ${readableWhenEmptyValue(item)}`)
+      .filter((item) => !item.endsWith(': '))
+      .join(' · ');
+  }
+  return String(value);
+}
+
+function numericWhenEmptyFallback(block: ForgeBlock, sample: JsonRecord, lookups?: unknown): number | null {
+  const expanded = expandStatblockPattern(block.fallback, sample, readableWhenEmptyValue, lookups);
+  if (expanded === null || !expanded.trim()) return null;
+  const value = Number(expanded.trim());
+  return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Returns numeric values that the statblock visibly displays through an active
+ * When Empty fallback. Only an unambiguous Number/Rating source is overridden:
+ * a direct `field` binding (including tracked Gauges), or a block with exactly
+ * one numeric source Field. Multi-Field fallbacks remain presentation-only.
+ *
+ * The returned values are intended for read-only consumers such as Post-Roll
+ * `fieldValue()`; they do not mutate or persist the statblock's underlying data.
+ */
+export function resolveWhenEmptyNumericFieldValues(
+  blocks: readonly ForgeBlock[],
+  fields: readonly ForgeField[],
+  sample: JsonRecord,
+  lookups?: unknown,
+): Record<string, number> {
+  const result: Record<string, number> = {};
+  const numericKeys = new Set(fields
+    .filter((field) => field.type === 'number' || field.type === 'rating')
+    .map((field) => field.key));
+
+  const visit = (block: ForgeBlock): void => {
+    if (block.whenEmpty === 'fallback'
+      && typeof block.fallback === 'string'
+      && shouldShowWhenEmptyFallback(block, sample, fields)) {
+      const sourceKeys = whenEmptyFallbackSourceFieldKeys(block, fields);
+      const patternDrivenBlock = ['title', 'line', 'stat'].includes(block.type)
+        && typeof block.pattern === 'string' && block.pattern.trim().length > 0;
+      const directKey = !patternDrivenBlock && typeof block.field === 'string' && numericKeys.has(block.field)
+        ? block.field
+        : null;
+      const numericSources = sourceKeys.filter((key) => numericKeys.has(key));
+      const targetKey = directKey ?? (numericSources.length === 1 && sourceKeys.length === 1 ? numericSources[0] : null);
+      if (targetKey && !Object.prototype.hasOwnProperty.call(result, targetKey)) {
+        const value = numericWhenEmptyFallback(block, sample, lookups);
+        if (value !== null) result[targetKey] = value;
+      }
+    }
+
+    if (Array.isArray(block.blocks)) {
+      for (const child of block.blocks) {
+        if (child && typeof child === 'object' && !Array.isArray(child)) visit(child as ForgeBlock);
+      }
+    }
+    if (Array.isArray(block.tabs)) {
+      for (const tab of block.tabs) {
+        if (!tab || typeof tab !== 'object' || Array.isArray(tab)) continue;
+        const tabBlocks = (tab as Record<string, unknown>).blocks;
+        if (!Array.isArray(tabBlocks)) continue;
+        for (const child of tabBlocks) {
+          if (child && typeof child === 'object' && !Array.isArray(child)) visit(child as ForgeBlock);
+        }
+      }
+    }
+  };
+
+  for (const block of blocks) visit(block);
+  return result;
 }

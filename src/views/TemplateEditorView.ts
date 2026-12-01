@@ -1370,9 +1370,63 @@ export class TemplateEditorView extends FileView {
 
     const columns = el('div', 'statblock-forge__editor-columns');
     const sidebar = this.renderSidebar();
+    const resizeHandle = el('div', 'statblock-forge__editor-sidebar-resize');
+    const initialSidebarWidth = Math.max(220, Math.min(560, Math.round(Number(this.plugin.settings.templateEditorSidebarWidth) || 300)));
+    columns.style.setProperty('--statblock-forge-editor-sidebar-width', `${initialSidebarWidth}px`);
+    resizeHandle.setAttribute('role', 'separator');
+    resizeHandle.setAttribute('aria-orientation', 'vertical');
+    resizeHandle.setAttribute('aria-label', normalizeForgeLanguage(this.plugin.settings.language) === 'pt-BR' ? 'Redimensionar largura da aba lateral' : 'Resize sidebar width');
+    resizeHandle.setAttribute('aria-valuemin', '220');
+    resizeHandle.setAttribute('aria-valuemax', '560');
+    resizeHandle.setAttribute('aria-valuenow', String(initialSidebarWidth));
+    resizeHandle.tabIndex = 0;
+    const resizeGrid = (): HTMLElement | null => resizeHandle.closest<HTMLElement>('.statblock-forge__editor-columns');
+    const setSidebarWidth = (requestedWidth: number, persist = false): void => {
+      const grid = resizeGrid();
+      if (!grid) return;
+      const availableWidth = grid.getBoundingClientRect().width;
+      const maxWidth = Math.max(220, Math.min(560, Math.floor(availableWidth - 280)));
+      const width = Math.max(220, Math.min(maxWidth, Math.round(requestedWidth)));
+      grid.style.setProperty('--statblock-forge-editor-sidebar-width', `${width}px`);
+      resizeHandle.setAttribute('aria-valuenow', String(width));
+      this.plugin.settings.templateEditorSidebarWidth = width;
+      if (persist) void this.plugin.saveSettings();
+    };
+    let resizingSidebar = false;
+    resizeHandle.addEventListener('pointerdown', (event: PointerEvent) => {
+      if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+      const grid = resizeGrid();
+      if (!grid || grid.getBoundingClientRect().width < 560) return;
+      resizingSidebar = true;
+      resizeHandle.classList.add('is-dragging');
+      grid.classList.add('is-sidebar-resizing');
+      resizeHandle.setPointerCapture?.(event.pointerId);
+      event.preventDefault();
+    });
+    resizeHandle.addEventListener('pointermove', (event: PointerEvent) => {
+      if (!resizingSidebar) return;
+      const grid = resizeGrid();
+      if (!grid) return;
+      setSidebarWidth(event.clientX - grid.getBoundingClientRect().left);
+    });
+    const finishSidebarResize = (): void => {
+      if (!resizingSidebar) return;
+      resizingSidebar = false;
+      resizeHandle.classList.remove('is-dragging');
+      resizeGrid()?.classList.remove('is-sidebar-resizing');
+      void this.plugin.saveSettings();
+    };
+    resizeHandle.addEventListener('pointerup', finishSidebarResize);
+    resizeHandle.addEventListener('pointercancel', finishSidebarResize);
+    resizeHandle.addEventListener('keydown', (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const current = Number(resizeHandle.getAttribute('aria-valuenow')) || initialSidebarWidth;
+      setSidebarWidth(current + (event.key === 'ArrowRight' ? 12 : -12), true);
+    });
     const canvas = el('div', 'statblock-forge__editor-preview-column');
     canvas.append(this.renderCanvas());
-    columns.append(sidebar, canvas);
+    columns.append(sidebar, resizeHandle, canvas);
     root.append(columns);
 
     localizeForgeElement(root, normalizeForgeLanguage(this.plugin.settings.language));
@@ -1404,6 +1458,7 @@ export class TemplateEditorView extends FileView {
       currentSidebar.replaceChildren(...Array.from(nextSidebar.childNodes));
       currentCanvas.replaceChildren(...Array.from(nextCanvas.childNodes));
       currentColumns.className = nextColumns.className;
+      currentColumns.style.cssText = nextColumns.style.cssText;
       existingRoot.className = root.className;
 
       if (previousSidebarScrollTop !== null) currentSidebar.scrollTop = previousSidebarScrollTop;
@@ -2769,8 +2824,13 @@ export class TemplateEditorView extends FileView {
       translateForgeText('Adjustable height in statblock', inspectorLanguage),
       meta.adjustableHeight === true,
       (enabled) => {
-        if (enabled) meta.adjustableHeight = true;
-        else delete meta.adjustableHeight;
+        if (enabled) {
+          meta.adjustableHeight = true;
+          meta.heightMode ??= 'manual';
+        } else {
+          delete meta.adjustableHeight;
+          delete meta.heightMode;
+        }
         this.renderPreviewOnly();
       },
     );
@@ -2778,7 +2838,23 @@ export class TemplateEditorView extends FileView {
       'Drag vertically to increase or decrease this block height. Other blocks keep their columns and are pushed down only when they collide.',
       inspectorLanguage,
     );
-    panel.append(labeledControl(widthLabel, span), labeledControl(heightLabel, rows), adjustableHeight);
+    panel.append(labeledControl(widthLabel, span), adjustableHeight);
+    if (meta.adjustableHeight === true) {
+      const heightMode = selectInput(meta.heightMode === 'auto' ? 'auto' : 'manual', [
+        { value: 'manual', label: translateForgeText('Manual', inspectorLanguage) },
+        { value: 'auto', label: translateForgeText('Automatic', inspectorLanguage) },
+      ]);
+      heightMode.addEventListener('change', () => {
+        meta.heightMode = heightMode.value === 'auto' ? 'auto' : 'manual';
+        this.renderPreviewOnly();
+      });
+      const modeDescription = meta.heightMode === 'auto' ? 'Automatic height follows the rendered content and expands or contracts as content changes.' : 'Manual height is controlled with the resize handle in each statblock.';
+      panel.append(labeledControl(translateForgeText('Height behavior', inspectorLanguage), heightMode, translateForgeText(modeDescription, inspectorLanguage)));
+    }
+    const resolvedHeightLabel = meta.heightMode === 'auto'
+      ? translateForgeText('Minimum height (rows)', inspectorLanguage)
+      : heightLabel;
+    panel.append(labeledControl(resolvedHeightLabel, rows));
 
     panel.append(renderBlockAppearanceInspector({
       context: blockInspectorContext,

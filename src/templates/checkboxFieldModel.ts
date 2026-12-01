@@ -282,6 +282,13 @@ export function checkboxOptionIsEnabled(data: JsonRecord, field: ForgeField, opt
   return selected?.key === optionKey;
 }
 
+/** Returns a Checkbox Field value with every configured option unchecked. */
+export function checkboxFieldValueAfterRoll(field: ForgeField, raw: unknown): JsonRecord {
+  const value = normalizeCheckboxFieldValue(field, raw);
+  for (const option of checkboxFieldOptions(field)) value[option.key] = false;
+  return value;
+}
+
 export function withCheckboxOptionValue(
   data: JsonRecord,
   field: ForgeField,

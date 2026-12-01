@@ -24,6 +24,40 @@ test('Tags automatically reserve additional rows when wrapped chips exceed one r
   assert.ok(rows > 1, `expected more than one row, received ${rows}`);
 });
 
+
+test('Automatic Tags use the measured row count instead of the character-width estimate', () => {
+  const tags = { id: 'traits', type: 'tags', field: 'traits', label: 'Traits', look: 'chips' };
+  const sample = { traits: Array.from({ length: 24 }, (_value, index) => `Trait ${index + 1}`) };
+  const layout = makeLayout({ traits: { span: 6, rows: 2, adjustableHeight: true, heightMode: 'auto' } });
+
+  // The runtime's DOM observer owns auto sizing. The Grid packer must use its
+  // current measured rows verbatim, rather than reintroducing a heuristic that
+  // can overestimate content and make a shrunken block stay too tall.
+  assert.equal(requiredRowsForBlock(tags, layout, false, new Set(), sample), 2);
+  layout.blocks.traits.rows = 4;
+  assert.equal(requiredRowsForBlock(tags, layout, false, new Set(), sample), 4);
+});
+
+test('Automatic Tags can shrink again after their rendered content becomes shorter', async () => {
+  const { rowsForIntrinsicContentHeight } = await import('../src/statblocks/statblockAutoHeight.ts');
+  const tags = { id: 'traits', type: 'tags', field: 'traits', label: 'Traits', look: 'bullets' };
+  const layout = makeLayout({ traits: { span: 12, rows: 4, adjustableHeight: true, heightMode: 'auto' } });
+
+  const measuredRows = rowsForIntrinsicContentHeight(48, 56, 8, 1);
+  layout.blocks.traits.rows = measuredRows;
+  assert.equal(requiredRowsForBlock(tags, layout, false, new Set(), { traits: ['Only one item'] }), 1);
+});
+
+test('Automatic Tags are measured through their rendered content observer', async () => {
+  const renderer = await readFile(new URL('../src/render/statblockPreviewRenderer.ts', import.meta.url), 'utf8');
+  const helperStart = renderer.indexOf('function attachStatblockBlockAutoHeight(');
+  const helperEnd = renderer.indexOf('/** Adds a note-local vertical resize grip.', helperStart);
+  const helper = renderer.slice(helperStart, helperEnd);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  assert.match(helper, /for \(const source of intrinsicSources\) observer\.observe\(source\)/);
+  assert.doesNotMatch(helper, /block\.type === 'tags'/);
+});
+
 test('Tags block pushes the following block down instead of allowing tags to overlap it', () => {
   const tags = { id: 'traits', type: 'tags', field: 'traits', label: 'Traits', look: 'bullets' };
   const next = { id: 'next', type: 'stat', field: 'armor', label: 'Armor' };
