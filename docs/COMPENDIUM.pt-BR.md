@@ -9,7 +9,7 @@ tags:
   - documentação
   - compendium
   - collections
-forge-version: 0.9.6
+forge-version: 0.9.7
 ---
 
 # Compendium
@@ -186,7 +186,7 @@ Um item `entries` é uma entrada de habilidade. O formulário oferece:
 
 As chaves do nome e da descrição são configuráveis no formato do Field. Quando não há personalização, o Forge usa `name` e `desc`.
 
-As Ability Parts são definidas na configuração do Field `entries` e podem ter os tipos suportados pelo editor de Parts, como `text`, `number`, `dice`, `list`, `choice` e `counter`. O formulário do Compendium exibe os controles de acordo com as Parts configuradas.
+As Ability Parts são definidas na configuração do Field `entries` e podem ter os tipos suportados pelo editor de Parts, como `text`, `number`, `dice`, `list`, `tags`, `choice` e `counter`. O formulário do Compendium exibe os controles de acordo com as Parts configuradas.
 
 | Ability Part | Como o conteúdo é salvo |
 |---|---|
@@ -194,6 +194,7 @@ As Ability Parts são definidas na configuração do Field `entries` e podem ter
 | `number` | Número quando o texto inteiro é numérico; caso contrário, mantém o texto digitado. |
 | `dice` | Texto da fórmula de dados, para que o renderer do Field possa interpretá-la. |
 | `list` | Lista separada por vírgulas ou quebras de linha, respeitando separadores dentro de parênteses, colchetes ou chaves. |
+| `tags` | Lista de tags separadas por vírgulas, cada uma exibida como uma tag independente. |
 | `choice` | Texto escolhido/digitado; as opções permitidas vêm da configuração da Part. |
 | `counter` | Marcas booleanas e máximo da linha. O máximo pode ser individual por entrada. |
 

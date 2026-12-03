@@ -1,5 +1,6 @@
 /** Shared read-only preview for Ability entries in the template library and statblock picker. */
 import { abilityPartsForField } from '../templates/abilityPartsModel.ts';
+import { abilityPartTagValues } from '../templates/abilityPartValues.ts';
 import { inlineEntryDraftValue } from '../statblocks/inlineEntriesFieldEditorModel.ts';
 import type { ForgeField } from '../templates/forgeTemplate.ts';
 import type { ForgeLanguage } from '../i18n/localization.ts';
@@ -13,6 +14,7 @@ export interface AbilityCompendiumPartPreview {
   counterMax?: number;
   counterFilled?: number;
   counterLook?: 'pips' | 'checkboxes';
+  tags?: string[];
 }
 
 export interface AbilityCompendiumPreviewData {
@@ -29,6 +31,16 @@ function readablePartValue(value: string): string {
 export function abilityCompendiumPreviewData(field: ForgeField, rawEntry: unknown): AbilityCompendiumPreviewData {
   const draft = inlineEntryDraftValue(field, rawEntry);
   const parts = abilityPartsForField(field).map((part): AbilityCompendiumPartPreview => {
+    if (part.type === 'tags') {
+      return {
+        key: part.key,
+        label: part.label,
+        type: part.type,
+        value: '',
+        tags: abilityPartTagValues((rawEntry !== null && typeof rawEntry === 'object' && !Array.isArray(rawEntry))
+          ? (rawEntry as Record<string, unknown>)[part.key] : undefined),
+      };
+    }
     if (part.type === 'counter') {
       const marks = [...(draft.counterMarks[part.key] ?? [])];
       const max = Math.max(1, draft.counterMaxes[part.key] ?? (marks.length || Number(part.max) || 3));
@@ -87,7 +99,20 @@ export function renderCompendiumAbilityPreview(
       row.className = 'statblock-forge__ability-compendium-preview-part';
       appendText(row, 'span', 'statblock-forge__ability-compendium-preview-part-label', `${part.label}:`);
 
-      if (part.type === 'counter') {
+      if (part.type === 'tags') {
+        const tags = part.tags ?? [];
+        if (tags.length > 0) {
+          const tagList = document.createElement('span');
+          tagList.className = 'statblock-forge__preview-tags is-chips';
+          const list = document.createElement('ul');
+          list.className = 'statblock-forge__preview-tag-list';
+          for (const tag of tags) appendText(list, 'li', 'is-chip statblock-forge__preview-tag-item', tag);
+          tagList.append(list);
+          row.append(tagList);
+        } else {
+          appendText(row, 'span', 'statblock-forge__ability-compendium-preview-part-value is-empty', pt ? 'Não definido' : 'Not set');
+        }
+      } else if (part.type === 'counter') {
         const marks = part.counterMarks ?? [];
         const max = part.counterMax ?? (marks.length || 3);
         const filled = part.counterFilled ?? marks.filter(Boolean).length;

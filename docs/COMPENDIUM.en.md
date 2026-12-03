@@ -8,7 +8,7 @@ tags:
   - documentation
   - compendium
   - collections
-forge-version: 0.9.6
+forge-version: 0.9.7
 ---
 
 # Compendium
@@ -185,7 +185,7 @@ An `entries` item is an ability entry. The form provides:
 
 The ability name and description keys are configurable in the Field schema. If not customized, Forge uses `name` and `desc`.
 
-Ability Parts are defined in the `entries` Field settings and can use the types supported by the Parts editor, such as `text`, `number`, `dice`, `list`, `choice`, and `counter`. The Compendium form displays controls according to the configured Parts.
+Ability Parts are defined in the `entries` Field settings and can use the types supported by the Parts editor, such as `text`, `number`, `dice`, `list`, `tags`, `choice`, and `counter`. The Compendium form displays controls according to the configured Parts.
 
 | Ability Part | Stored value |
 |---|---|
@@ -193,6 +193,8 @@ Ability Parts are defined in the `entries` Field settings and can use the types 
 | `number` | A number if the entire input is numeric; otherwise the entered text is retained. |
 | `dice` | Dice formula text for the Field renderer to interpret. |
 | `list` | Comma- or newline-separated list, preserving separators inside parentheses, brackets, or braces. |
+| `tags` | Comma-separated tags, each displayed as an independent tag. |
+| `tags` | Comma-separated tags, each displayed as an independent tag. |
 | `choice` | Chosen/entered text; allowed options come from the Part configuration. |
 | `counter` | Boolean marks and a row maximum. The maximum can be specific to each entry. |
 

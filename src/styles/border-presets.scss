@@ -125,6 +125,13 @@ $forge-token-border-shapes: (
   }
 }
 
+// The legacy/default layout floats Token art right. A template may override it
+// without changing the header's text flow or the decorative border settings.
+.atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame[data-token-side='left'][data-block='image'] {
+  float: left;
+  margin: 0 0.75rem 0.75rem 0;
+}
+
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border {
   aspect-ratio: 1;
   overflow: visible;

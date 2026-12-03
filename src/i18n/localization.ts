@@ -645,6 +645,7 @@ const strings: Record<string, { en: string; 'pt-BR': string }> = {
   'Advanced customization': { en: 'Advanced customization', 'pt-BR': 'Personalização Avançada' },
   'Theme colors': { en: 'Theme colors', 'pt-BR': 'Cores do tema' },
   'Token border': { en: 'Token border', 'pt-BR': 'Borda do token' },
+  'Token side': { en: 'Token side', 'pt-BR': 'Lado do token' },
   'Customize token border': { en: 'Customize token border', 'pt-BR': 'Personalizar borda do token' },
   'Token border color': { en: 'Token border color', 'pt-BR': 'Cor da borda do token' },
   'Reset': { en: 'Reset', 'pt-BR': 'Redefinir' },

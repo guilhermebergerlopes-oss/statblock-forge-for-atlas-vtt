@@ -208,6 +208,11 @@ export function renderEntryExtras(
     actions.append(order, removePart);
     row.append(actions);
     card.append(row);
+    if (part.type === 'tags') {
+      card.append(el('p', 'statblock-forge__hint', context.language === 'pt-BR'
+        ? 'Digite várias tags separadas por vírgulas; cada uma será exibida como uma tag independente.'
+        : 'Enter multiple comma-separated tags; each one is displayed as an individual tag.'));
+    }
 
     if (part.type === 'choice') {
       const choice = el('div', 'statblock-forge__part-settings');

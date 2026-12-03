@@ -996,7 +996,12 @@ export class TemplateEditorView extends FileView {
             ? textareaInput(value, part.label, part.type === 'list' ? 2 : 3)
             : inputText(value, part.label);
           entryInputs.push({ key: part.key, input });
-          form.append(labeledControl(part.label, input));
+          const control = labeledControl(part.label, input);
+          if (part.type === 'tags') {
+            control.append(el('small', 'statblock-forge__compendium-category-help',
+              pt ? 'Separe cada tag por vírgula.' : 'Separate each tag with a comma.'));
+          }
+          form.append(control);
         }
       }
     } else if (field.type === 'list') {

@@ -37,7 +37,7 @@ export function textareaInput(value: string, placeholder = '', rows = 3): HTMLTe
 
 export function abilityPartTypeLabel(type: string): string {
   const labels: Record<string, string> = {
-    text: 'Text', number: 'Number', dice: 'Dice', list: 'List', choice: 'Choice', counter: 'Counter',
+    text: 'Text', number: 'Number', dice: 'Dice', list: 'List', tags: 'Tags', choice: 'Choice', counter: 'Counter',
   };
   return labels[type] ?? `${type} (não suportado)`;
 }

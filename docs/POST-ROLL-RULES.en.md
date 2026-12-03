@@ -9,7 +9,7 @@ tags:
   - documentation/rolls
   - documentation/advanced-features
 part: 5
-forge-version: 0.9.6
+forge-version: 0.9.7
 ---
 
 # Post-Roll Rules

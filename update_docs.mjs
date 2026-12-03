@@ -17,8 +17,8 @@ function replaceRequired(content, before, after, label) {
 
 function updateIndex(content, language) {
   if (language === 'pt') {
-    content = content.replace('versao-forge: 0.5.13', 'versao-forge: 0.9.6');
-    content = content.replace('A edição acompanha o código do Forge **0.5.13**.', 'A edição acompanha o código do Forge **0.9.6**.');
+    content = content.replace('versao-forge: 0.5.13', 'versao-forge: 0.9.7');
+    content = content.replace('A edição acompanha o código do Forge **0.5.13**.', 'A edição acompanha o código do Forge **0.9.7**.');
     content = replaceRequired(
       content,
       'O manual distribuído pelo comando **Download documentation** contém 36 notas no idioma escolhido: este índice e 35 notas de assunto, organizadas em cinco partes. A nota [[35 - Regras Post-Roll]] é a referência detalhada do processamento de resultados de Dice Fields introduzido e expandido nas versões recentes do Forge.',
@@ -32,8 +32,8 @@ function updateIndex(content, language) {
       'Portuguese Compendium index entry',
     );
   } else {
-    content = content.replace('forge-version: 0.5.13', 'forge-version: 0.9.6');
-    content = content.replace('This edition follows Forge codebase **0.5.13**.', 'This edition follows Forge codebase **0.9.6**.');
+    content = content.replace('forge-version: 0.5.13', 'forge-version: 0.9.7');
+    content = content.replace('This edition follows Forge codebase **0.5.13**.', 'This edition follows Forge codebase **0.9.7**.');
     content = replaceRequired(
       content,
       'The package delivered by **Download documentation** contains 36 notes in the selected language: this index and 35 topic notes, grouped into five parts. [[35 - Post-Roll Rules]] is the detailed reference for Dice Field result processing introduced and expanded in recent Forge versions.',

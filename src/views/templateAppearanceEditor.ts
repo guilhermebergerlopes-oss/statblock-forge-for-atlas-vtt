@@ -382,6 +382,17 @@ export function renderTemplateThemeAppearance(context: TemplateThemeAppearanceCo
   enabledRow.append(enabled, document.createTextNode(translateForgeText('Customize token border', language)));
   tokenGroup.append(enabledRow);
 
+  // Token placement is independent of the decorative border toggle.
+  const side = selectInput(tokenAppearance.side ?? 'right', [
+    { value: 'right', label: translateForgeText('Right', language) },
+    { value: 'left', label: translateForgeText('Left', language) },
+  ]);
+  side.addEventListener('change', () => {
+    tokenAppearance.side = side.value === 'left' ? 'left' : 'right';
+    renderPreviewOnly();
+  });
+  tokenGroup.append(labeledControl('Token side', side));
+
   const preset = selectInput(tokenAppearance.borderPreset ?? 'default', [
     { value: 'default', label: translateForgeText('Default', language) },
     { value: 'double', label: translateForgeText('Double', language) },

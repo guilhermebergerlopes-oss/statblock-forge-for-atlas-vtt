@@ -35,6 +35,8 @@ export type BorderPreset = 'default' | 'double' | 'oval' | 'diamond' | 'regular-
 /** Independent decorative frame for the fixed token portrait in the statblock header. */
 export interface TokenFrameAppearance {
   enabled?: boolean;
+  /** Side of the header on which the Token artwork floats. */
+  side?: 'left' | 'right';
   borderPreset?: BorderPreset;
   borderColor?: string;
   borderWidth?: number;
@@ -515,7 +517,7 @@ export function createForgeLayout(template: ForgeTemplate): ForgeLayoutDocument 
   addContainerMetadata(template.layout.blocks);
   return {
     format: 'statblock-forge-layout', version: 1, templateId: template.id,
-    columns: DEFAULT_GRID_COLUMN_COUNT, dense: true, sheetWidth: DEFAULT_FORGE_SHEET_WIDTH, themeId: 'default', tokenAppearance: { enabled: false }, blocks, containers, abilityParts: {}, fieldTypography: {}, fieldKinds: {}, pinnedImageFields: [],
+    columns: DEFAULT_GRID_COLUMN_COUNT, dense: true, sheetWidth: DEFAULT_FORGE_SHEET_WIDTH, themeId: 'default', tokenAppearance: { enabled: false, side: 'right' }, blocks, containers, abilityParts: {}, fieldTypography: {}, fieldKinds: {}, pinnedImageFields: [],
     fieldIds: normalizeFieldIds({}, template.fields), forgeLookups: {}, postRollPresets: [], compendiumByFieldId: {}, compendiumSourceByFieldId: {},
   };
 }
@@ -549,8 +551,11 @@ function hasLegacyCustomAppearance(rawAppearance: unknown, block: ForgeBlock | u
 }
 
 export function normalizeTokenFrameAppearance(value: unknown): TokenFrameAppearance {
-  if (!isRecord(value)) return { enabled: false };
-  const result: TokenFrameAppearance = { enabled: value.enabled === true };
+  if (!isRecord(value)) return { enabled: false, side: 'right' };
+  const result: TokenFrameAppearance = {
+    enabled: value.enabled === true,
+    side: value.side === 'left' ? 'left' : 'right',
+  };
   const preset = value.borderPreset;
   if (preset === 'default' || preset === 'double' || preset === 'oval' || preset === 'diamond'
     || preset === 'regular-hexagon' || preset === 'triangle-up' || preset === 'triangle-right'

@@ -2,7 +2,7 @@
  * Value defaults and serialization for Ability Parts.
  *
  * Values follow the Atlas Entries shape: numbers become numbers when the whole
- * input is numeric, lists become arrays, choices remain a comma-separated
+ * input is numeric, Lists and Tags become arrays, choices remain a comma-separated
  * line, and Counters are boolean arrays. Per-row Counter maximum overrides
  * live on the entry record under Atlas's dedicated override property.
  */
@@ -32,7 +32,7 @@ export function normalizeAbilityCounterMarks(value: unknown, max: number): boole
 /** Default row value for one Part, suitable for a newly created ability line. */
 export function defaultAbilityPartValue(part: { type: string; max?: number }): AbilityPartStoredValue {
   if (part.type === 'counter') return normalizeAbilityCounterMarks([], boundedMax(part.max));
-  if (part.type === 'list') return [];
+  if (part.type === 'list' || part.type === 'tags') return [];
   if (part.type === 'number') return '';
   if (part.type === 'choice') return '';
   return '';
@@ -69,11 +69,27 @@ export function splitAbilityPartListText(text: string): string[] {
   return parts;
 }
 
+/** Tags use a simple comma/newline delimiter and are stored as individual strings. */
+export function splitAbilityPartTagsText(text: string): string[] {
+  return text.split(/[,\r\n]+/).map((tag) => tag.trim()).filter(Boolean);
+}
+
+/** Reads current and legacy scalar Tag values as a normalized list. */
+export function abilityPartTagValues(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap((item) => typeof item === 'string' ? splitAbilityPartTagsText(item) : []);
+  if (typeof value === 'string') return splitAbilityPartTagsText(value);
+  return [];
+}
+
 /** Typed input to the value stored in the entry JSON. Undefined means the Part is blank. */
 export function serializeAbilityPartValue(part: AbilityPart, raw: unknown): AbilityPartStoredValue | undefined {
   if (part.type === 'counter') {
     if (!Array.isArray(raw) || !raw.every((mark) => typeof mark === 'boolean')) return undefined;
     return normalizeAbilityCounterMarks(raw, boundedMax(part.max));
+  }
+  if (part.type === 'tags') {
+    const tags = abilityPartTagValues(raw);
+    return tags.length > 0 ? tags : undefined;
   }
   if (typeof raw !== 'string' && typeof raw !== 'number') return undefined;
   const text = String(raw).trim();

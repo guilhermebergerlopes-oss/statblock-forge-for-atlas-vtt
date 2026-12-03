@@ -20,7 +20,7 @@ import { compendiumCategories, fieldCompendiumItems, fieldCompendiumLinkedFieldK
 import { appendFieldCompendiumItemValue } from '../statblocks/fieldCompendiumInsertionModel.ts';
 import { releaseFieldCompendiumEntrySource, usedFieldCompendiumItemIdsAcrossValues } from '../statblocks/fieldCompendiumUsageModel.ts';
 import { isAbilitiesTabs } from '../templates/abilityTabsModel.ts';
-import { abilityCounterMaxForRow, defaultAbilityEntry, normalizeAbilityCounterMarks, splitAbilityPartListText, withAbilityCounterMaxForRow } from '../templates/abilityPartValues.ts';
+import { abilityCounterMaxForRow, abilityPartTagValues, defaultAbilityEntry, normalizeAbilityCounterMarks, splitAbilityPartListText, withAbilityCounterMaxForRow } from '../templates/abilityPartValues.ts';
 import { buildBlockAppearanceCss, nestedLayoutInlineBleed, resolveBlockAppearanceForMode } from '../templates/blockAppearance.ts';
 import { resolveForgeBlockLabel } from '../templates/blockLabelModel.ts';
 import { bindImageFocalLayout } from '../templates/imageFramingFocus.ts';
@@ -2870,11 +2870,11 @@ function sampleHeader(
     };
     const art = renderImage(tokenBlock, imageField, sample, resolveImage, onImageFieldAction, imageFrames?.[tokenBlock.id], onImageFrameChange);
     art.classList.add('statblock-forge__header-token');
-    // Atlas places token art at the start of the statblock body and floats it
-    // right, allowing the name and introductory text to use the remaining
-    // line width instead of forcing the whole header into two fixed columns.
+    // Atlas-style Token art floats beside the header text. Forge keeps the
+    // original right-side placement by default and allows templates to mirror it.
     const tokenHeader = atlasHeaderFrame('token', 'image', 'image', imageField, art, 'fit', undefined, layout);
     tokenHeader.classList.add('statblock-forge__token-header-frame');
+    tokenHeader.dataset.tokenSide = layout.tokenAppearance?.side === 'left' ? 'left' : 'right';
     applyTokenFrameAppearance(tokenHeader, layout);
     headerNode.prepend(tokenHeader);
   }
@@ -4820,6 +4820,7 @@ function openInlineEntryEditor(
     input.dataset.entryControl = 'true';
     input.setAttribute('aria-label', part.label);
     if (part.type === 'number') input.inputMode = 'decimal';
+    if (part.type === 'tags') input.placeholder = language === 'pt-BR' ? 'Separadas por vírgulas' : 'Comma-separated tags';
     const initial = draft.parts[part.key] ?? '';
     input.value = part.type === 'list' ? initial.replace(/\r?\n/g, ', ') : initial;
     wrap.append(label, input);
@@ -5444,6 +5445,20 @@ function renderEntries(
           extras, part, record, layout, field?.key ?? String(block.field), entryIndex, interactiveCounters,
           onAbilityCounterMaxChange, numericRuntime,
         );
+        continue;
+      }
+      if (part.type === 'tags') {
+        const tags = abilityPartTagValues(record[part.key]);
+        if (tags.length === 0) continue;
+        const item = element('span', 'statblock-forge__preview-entry-part is-tags');
+        item.dataset.entryExtra = part.key;
+        item.append(element('span', 'statblock-forge__preview-entry-part-label', `${part.label}:`));
+        const tagList = element('span', 'statblock-forge__preview-tags is-chips');
+        const list = element('ul', 'statblock-forge__preview-tag-list');
+        for (const tag of tags) list.append(element('li', 'is-chip statblock-forge__preview-tag-item', tag));
+        tagList.append(list);
+        item.append(tagList);
+        extras.append(item);
         continue;
       }
       const value = readablePreviewValue(record[part.key]);

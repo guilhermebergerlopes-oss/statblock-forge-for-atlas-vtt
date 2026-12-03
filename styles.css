@@ -438,6 +438,11 @@
   z-index: 1;
 }
 
+.atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame[data-token-side=left][data-block=image] {
+  float: left;
+  margin: 0 0.75rem 0.75rem 0;
+}
+
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border {
   aspect-ratio: 1;
   overflow: visible;
@@ -8621,6 +8626,9 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   background: color-mix(in srgb, var(--background-secondary) 72%, transparent);
 }
 .statblock-forge__preview-entry-part-label { font-size: 0.92em; white-space: nowrap; }
+.statblock-forge__preview-entry-part.is-tags { align-items: center; flex-wrap: wrap; }
+.statblock-forge__preview-entry-part.is-tags > .statblock-forge__preview-tags { display: flex; min-width: 0; max-width: 100%; }
+.statblock-forge__preview-entry-part.is-tags .statblock-forge__preview-tag-list { margin: 0; }
 .statblock-forge__preview-entry-part-value { color: var(--text-normal); font-weight: 550; overflow-wrap: anywhere; }
 .statblock-forge__preview-entry-part.is-counter { align-items: center; }
 

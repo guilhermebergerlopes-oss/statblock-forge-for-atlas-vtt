@@ -7,7 +7,7 @@
  */
 import { cloneJson, isRecord, slugify, type BlockAppearance, type ForgeField, type ForgeLayoutDocument, type JsonRecord } from './forgeTemplate.ts';
 
-export const ABILITY_PART_TYPES = ['text', 'number', 'dice', 'list', 'choice', 'counter'] as const;
+export const ABILITY_PART_TYPES = ['text', 'number', 'dice', 'list', 'tags', 'choice', 'counter'] as const;
 export type AbilityPartType = (typeof ABILITY_PART_TYPES)[number];
 export type AbilityPartTypeOption = AbilityPartType | (string & {});
 

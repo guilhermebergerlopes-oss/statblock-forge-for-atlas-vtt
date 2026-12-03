@@ -37,7 +37,10 @@ export function inlineEntryTextKey(field: ForgeField): string {
 
 function partDraftValue(part: AbilityPart, value: unknown): string {
   if (value === null || value === undefined) return '';
-  if (Array.isArray(value)) return value.map((item) => String(item ?? '')).join('\n');
+  if (Array.isArray(value)) {
+    const items = value.map((item) => String(item ?? '')).filter((item) => item.trim() !== '');
+    return part.type === 'tags' ? items.join(', ') : items.join('\n');
+  }
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
 }
