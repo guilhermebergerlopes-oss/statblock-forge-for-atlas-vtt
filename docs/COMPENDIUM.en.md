@@ -8,7 +8,7 @@ tags:
   - documentation
   - compendium
   - collections
-forge-version: 0.8.1
+forge-version: 0.9.6
 ---
 
 # Compendium
