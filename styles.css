@@ -367,7 +367,7 @@
   background: var(--forge-custom-border-surface, var(--forge-theme-surface, var(--background-primary)));
 }
 
-.statblock-forge__preview-block.has-forge-border-frame > :not(.statblock-forge__custom-border-frame):not(.statblock-forge__resize-handle) {
+.statblock-forge__preview-block.has-forge-border-frame > :not(.statblock-forge__custom-border-frame):not(.statblock-forge__resize-handle):not(.statblock-forge__statblock-height-handle) {
   position: relative;
   z-index: 1;
 }
@@ -512,7 +512,6 @@
   border-radius: 50%;
   box-sizing: border-box;
 }
-
 .statblock-forge__token-header-frame[data-token-border-preset=double] .statblock-forge__token-border-frame {
   border-style: double;
 }
@@ -521,52 +520,42 @@
   border-radius: 0;
   clip-path: ellipse(50% 50% at 50% 50%);
 }
-
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border[data-token-border-preset=diamond] .statblock-forge__image-socket-frame {
   border-radius: 0;
   clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
 }
-
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border[data-token-border-preset=regular-hexagon] .statblock-forge__image-socket-frame {
   border-radius: 0;
   clip-path: polygon(25% 6.69872981%, 75% 6.69872981%, 100% 50%, 75% 93.30127019%, 25% 93.30127019%, 0 50%);
 }
-
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border[data-token-border-preset=triangle-up] .statblock-forge__image-socket-frame {
   border-radius: 0;
   clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
 }
-
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border[data-token-border-preset=triangle-right] .statblock-forge__image-socket-frame {
   border-radius: 0;
   clip-path: polygon(0% 0%, 100% 50%, 0% 100%);
 }
-
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border[data-token-border-preset=triangle-down] .statblock-forge__image-socket-frame {
   border-radius: 0;
   clip-path: polygon(0% 0%, 100% 0%, 50% 100%);
 }
-
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border[data-token-border-preset=triangle-left] .statblock-forge__image-socket-frame {
   border-radius: 0;
   clip-path: polygon(100% 0%, 100% 100%, 0% 50%);
 }
-
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border[data-token-border-preset=pointed] .statblock-forge__image-socket-frame {
   border-radius: 0;
   clip-path: polygon(0 0, 100% 0, 100% 82%, 50% 100%, 0 82%);
 }
-
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border[data-token-border-preset=angular] .statblock-forge__image-socket-frame {
   border-radius: 0;
   clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
 }
-
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border[data-token-border-preset=hexagonal] .statblock-forge__image-socket-frame {
   border-radius: 0;
   clip-path: polygon(25% 6.69872981%, 75% 6.69872981%, 100% 50%, 75% 93.30127019%, 25% 93.30127019%, 0 50%);
 }
-
 .atlas-sb-header > .atlas-sb-item.statblock-forge__token-header-frame.has-forge-token-border[data-token-border-preset=shield] .statblock-forge__image-socket-frame {
   border-radius: 0;
   clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 72%, 50% 100%, 0 72%, 0 10px);
@@ -578,76 +567,67 @@
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: ellipse(50% 50% at 50% 50%);
 }
-
 .statblock-forge__token-header-frame[data-token-border-preset=diamond] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
 }
-
 .statblock-forge__token-header-frame[data-token-border-preset=regular-hexagon] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(25% 6.69872981%, 75% 6.69872981%, 100% 50%, 75% 93.30127019%, 25% 93.30127019%, 0 50%);
 }
-
 .statblock-forge__token-header-frame[data-token-border-preset=triangle-up] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
 }
-
 .statblock-forge__token-header-frame[data-token-border-preset=triangle-right] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(0% 0%, 100% 50%, 0% 100%);
 }
-
 .statblock-forge__token-header-frame[data-token-border-preset=triangle-down] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(0% 0%, 100% 0%, 50% 100%);
 }
-
 .statblock-forge__token-header-frame[data-token-border-preset=triangle-left] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(100% 0%, 100% 100%, 0% 50%);
 }
-
 .statblock-forge__token-header-frame[data-token-border-preset=pointed] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(0 0, 100% 0, 100% 82%, 50% 100%, 0 82%);
 }
-
 .statblock-forge__token-header-frame[data-token-border-preset=angular] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
 }
-
 .statblock-forge__token-header-frame[data-token-border-preset=hexagonal] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(25% 6.69872981%, 75% 6.69872981%, 100% 50%, 75% 93.30127019%, 25% 93.30127019%, 0 50%);
 }
-
 .statblock-forge__token-header-frame[data-token-border-preset=shield] .statblock-forge__token-border-frame {
   border: 0;
   border-radius: 0;
   background: var(--forge-token-border-color, var(--forge-theme-accent, var(--interactive-accent)));
   clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 72%, 50% 100%, 0 72%, 0 10px);
 }
+
 
 .statblock-forge__preview-image.is-portrait .statblock-forge__image-socket-frame {
   width: 100%;
