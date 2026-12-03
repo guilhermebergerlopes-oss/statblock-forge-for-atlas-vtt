@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { captureGridPlacementAnchors, packPhysicalGrid } from '../src/templates/gridLayout.ts';
+import { captureGridPlacementAnchors, packPhysicalGrid, requiredRowsForBlock } from '../src/templates/gridLayout.ts';
 import { gridRowsFromScaledPointerDelta } from '../src/views/templateGridGeometry.ts';
 import { SourceMetadataRefreshGate } from '../src/views/sourceMetadataRefreshGate.ts';
 import {
@@ -193,4 +193,24 @@ test('height writes suppress their own metadata refresh so resize and scroll pos
   gate.expect('Characters/Test.md', 100);
   assert.equal(gate.consume('Characters/Test.md', 101), true);
   assert.equal(gate.consume('Characters/Test.md', 102), false);
+});
+
+test('collapsing content inside a Tabs panel shrinks the Tabs container rows', () => {
+  const content = { id: 'tab-content', type: 'stat', field: 'value', label: 'Value' };
+  const nestedSection = { id: 'nested-section', type: 'section', collapsible: 'open', blocks: [content] };
+  const tabSection = { id: 'tab-section', type: 'section', blocks: [nestedSection] };
+  const tabs = { id: 'tabs', type: 'tabs', blocks: [tabSection] };
+  const current = layout({
+    tabs: { span: 12, rows: 8, appearance: {} },
+    'tab-section': { span: 12, rows: 7, appearance: {} },
+    'nested-section': { span: 12, rows: 6, appearance: {} },
+    'tab-content': { span: 12, rows: 5, appearance: {} },
+  });
+
+  const expandedRows = requiredRowsForBlock(tabs, current);
+  const collapsedDescendants = new Set(['tab-content']);
+  const collapsedRows = requiredRowsForBlock(tabs, current, false, collapsedDescendants);
+
+  assert.equal(expandedRows, 8);
+  assert.equal(collapsedRows, 2, 'Tabs keeps only its navigation row and the visible Section summary row');
 });

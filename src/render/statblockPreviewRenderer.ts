@@ -7880,7 +7880,7 @@ function isTotalHiddenBlock(layout: ForgeLayoutDocument, block: ForgeBlock): boo
   return layout.blocks[block.id]?.visibility === 'total-hidden';
 }
 
-/** Collect all nodes removed from the final layout; Total Hidden never gets a footer action. */
+/** Collect blocks omitted from layout calculations; Total Hidden never gets a footer action. */
 function collectOmittedBlockIds(
   blocks: readonly ForgeBlock[],
   layout: ForgeLayoutDocument,
@@ -7895,6 +7895,20 @@ function collectOmittedBlockIds(
     omittedIds.add(block.id);
     nestedBlocks(block).forEach(markTotalHiddenTree);
   };
+  // Native <details> disclosures keep the Section and its summary mounted,
+  // but their descendants must leave the layout calculation while closed.
+  // Otherwise a Tabs block keeps its old row span and overlays controls below it.
+  const markDescendantsOmitted = (block: ForgeBlock): void => {
+    for (const child of nestedBlocks(block)) {
+      omittedIds.add(child.id);
+      markDescendantsOmitted(child);
+    }
+  };
+  const isSectionExpanded = (block: ForgeBlock): boolean => isFoldedSectionExpanded(
+    block.id,
+    block.collapsible === 'open',
+    { expanded: expandedSectionIds, collapsed: collapsedSectionIds },
+  );
   const visit = (siblings: readonly ForgeBlock[]): void => {
     for (const block of siblings) {
       if (options.hideTotalHiddenBlocks === true && isTotalHiddenBlock(layout, block)) {
@@ -7909,14 +7923,14 @@ function collectOmittedBlockIds(
             markTotalHiddenTree(tab);
             continue;
           }
-          const tabFoldable = options.foldSectionsIntoFooter === true
-            && (tab.collapsible === 'open' || tab.collapsible === 'closed');
-          if (tabFoldable && !isFoldedSectionExpanded(tab.id, tab.collapsible === 'open', {
-            expanded: expandedSectionIds,
-            collapsed: collapsedSectionIds,
-          })) omittedIds.add(tab.id);
-          // Descendant Sections retain their own footer actions. Selecting one
-          // can reveal this tab first, then open the nested Section.
+          const tabFoldable = tab.collapsible === 'open' || tab.collapsible === 'closed';
+          if (tabFoldable && !isSectionExpanded(tab)) {
+            if (options.foldSectionsIntoFooter === true) omittedIds.add(tab.id);
+            else markDescendantsOmitted(tab);
+          }
+          // Descendant Sections retain their own disclosure state. In native
+          // disclosure mode, the closed parent remains visible while its
+          // descendants are removed from the nested Grid's height calculation.
           visit(nestedBlocks(tab));
         }
         // If every direct tab is collapsed/hidden, omit the Tabs block itself
@@ -7926,12 +7940,12 @@ function collectOmittedBlockIds(
         }
         continue;
       }
-      const foldable = options.foldSectionsIntoFooter === true && block.type === 'section'
+      const foldable = block.type === 'section'
         && (block.collapsible === 'open' || block.collapsible === 'closed');
-      if (foldable && !isFoldedSectionExpanded(block.id, block.collapsible === 'open', {
-        expanded: expandedSectionIds,
-        collapsed: collapsedSectionIds,
-      })) omittedIds.add(block.id);
+      if (foldable && !isSectionExpanded(block)) {
+        if (options.foldSectionsIntoFooter === true) omittedIds.add(block.id);
+        else markDescendantsOmitted(block);
+      }
       if (children.length > 0) visit(children);
     }
   };
@@ -8635,7 +8649,19 @@ function renderSection(
       : { expanded: new Set<string>(), collapsed: new Set<string>() };
     details.open = isFoldedSectionExpanded(block.id, initiallyExpanded, expansionState);
     details.addEventListener('toggle', () => {
-      if (inTab) setFoldedSectionExpanded(block.id, details.open, initiallyExpanded, expansionState);
+      // Keep fallback inline-disclosure state synchronized for renderers that
+      // do not provide the shared footer controls, including Sections outside Tabs.
+      if (!uiState) return;
+      setFoldedSectionExpanded(block.id, details.open, initiallyExpanded, expansionState);
+      // Rebuild omission state before updating the innermost Grids and then
+      // their ancestors. This releases the height reserved by a Tabs panel
+      // when one of its nested Sections is collapsed.
+      const nextOmissions = collectOmittedBlockIds(
+        list(template.layout.blocks), layout, options, uiState.expandedSectionIds, uiState.collapsedSectionIds,
+      );
+      uiState.omittedIds = nextOmissions.omittedIds;
+      uiState.totalHiddenIds = nextOmissions.totalHiddenIds;
+      for (const update of uiState.gridUpdates) update();
     });
     const summary = inTab
       ? markForgeUiText(
@@ -8811,9 +8837,19 @@ function renderTabs(
       sectionNode.tabIndex = -1;
       applyBlockAppearance(sectionNode, section, layout);
       const tabSectionPlacement = packPhysicalGrid([section], { ...layout, dense: true }, true, sample)[0];
-      applyGridPlacement(sectionNode, tabSectionPlacement);
       const sectionContent = renderSection(section, template, layout, sample, options, true, uiState, nestingDepth + 1);
       sectionNode.append(sectionContent);
+      const updateTabSectionPlacement = (): void => {
+        const omittedIds = uiState?.omittedIds ?? new Set<string>();
+        const omitted = omittedIds.has(section.id);
+        const rows = omitted
+          ? 1
+          : requiredRowsForBlock(section, layout, true, omittedIds, sample);
+        sectionNode.hidden = omitted;
+        applyGridPlacement(sectionNode, { ...tabSectionPlacement, rows });
+      };
+      if (uiState) uiState.gridUpdates.push(updateTabSectionPlacement);
+      updateTabSectionPlacement();
       const sectionHeightMetadata = layout.blocks[section.id];
       if (sectionHeightMetadata?.adjustableHeight === true && uiState) {
         if (sectionHeightMetadata.heightMode === 'auto') {

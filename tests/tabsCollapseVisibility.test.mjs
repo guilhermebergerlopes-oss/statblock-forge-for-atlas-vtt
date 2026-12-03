@@ -15,8 +15,9 @@ test('Collapsible direct Tabs Sections are registered in the shared footer', asy
 
 test('Collapsing a tab hides its button and panel and removes its Grid area', async () => {
   const renderer = await read('src/render/statblockPreviewRenderer.ts');
-  assert.match(renderer, /const tabFoldable = options\.foldSectionsIntoFooter === true/);
-  assert.match(renderer, /if \(tabFoldable && !isFoldedSectionExpanded\(tab\.id/);
+  assert.match(renderer, /const tabFoldable = tab\.collapsible === 'open' \|\| tab\.collapsible === 'closed'/);
+  assert.match(renderer, /if \(tabFoldable && !isSectionExpanded\(tab\)\)/);
+  assert.match(renderer, /if \(options\.foldSectionsIntoFooter === true\) omittedIds\.add\(tab\.id\);\s*else markDescendantsOmitted\(tab\);/);
   assert.match(renderer, /tab\.hidden = collapsed/);
   assert.match(renderer, /panel\.hidden = collapsed \|\| !isInitiallyActive/);
   assert.match(renderer, /tabSections\.every\(\(tab\) => omittedIds\.has\(tab\.id\)\)/);

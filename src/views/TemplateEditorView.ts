@@ -3180,8 +3180,9 @@ export class TemplateEditorView extends FileView {
         language,
         resolveImage,
         interactiveCounters: true,
-        // Keep the interactive statblock mode faithful to the published
-        // player-facing layout, including folded Sections and Total Hidden blocks.
+        // Keep the same footer-based collapse controls used by published
+        // statblocks. Tab panel Grid placements are refreshed whenever a
+        // nested Section is collapsed, so the footer remains reachable.
         foldSectionsIntoFooter: true,
         expandedSectionIds: this.expandedCanvasSectionIds,
         collapsedSectionIds: this.collapsedCanvasSectionIds,

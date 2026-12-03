@@ -33372,6 +33372,17 @@ function collectOmittedBlockIds(blocks, layout, options, expandedSectionIds, col
     omittedIds.add(block.id);
     nestedBlocks(block).forEach(markTotalHiddenTree);
   };
+  const markDescendantsOmitted = (block) => {
+    for (const child of nestedBlocks(block)) {
+      omittedIds.add(child.id);
+      markDescendantsOmitted(child);
+    }
+  };
+  const isSectionExpanded = (block) => isFoldedSectionExpanded(
+    block.id,
+    block.collapsible === "open",
+    { expanded: expandedSectionIds, collapsed: collapsedSectionIds }
+  );
   const visit = (siblings) => {
     for (const block of siblings) {
       if (options.hideTotalHiddenBlocks === true && isTotalHiddenBlock(layout, block)) {
@@ -33386,11 +33397,11 @@ function collectOmittedBlockIds(blocks, layout, options, expandedSectionIds, col
             markTotalHiddenTree(tab);
             continue;
           }
-          const tabFoldable = options.foldSectionsIntoFooter === true && (tab.collapsible === "open" || tab.collapsible === "closed");
-          if (tabFoldable && !isFoldedSectionExpanded(tab.id, tab.collapsible === "open", {
-            expanded: expandedSectionIds,
-            collapsed: collapsedSectionIds
-          })) omittedIds.add(tab.id);
+          const tabFoldable = tab.collapsible === "open" || tab.collapsible === "closed";
+          if (tabFoldable && !isSectionExpanded(tab)) {
+            if (options.foldSectionsIntoFooter === true) omittedIds.add(tab.id);
+            else markDescendantsOmitted(tab);
+          }
           visit(nestedBlocks(tab));
         }
         if (tabSections.length > 0 && tabSections.every((tab) => omittedIds.has(tab.id))) {
@@ -33398,11 +33409,11 @@ function collectOmittedBlockIds(blocks, layout, options, expandedSectionIds, col
         }
         continue;
       }
-      const foldable = options.foldSectionsIntoFooter === true && block.type === "section" && (block.collapsible === "open" || block.collapsible === "closed");
-      if (foldable && !isFoldedSectionExpanded(block.id, block.collapsible === "open", {
-        expanded: expandedSectionIds,
-        collapsed: collapsedSectionIds
-      })) omittedIds.add(block.id);
+      const foldable = block.type === "section" && (block.collapsible === "open" || block.collapsible === "closed");
+      if (foldable && !isSectionExpanded(block)) {
+        if (options.foldSectionsIntoFooter === true) omittedIds.add(block.id);
+        else markDescendantsOmitted(block);
+      }
       if (children.length > 0) visit(children);
     }
   };
@@ -33927,7 +33938,18 @@ function renderSection(block, template, layout, sample, options, inTab, uiState,
     const expansionState = uiState ? { expanded: uiState.expandedSectionIds, collapsed: uiState.collapsedSectionIds } : { expanded: /* @__PURE__ */ new Set(), collapsed: /* @__PURE__ */ new Set() };
     details.open = isFoldedSectionExpanded(block.id, initiallyExpanded, expansionState);
     details.addEventListener("toggle", () => {
-      if (inTab) setFoldedSectionExpanded(block.id, details.open, initiallyExpanded, expansionState);
+      if (!uiState) return;
+      setFoldedSectionExpanded(block.id, details.open, initiallyExpanded, expansionState);
+      const nextOmissions = collectOmittedBlockIds(
+        list(template.layout.blocks),
+        layout,
+        options,
+        uiState.expandedSectionIds,
+        uiState.collapsedSectionIds
+      );
+      uiState.omittedIds = nextOmissions.omittedIds;
+      uiState.totalHiddenIds = nextOmissions.totalHiddenIds;
+      for (const update of uiState.gridUpdates) update();
     });
     const summary = inTab ? markForgeUiText(
       element6("summary", "atlas-sb-section-heading statblock-forge__preview-section-heading", "Section content"),
@@ -34070,9 +34092,17 @@ function renderTabs(block, template, layout, sample, options, uiState, nestingDe
       sectionNode.tabIndex = -1;
       applyBlockAppearance(sectionNode, section2, layout);
       const tabSectionPlacement = packPhysicalGrid([section2], { ...layout, dense: true }, true, sample)[0];
-      applyGridPlacement(sectionNode, tabSectionPlacement);
       const sectionContent = renderSection(section2, template, layout, sample, options, true, uiState, nestingDepth + 1);
       sectionNode.append(sectionContent);
+      const updateTabSectionPlacement = () => {
+        const omittedIds = uiState?.omittedIds ?? /* @__PURE__ */ new Set();
+        const omitted = omittedIds.has(section2.id);
+        const rows = omitted ? 1 : requiredRowsForBlock(section2, layout, true, omittedIds, sample);
+        sectionNode.hidden = omitted;
+        applyGridPlacement(sectionNode, { ...tabSectionPlacement, rows });
+      };
+      if (uiState) uiState.gridUpdates.push(updateTabSectionPlacement);
+      updateTabSectionPlacement();
       const sectionHeightMetadata = layout.blocks[section2.id];
       if (sectionHeightMetadata?.adjustableHeight === true && uiState) {
         if (sectionHeightMetadata.heightMode === "auto") {
@@ -38465,8 +38495,9 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
         language,
         resolveImage: resolveImage2,
         interactiveCounters: true,
-        // Keep the interactive statblock mode faithful to the published
-        // player-facing layout, including folded Sections and Total Hidden blocks.
+        // Keep the same footer-based collapse controls used by published
+        // statblocks. Tab panel Grid placements are refreshed whenever a
+        // nested Section is collapsed, so the footer remains reachable.
         foldSectionsIntoFooter: true,
         expandedSectionIds: this.expandedCanvasSectionIds,
         collapsedSectionIds: this.collapsedCanvasSectionIds,
