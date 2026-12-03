@@ -22,7 +22,7 @@ test('Section documentation describes tab-level collapse and footer restoration 
   const [pt, en, notes] = await Promise.all([
     read('src/documentation/documentationPackage.ts'),
     read('src/documentation/documentationPackage.en.ts'),
-    read('RELEASE-NOTES-0.9.2.md'),
+    read('RELEASE-NOTES-0.9.3.md'),
   ]);
   assert.match(pt, /o botão da aba e seu painel são ocultados/);
   assert.match(en, /Collapsing it hides both the tab button and its panel/);

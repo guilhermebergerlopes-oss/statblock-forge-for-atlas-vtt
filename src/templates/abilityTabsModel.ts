@@ -96,7 +96,7 @@ function registerAbilityTabField(template: ForgeTemplate, layout: ForgeLayoutDoc
 
 function setBlockMeta(layout: ForgeLayoutDocument, block: ForgeBlock, span = 12): void {
   layout.blocks[block.id] = {
-    span,
+    span, spanColumns: 12,
     rows: 1,
     appearance: {},
     appearanceMode: 'theme',
@@ -133,7 +133,7 @@ export function splitEntriesIntoAbilityTabs(
   const sourceField = template.fields.find((field) => field.key === entries.field && field.type === 'entries');
   if (!sourceField) return null;
   const inheritedHeading = typeof entries.heading === 'string' ? entries.heading.trim() : '';
-  const originalMeta = layout.blocks[entries.id] ?? { span: 12, rows: 1, appearance: {}, appearanceMode: 'theme' as const };
+  const originalMeta = layout.blocks[entries.id] ?? { span: 12, spanColumns: 12, rows: 1, appearance: {}, appearanceMode: 'theme' as const };
   const tabs: ForgeBlock = {
     id: newBlockId(new Set([...collectAllIds(template.layout.blocks)])),
     type: 'tabs',
@@ -149,10 +149,10 @@ export function splitEntriesIntoAbilityTabs(
   secondSection.blocks = [secondEntries];
   tabs.blocks = [firstSection, secondSection];
   actualSiblings.splice(actualIndex, 1, tabs);
-  layout.blocks[tabs.id] = { ...originalMeta, appearance: {}, appearanceMode: 'theme' };
-  layout.blocks[firstSection.id] = { span: 12, rows: 1, appearance: {}, appearanceMode: 'theme' };
-  layout.blocks[secondSection.id] = { span: 12, rows: 1, appearance: {}, appearanceMode: 'theme' };
-  layout.blocks[entries.id] = { ...originalMeta, span: 12 };
+  layout.blocks[tabs.id] = { ...originalMeta, spanColumns: originalMeta.spanColumns ?? 12, appearance: {}, appearanceMode: 'theme' };
+  layout.blocks[firstSection.id] = { span: 12, spanColumns: 12, rows: 1, appearance: {}, appearanceMode: 'theme' };
+  layout.blocks[secondSection.id] = { span: 12, spanColumns: 12, rows: 1, appearance: {}, appearanceMode: 'theme' };
+  layout.blocks[entries.id] = { ...originalMeta, span: 12, spanColumns: 12 };
   setBlockMeta(layout, secondEntries);
   layout.fieldKinds ??= {};
   layout.fieldKinds[sourceField.key] = 'collections';

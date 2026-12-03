@@ -27,8 +27,11 @@ import { bindImageFocalLayout } from '../templates/imageFramingFocus.ts';
 import { resolveNestedLayoutInlineBleeds } from './nestedLayoutSizing.ts';
 import { normalizeStatblockThemeId, themePaletteFor } from '../templates/statblockThemes.ts';
 import { captureGridPlacementAnchors, groupRowChildrenBySpan, packPhysicalGrid, packVisibleGrid, requiredRowsForBlock, requiredRowsForRowLines } from '../templates/gridLayout.ts';
+import { rowLogicalSpan } from '../templates/gridSpan.ts';
 import { foldedSectionFooterLabel, isFoldedSectionExpanded, setFoldedSectionExpanded } from '../templates/foldedSectionModel.ts';
 import { alignTargetAtViewportY } from './foldedSectionPointerAnchor.ts';
+import { commitInlineEditInBackground, createInlineEditCommitTracker } from './inlineEditCommitTracker.ts';
+import { closestComposedEventElement, composedEventMatches, composedEventTargetElement, deepActiveElement, exposeShadowEditorHostToKeyboardManager, isComposedNodeWithin } from '../utils/keyboardEventTarget.ts';
 import { DEFAULT_GRID_COLUMN_COUNT, GRID_COLUMN_COUNT, MAX_BLOCK_ROWS, MAX_GRID_COLUMN_COUNT } from '../templates/layoutLimits.ts';
 import { gridRowsFromScaledPointerDelta, readTemplateGridGeometry } from '../views/templateGridGeometry.ts';
 import { rowsForIntrinsicContentHeight } from '../statblocks/statblockAutoHeight.ts';
@@ -1062,50 +1065,251 @@ function bindAtlasInlineBlockEditing(card: HTMLElement, template: ForgeTemplate,
 
   let active: InlineEditRegion | null = null;
   let transition: Promise<void> = Promise.resolve();
+  // A block may mount several editor sessions at once, but only the session
+  // which actually received focus can contain user changes. Committing every
+  // mounted session made an untouched/invalid sibling Field veto the next
+  // click, leaving the old block highlighted after its input had blurred.
+  const commitTracker = createInlineEditCommitTracker<InlineBlockEditSession>();
+  const commitSession = (session: InlineBlockEditSession): Promise<boolean> => commitTracker.commit(session);
   const schedule = (work: () => Promise<void>): Promise<void> => {
     const next = transition.then(work, work);
     transition = next.then(() => undefined, () => undefined);
     return next;
   };
 
+  const closeSession = (region: InlineEditRegion, fieldKey: string, session: InlineBlockEditSession): void => {
+    // A late save completion must never close a replacement session opened for
+    // the same Field after the user has already navigated away and back.
+    if (region.sessions.get(fieldKey) !== session) return;
+    delete session.control.dataset.forgeCommitPending;
+    delete session.control.dataset.forgeCommitFailed;
+    commitTracker.forget(session);
+    region.sessions.delete(fieldKey);
+    try {
+      session.close();
+    } catch (error) {
+      // A faulty editor-specific cleanup must not leave a dead session
+      // registered and prevent the Field from mounting a fresh input.
+      console.error('[Statblock Forge] Failed to close an inline Field editor.', error);
+    }
+  };
+
+  const hasFocusWithinRegion = (region: InlineEditRegion): boolean => {
+    // document.activeElement stops at the ShadowRoot host. A save that settles
+    // while the user has already returned to this Field could therefore look
+    // as if focus had left the region and tear down the editor under the caret.
+    const focused = deepActiveElement(region.root.ownerDocument);
+    if (!(focused instanceof Node)) return false;
+    if (isComposedNodeWithin(region.root, focused)) return true;
+    for (const session of region.sessions.values()) {
+      const editorRoot = session.eventRoot
+        ?? session.control.closest<HTMLElement>('.atlas-sb-pane-editor')
+        ?? session.control;
+      if (isComposedNodeWithin(editorRoot, focused) || session.containsFocusTarget?.(focused)) return true;
+    }
+    return false;
+  };
+
   const closeActive = async (commit: boolean): Promise<boolean> => {
     const region = active;
     if (!region) return true;
-    if (commit) {
-      for (const session of region.sessions.values()) {
-        const saved = await session.commit();
-        if (!saved) {
-          session.control.focus();
-          return false;
-        }
-      }
-    }
-    for (const session of region.sessions.values()) {
-      if (!commit) session.control.dataset.forgeDiscarding = 'true';
-      session.close();
-    }
-    region.sessions.clear();
+
+    // Release the active block synchronously. Persistence may involve Vault or
+    // Atlas async writes; it must not hold the editor-navigation queue hostage.
+    // Dirty sessions stay mounted until their save settles, so the user's draft
+    // remains available if validation or persistence fails.
     region.root.classList.remove('atlas-sb-pane-editing');
     active = null;
+
+    for (const [fieldKey, session] of Array.from(region.sessions.entries())) {
+      if (!commit) {
+        session.control.dataset.forgeDiscarding = 'true';
+        closeSession(region, fieldKey, session);
+        continue;
+      }
+
+      if (!commitTracker.isDirty(session)) {
+        closeSession(region, fieldKey, session);
+        continue;
+      }
+
+      session.control.dataset.forgeCommitPending = 'true';
+      commitInlineEditInBackground(session, commitSession, (settledSession, saved) => {
+        if (region.sessions.get(fieldKey) !== settledSession) return;
+        delete settledSession.control.dataset.forgeCommitPending;
+        if (!saved) {
+          // Keep the exact draft and its inline error visible. It no longer owns
+          // the card's active state, so another Field can be selected normally.
+          settledSession.control.dataset.forgeCommitFailed = 'true';
+          return;
+        }
+        // If the user re-entered this region while the write was pending, keep
+        // the editor live. Its newer edits are tracked by revision and saved by
+        // the same commit promise before this callback can close it.
+        // The user may have re-entered this Field before its previous save
+        // completed. Check the deep/composed focus before removing its editor;
+        // document.activeElement alone only exposes Atlas' ShadowRoot host.
+        if (active !== region && !hasFocusWithinRegion(region)) {
+          closeSession(region, fieldKey, settledSession);
+        }
+      });
+    }
     return true;
   };
 
   const focusSession = (region: InlineEditRegion, fieldKey?: string): void => {
-    const session = (fieldKey ? region.sessions.get(fieldKey) : null)
-      ?? region.sessions.values().next().value as InlineBlockEditSession | undefined;
-    if (!session) {
-      region.root.focus();
+    // Never silently focus the first editor when the requested Field has no
+    // session. That fallback made a missing second editor look as if its click
+    // had been ignored, while the first input kept receiving focus.
+    const session = fieldKey
+      ? region.sessions.get(fieldKey)
+      : region.sessions.values().next().value as InlineBlockEditSession | undefined;
+    if (!session || !session.control.isConnected) {
+      region.root.focus({ preventScroll: true });
       return;
     }
     session.control.focus();
     if (session.control instanceof HTMLTextAreaElement) {
-      // Markdown is a document-like value: place the caret at the end instead
-      // of selecting the entire contents. This lets users continue typing
-      // naturally, while Ctrl+A remains available for an intentional replace.
       const end = session.control.value.length;
       session.control.setSelectionRange(end, end);
     } else if (session.control instanceof HTMLInputElement && session.control.type !== 'checkbox') {
       session.control.select();
+    }
+  };
+
+  const attachSessionHandlers = (region: InlineEditRegion, session: InlineBlockEditSession): void => {
+    const eventRoot = session.eventRoot ?? session.control;
+    let releaseAtlasKeyboardContext: (() => void) | null = null;
+    let focusContextRevision = 0;
+    const releaseKeyboardContext = (): void => {
+      releaseAtlasKeyboardContext?.();
+      releaseAtlasKeyboardContext = null;
+    };
+    const originalClose = session.close;
+    session.close = () => {
+      focusContextRevision += 1;
+      releaseKeyboardContext();
+      originalClose();
+    };
+    eventRoot.addEventListener('focusin', (event) => {
+      // A later focusin invalidates any deferred release scheduled by the
+      // previous control's blur/focusout. Without this revision guard, that
+      // stale microtask could release the *new* lease after focus moved between
+      // controls inside the same ShadowRoot.
+      focusContextRevision += 1;
+      // Atlas may retarget events from a nested ShadowRoot to its host. During
+      // text entry, temporarily expose that host as contenteditable so Atlas'
+      // map hotkey filter recognizes the active editor.
+      releaseKeyboardContext();
+      const pathTarget = typeof event.composedPath === 'function' ? event.composedPath()[0] : event.target;
+      releaseAtlasKeyboardContext = exposeShadowEditorHostToKeyboardManager(pathTarget ?? session.control);
+      if (active === region) return;
+      void schedule(async () => {
+        if (active && active !== region) await closeActive(true);
+        active = region;
+        region.root.classList.add('atlas-sb-pane-editing');
+      });
+    }, true);
+    eventRoot.addEventListener('input', () => commitTracker.markDirty(session), true);
+    eventRoot.addEventListener('change', () => commitTracker.markDirty(session), true);
+    if (session.eventRoot) {
+      session.eventRoot.addEventListener('focusout', (event) => {
+        const nextTarget = event instanceof FocusEvent ? event.relatedTarget : null;
+        if (nextTarget instanceof Node
+        && (session.eventRoot?.contains(nextTarget) || session.containsFocusTarget?.(nextTarget))) return;
+        const scheduledFocusRevision = focusContextRevision;
+        queueMicrotask(() => {
+          if (focusContextRevision !== scheduledFocusRevision) return;
+          const focused = deepActiveElement(session.control.ownerDocument);
+          const stillInside = focused instanceof Node
+            && (isComposedNodeWithin(eventRoot, focused) || session.containsFocusTarget?.(focused));
+          if (!stillInside) releaseKeyboardContext();
+        });
+        if (session.control.dataset.forgeDiscarding !== 'true') void commitSession(session);
+      });
+    } else {
+      session.control.addEventListener('blur', () => {
+        const scheduledFocusRevision = focusContextRevision;
+        queueMicrotask(() => {
+          // The same control may regain focus before this microtask runs.
+          // Never release the lease acquired by that subsequent focusin.
+          if (focusContextRevision === scheduledFocusRevision) releaseKeyboardContext();
+        });
+        if (session.control.dataset.forgeDiscarding !== 'true') void commitSession(session);
+      });
+    }
+    const onControlKeyDown = (event: Event): void => {
+      if (!(event instanceof KeyboardEvent)) return;
+      if (session.handleKeyDown?.(event)) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        void schedule(async () => {
+          await closeActive(false);
+          region.root.focus();
+        });
+        return;
+      }
+      const multilineCommit = session.control instanceof HTMLTextAreaElement
+        && event.key === 'Enter' && (event.ctrlKey || event.metaKey);
+      if (event.key === 'Tab' && session.eventRoot) {
+        const focusable = Array.from(session.eventRoot.querySelectorAll<HTMLElement>(
+          'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])',
+        ));
+        const currentIndex = focusable.indexOf(event.target as HTMLElement);
+        const insideEditor = currentIndex >= 0 && (event.shiftKey ? currentIndex > 0 : currentIndex < focusable.length - 1);
+        if (insideEditor) return;
+      }
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        event.stopPropagation();
+        void schedule(async () => {
+          // Blur already starts the save; Tab navigation must not wait for the
+          // Vault write. closeActive keeps the dirty session alive until it settles.
+          const currentIndex = navigation.findIndex((entry) => entry.fieldKey === session.fieldKey);
+          const next = navigation[currentIndex + (event.shiftKey ? -1 : 1)];
+          await closeActive(true);
+          if (next) await openNavigationTarget(next, event.shiftKey ? -1 : 1);
+          else region.root.focus();
+        });
+        return;
+      }
+      if (event.key === 'Enter' && (!(session.control instanceof HTMLTextAreaElement) || multilineCommit)) {
+        event.preventDefault();
+        event.stopPropagation();
+        void schedule(async () => {
+          if (await closeActive(true)) region.root.focus();
+        });
+      }
+    };
+    eventRoot.addEventListener('keydown', onControlKeyDown);
+    if (session.control instanceof HTMLSelectElement && !session.eventRoot) {
+      session.control.addEventListener('change', () => {
+        void schedule(async () => {
+          if (await closeActive(true)) region.root.focus();
+        });
+      });
+    }
+  };
+
+  const ensureRegionSessions = (region: InlineEditRegion, fieldKey?: string): void => {
+    const targets = region.type === 'metric'
+      ? (fieldKey
+        ? region.slots.filter(({ definition }) => definition.fieldKey === fieldKey).slice(0, 1)
+        : region.slots.slice(0, 1))
+      : region.slots;
+    for (const { definition } of targets) {
+      const existingSession = region.sessions.get(definition.fieldKey);
+      if (existingSession?.control.isConnected) continue;
+      if (existingSession) closeSession(region, definition.fieldKey, existingSession);
+      // Mount editors during an unrelated serialized save. NumericFieldRuntime
+      // serializes writes; refusing to create controls while saving left an
+      // active block with no sessions, and subsequent clicks could only focus
+      // the first already-mounted input (or the block itself).
+      const session = definition.open();
+      if (!session) continue;
+      region.sessions.set(definition.fieldKey, session);
+      attachSessionHandlers(region, session);
     }
   };
 
@@ -1114,88 +1318,16 @@ function bindAtlasInlineBlockEditing(card: HTMLElement, template: ForgeTemplate,
       if (active && !(await closeActive(true))) return;
       active = region;
       region.root.classList.add('atlas-sb-pane-editing');
-      const targets = region.type === 'metric'
-        ? region.slots.filter(({ definition }) => definition.fieldKey === fieldKey).slice(0, 1)
-        : region.slots;
-      const selectedTargets = targets.length ? targets : region.slots.slice(0, 1);
-      for (const { node, definition } of selectedTargets) {
-        const session = definition.open();
-        if (!session) continue;
-        region.sessions.set(definition.fieldKey, session);
-        const eventRoot = session.eventRoot ?? session.control;
-        if (session.eventRoot) {
-          session.eventRoot.addEventListener('focusout', (event) => {
-            const nextTarget = event instanceof FocusEvent ? event.relatedTarget : null;
-            if (nextTarget instanceof Node
-            && (session.eventRoot?.contains(nextTarget) || session.containsFocusTarget?.(nextTarget))) return;
-            if (session.control.dataset.forgeDiscarding !== 'true') void session.commit();
-          });
-        } else {
-          session.control.addEventListener('blur', () => {
-            if (session.control.dataset.forgeDiscarding !== 'true') void session.commit();
-          });
-        }
-        const onControlKeyDown = (event: Event): void => {
-          if (!(event instanceof KeyboardEvent)) return;
-          if (session.handleKeyDown?.(event)) return;
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            void schedule(async () => {
-              await closeActive(false);
-              region.root.focus();
-            });
-            return;
-          }
-          const multilineCommit = session.control instanceof HTMLTextAreaElement
-            && event.key === 'Enter' && (event.ctrlKey || event.metaKey);
-          if (event.key === 'Tab' && session.eventRoot) {
-            const focusable = Array.from(session.eventRoot.querySelectorAll<HTMLElement>(
-              'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])',
-            ));
-            const currentIndex = focusable.indexOf(event.target as HTMLElement);
-            const insideEditor = currentIndex >= 0 && (event.shiftKey ? currentIndex > 0 : currentIndex < focusable.length - 1);
-            if (insideEditor) return;
-          }
-          if (event.key === 'Tab') {
-            event.preventDefault();
-            event.stopPropagation();
-            void schedule(async () => {
-              if (!(await session.commit())) {
-                session.control.focus();
-                return;
-              }
-              const currentIndex = navigation.findIndex((entry) => entry.fieldKey === session.fieldKey);
-              const next = navigation[currentIndex + (event.shiftKey ? -1 : 1)];
-              if (!(await closeActive(true))) return;
-              if (next) await openNavigationTarget(next, event.shiftKey ? -1 : 1);
-              else region.root.focus();
-            });
-            return;
-          }
-          if (event.key === 'Enter' && (!(session.control instanceof HTMLTextAreaElement) || multilineCommit)) {
-            event.preventDefault();
-            event.stopPropagation();
-            void schedule(async () => {
-              if (await closeActive(true)) region.root.focus();
-            });
-          }
-        };
-        eventRoot.addEventListener('keydown', onControlKeyDown);
-        if (session.control instanceof HTMLSelectElement && !session.eventRoot) {
-          session.control.addEventListener('change', () => {
-            void schedule(async () => {
-              if (await closeActive(true)) region.root.focus();
-            });
-          });
-        }
-      }
-    } else if (region.type === 'metric' && fieldKey && !region.sessions.has(fieldKey)) {
-      // A Metric has one input at a time, selected by the number the user clicked.
+    } else if (region.type === 'metric' && fieldKey && region.sessions.size > 0 && !region.sessions.has(fieldKey)) {
       if (!(await closeActive(true))) return;
       await openRegion(region, fieldKey);
       return;
     }
+
+    // Retry missing/disconnected sessions even when this block is already
+    // active. A prior null from definition.open() must not permanently poison
+    // the region's editor map.
+    ensureRegionSessions(region, fieldKey);
     focusSession(region, fieldKey);
   };
 
@@ -1213,8 +1345,8 @@ function bindAtlasInlineBlockEditing(card: HTMLElement, template: ForgeTemplate,
     }
   }
   card.addEventListener('click', (event) => {
-    const target = event.target instanceof Element ? event.target : null;
-    const slot = target?.closest<HTMLElement>(
+    const slot = closestComposedEventElement<HTMLElement>(
+      event,
       '.statblock-forge__inline-edit-slot[data-forge-inline-field]',
     );
     if (!slot) return;
@@ -1225,7 +1357,7 @@ function bindAtlasInlineBlockEditing(card: HTMLElement, template: ForgeTemplate,
     // Once the Atlas combobox is open, its input, chips, number editors and
     // remove buttons own their interactions. Do not interpret those clicks as
     // a request to reopen the block editor.
-    if (target.closest('.atlas-sb-pane-editor, .statblock-forge__selection-atlas, input, textarea, select, button, [data-no-block-edit]')) return;
+    if (composedEventMatches(event, '.atlas-sb-pane-editor, .statblock-forge__selection-atlas, input, textarea, select, button, [data-no-block-edit]')) return;
     if (active === region && region.sessions.has(fieldKey)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -1239,16 +1371,17 @@ function bindAtlasInlineBlockEditing(card: HTMLElement, template: ForgeTemplate,
   // though the button belongs to a different inline Field editor. Resolve the
   // actual slot first, then use the region that registered that exact slot.
   card.addEventListener('forge:edit-field', (event) => {
-    const target = event.target instanceof Element ? event.target : null;
     const detail = event instanceof CustomEvent && isRecord(event.detail) ? event.detail : {};
-    const trigger = target?.closest<HTMLElement>('[data-forge-custom-field]')
+    const trigger = closestComposedEventElement<HTMLElement>(event, '[data-forge-custom-field]')
       ?? (detail.trigger instanceof HTMLElement ? detail.trigger : null);
     const fieldKey = trigger?.dataset.forgeCustomField
       ?? (typeof detail.fieldKey === 'string' ? detail.fieldKey : undefined);
     if (!trigger || !fieldKey) return;
-    const sourceSlot = trigger.closest<HTMLElement>(
+    const sourceSlot = closestComposedEventElement<HTMLElement>(
+      event,
       '.statblock-forge__inline-edit-slot[data-forge-inline-field]',
-    ) ?? (detail.sourceSlot instanceof HTMLElement ? detail.sourceSlot : null);
+    ) ?? trigger.closest<HTMLElement>('.statblock-forge__inline-edit-slot[data-forge-inline-field]')
+      ?? (detail.sourceSlot instanceof HTMLElement ? detail.sourceSlot : null);
     if (!sourceSlot || sourceSlot.dataset.forgeInlineField !== fieldKey) return;
     // Match by the exact slot node registered during the first render. Do not
     // resolve ownership again through data-block-id: Atlas may add nested frame
@@ -1283,22 +1416,27 @@ function bindAtlasInlineBlockEditing(card: HTMLElement, template: ForgeTemplate,
   };
 
   const onEntryBoundaryTab = (event: KeyboardEvent): void => {
-    if (event.key !== 'Tab' || !(event.target instanceof HTMLElement)) return;
-    const target = event.target;
+    if (event.key !== 'Tab') return;
+    const target = composedEventTargetElement(event);
+    if (!target) return;
     const forwardBoundary = target.dataset.entryPart === 'text' && !event.shiftKey;
     const backwardBoundary = target.dataset.entryPart === 'name' && event.shiftKey;
     if (!forwardBoundary && !backwardBoundary) return;
     const direction: 1 | -1 = event.shiftKey ? -1 : 1;
-    const editor = target.closest<HTMLElement>('.atlas-sb-pane-entry-editor');
-    const entryRoot = target.closest<HTMLElement>('.statblock-forge__preview-entries[data-forge-entry-field]');
+    const editor = closestComposedEventElement<HTMLElement>(event, '.atlas-sb-pane-entry-editor');
+    const entryRoot = closestComposedEventElement<HTMLElement>(event, '.statblock-forge__preview-entries[data-forge-entry-field]');
     const fieldKey = entryRoot?.dataset.forgeEntryField;
     if (!editor || !entryRoot || !fieldKey) return;
     event.preventDefault();
     event.stopPropagation();
     void schedule(async () => {
       const session = inlineEntryEditorSessions.get(editor);
-      if (session && !(await session.commit())) { target.focus(); return; }
-      if (!(await closeActive(true))) return;
+      if (session) {
+        // The Entry editor owns its own asynchronous persistence and keeps its
+        // draft mounted on failure. Do not hold cross-Field navigation on it.
+        commitInlineEditInBackground(session, (targetSession) => targetSession.commit(), () => undefined);
+      }
+      await closeActive(true);
       const currentIndex = navigation.findIndex((entry) => entry.fieldKey === fieldKey);
       const next = navigation[currentIndex + direction];
       if (next) await openNavigationTarget(next, direction);
@@ -1308,6 +1446,7 @@ function bindAtlasInlineBlockEditing(card: HTMLElement, template: ForgeTemplate,
   card.addEventListener('keydown', onEntryBoundaryTab, true);
 
   const ownInteractions = 'a, button, input, textarea, select, [role="switch"], [data-no-block-edit], .statblock-forge__selection-editor, .statblock-forge__selection-atlas, .atlas-dice-link, .statblock-forge__dice-link, .internal-link';
+
   for (const region of regions) {
     region.root.addEventListener('forge:finish-field', (event) => {
       const detail = (event as CustomEvent<{ fieldKey?: unknown }>).detail;
@@ -1322,78 +1461,67 @@ function bindAtlasInlineBlockEditing(card: HTMLElement, template: ForgeTemplate,
       });
     });
 
-    // Markdown values can sit inside Atlas/Obsidian click surfaces that
-    // compete with the delegated block handler. Activate those editors at the
-    // slot itself. Selection is handled by the shared card-level capture route
-    // above so every block type follows one ownership and activation path.
-    for (const { node, definition } of region.slots) {
-      const slotFieldType = fieldsByKey.get(definition.fieldKey)?.type;
-      if (slotFieldType !== 'markdown') continue;
-      node.addEventListener('click', (event) => {
-        if (region.root.classList.contains('atlas-sb-pane-editing')) return;
-        const target = event.target instanceof Element ? event.target : null;
-        if (!target || target.closest('a, button, input, textarea, select, [data-no-block-edit]')) return;
-        event.preventDefault();
-        event.stopPropagation();
-        void schedule(() => openRegion(region, definition.fieldKey));
-      }, true);
-    }
-
     region.root.addEventListener('click', (event) => {
-      const target = event.target instanceof Element ? event.target : null;
-      // Nested Atlas block frames own their clicks. Letting the event bubble
-      // into a parent frame would activate two edit regions at once.
-      if (target?.closest('[data-block-id]') !== region.root) return;
-      // A visible Field name is an explicit edit shortcut. Check it before
-      // generic link/button exclusions so a roll-linked value can still be
-      // edited by clicking the associated name.
-      const namedField = target?.closest<HTMLElement>('[data-forge-edit-field]');
-      const isEditorControl = Boolean(target?.closest('.atlas-sb-pane-editor, input, textarea, select, button, [data-no-block-edit]'));
-      if (namedField && !isEditorControl && namedField.closest('[data-block-id]') === region.root) {
+      const target = composedEventTargetElement(event);
+      if (!target) return;
+      // Atlas may add one or more [data-block-id] frames inside a Forge block.
+      // Ownership is determined by the exact slot node registered by this
+      // region, never by whichever data-block-id happens to be nearest. Resolve
+      // both the Field and the active control across nested ShadowRoot boundaries.
+      const namedField = closestComposedEventElement<HTMLElement>(event, '[data-forge-edit-field]');
+      const isEditorControl = composedEventMatches(event, '.atlas-sb-pane-editor, input, textarea, select, button, [data-no-block-edit]');
+      if (namedField && !isEditorControl) {
         const fieldKey = namedField.dataset.forgeEditField;
-        if (fieldKey) {
+        if (fieldKey && region.slots.some((entry) => entry.definition.fieldKey === fieldKey)) {
           event.preventDefault();
           event.stopPropagation();
           void schedule(() => openRegion(region, fieldKey));
           return;
         }
       }
-      if (target?.closest(ownInteractions)) return;
-      const slot = target?.closest<HTMLElement>('[data-forge-inline-field]');
-      const fieldKey = slot?.dataset.forgeInlineField;
-      void schedule(() => openRegion(region, fieldKey));
-    });
+      if (composedEventMatches(event, ownInteractions)) return;
+      const slotNode = closestComposedEventElement<HTMLElement>(
+        event,
+        '.statblock-forge__inline-edit-slot[data-forge-inline-field]',
+      );
+      if (!slotNode) return;
+      const ownedSlot = region.slots.find((entry) => entry.node === slotNode
+        && entry.definition.fieldKey === slotNode.dataset.forgeInlineField);
+      if (!ownedSlot) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void schedule(() => openRegion(region, ownedSlot.definition.fieldKey));
+    }, true);
     region.root.addEventListener('keydown', (event) => {
-      if (!(event.target instanceof Element)) return;
-      const namedField = event.target.closest<HTMLElement>('[data-forge-edit-field]');
-      const isEditorControl = Boolean(event.target.closest('.atlas-sb-pane-editor, input, textarea, select, button, [data-no-block-edit]'));
-      if (namedField && !isEditorControl && namedField.closest('[data-block-id]') === region.root
-        && (event.key === 'Enter' || event.key === ' ')) {
+      const target = composedEventTargetElement(event);
+      if (!target) return;
+      const namedField = closestComposedEventElement<HTMLElement>(event, '[data-forge-edit-field]');
+      const isEditorControl = composedEventMatches(event, '.atlas-sb-pane-editor, input, textarea, select, button, [data-no-block-edit]');
+      if (namedField && !isEditorControl && (event.key === 'Enter' || event.key === ' ')) {
         const fieldKey = namedField.dataset.forgeEditField;
-        if (!fieldKey) return;
+        if (!fieldKey || !region.slots.some((entry) => entry.definition.fieldKey === fieldKey)) return;
         event.preventDefault();
         event.stopPropagation();
         void schedule(() => openRegion(region, fieldKey));
         return;
       }
-      if (event.target !== region.root || (event.key !== 'Enter' && event.key !== ' ')) return;
+      if (target !== region.root || (event.key !== 'Enter' && event.key !== ' ')) return;
       event.preventDefault();
       void schedule(() => openRegion(region));
     });
-    const isFocusWithinRegionEditor = (node: Node | null): boolean => {
-      if (!node) return false;
-      if (region.root.contains(node)) return true;
-      for (const session of region.sessions.values()) {
-        if (session.eventRoot?.contains(node) || session.containsFocusTarget?.(node)) return true;
-      }
-      return false;
-    };
     region.root.addEventListener('focusout', (event) => {
       const next = event.relatedTarget as Node | null;
-      if (next && isFocusWithinRegionEditor(next)) return;
-      void Promise.resolve().then(() => {
-        if (active !== region || isFocusWithinRegionEditor(document.activeElement)) return;
-        void schedule(async () => { await closeActive(true); });
+      if (next && isComposedNodeWithin(region.root, next)) return;
+      // `focusout` can be queued just before the user re-enters this same
+      // block. Resolve focus after the browser completes the transition, and
+      // then resolve it again inside the serialized queue: an earlier event
+      // must never close a newer editing session after the user has returned.
+      queueMicrotask(() => {
+        if (active !== region || hasFocusWithinRegion(region)) return;
+        void schedule(async () => {
+          if (active !== region || hasFocusWithinRegion(region)) return;
+          await closeActive(true);
+        });
       });
     });
   }
@@ -1405,9 +1533,9 @@ function bindAtlasInlineBlockEditing(card: HTMLElement, template: ForgeTemplate,
     const root = tableFrame.closest<HTMLElement>('.atlas-sb-item[data-block-id]');
     if (!root) continue;
     root.addEventListener('click', (event) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('.atlas-sb-item[data-block-id]') !== root) return;
-      if (target?.closest('[data-table-live], button, input, textarea, select, a, [data-no-block-edit]')) return;
+      const targetRoot = closestComposedEventElement<HTMLElement>(event, '.atlas-sb-item[data-block-id]');
+      if (targetRoot !== root) return;
+      if (composedEventMatches(event, '[data-table-live], button, input, textarea, select, a, [data-no-block-edit]')) return;
       tableFrame.dispatchEvent(new CustomEvent('forge:focus-table', { detail: { direction: 1 } }));
     });
     root.addEventListener('keydown', (event) => {
@@ -1502,7 +1630,7 @@ function createInlineNumericFieldValue(
 
   if (runtime?.canEdit) {
     registerInlineSlotEditor(slot.slot, field.key, () => {
-      if (!value.isConnected || runtime.isSaving) return null;
+      if (!value.isConnected) return null;
       const input = element('input', 'atlas-sb-pane-input statblock-forge__inline-numeric-editor');
       input.type = 'text';
       // Number Values may contain a valid dice expression ending in adv/dis.
@@ -2118,7 +2246,7 @@ function createInlineTextFieldValue(
   // source Number/Rating Fields rather than overwriting the computed formula.
   if (runtime?.canEdit && !formulaBackedDice) {
     registerInlineSlotEditor(slot.slot, field.key, () => {
-      if (!display.isConnected || runtime.isSaving) return null;
+      if (!display.isConnected) return null;
       const previous = inlineTextFieldDraftValue(sample[field.key]);
       const configuredOptions = field.type === 'choice' && Array.isArray(field.options)
         ? field.options.filter((option): option is string => typeof option === 'string')
@@ -2241,7 +2369,6 @@ function createInlineTextFieldValue(
         close: () => {
           selectionEditor?.destroy();
           slot.close(layer, display);
-          modal.remove();
           redraw();
         },
       };
@@ -4282,7 +4409,7 @@ function createInlineListFieldValue(
   redraw();
   if (runtime.canEdit) {
     registerInlineSlotEditor(slot.slot, field.key, () => {
-      if (!display.isConnected || runtime.isSaving) return null;
+      if (!display.isConnected) return null;
       let items = inlineListItems(sample[field.key]);
       let typed = '';
       let lastWrite: Promise<boolean> = Promise.resolve(true);
@@ -4446,7 +4573,6 @@ function createInlineListFieldValue(
         close: () => {
           refreshEditor = null;
           slot.close(layer, display);
-          modal.remove();
           redraw();
         },
       };
@@ -5948,7 +6074,7 @@ function createInlinePairsFieldValue(
 
   if (runtime?.canEdit) {
     registerInlineSlotEditor(slot.slot, field.key, () => {
-      if (!display.isConnected || runtime.isSaving) return null;
+      if (!display.isConnected) return null;
       const drafts: InlinePairDraft[] = inlinePairsFromValue(sample[field.key]).map((pair) => ({
         key: pair.key,
         value: inlinePairValueText(pair.value, false),
@@ -7199,7 +7325,7 @@ function renderGroups(
     markForgeUiText(element('span', 'statblock-forge__spell-editor-label', text), text);
 
   registerInlineSlotEditor(slot.slot, field.key, () => {
-    if (!display.isConnected || runtime.isSaving) return null;
+    if (!display.isConnected) return null;
 
     let groups: InlineSpellGroupDraft[] = inlineSpellGroupsDraftValue(sample[field.key]);
     if (groups.length === 0) groups = [{ heading: '', lines: [{ level: defaultLevel, spells: '' }] }];
@@ -8550,7 +8676,7 @@ function renderRow(
   const childNodes = new Map<string, HTMLElement>();
   const lineWrappers: Array<{ node: HTMLElement; children: ForgeBlock[] }> = [];
   for (const line of lines) {
-    const lineSpans = line.map((child) => Math.max(1, Math.min(12, layout.blocks[child.id]?.span ?? 6)));
+    const lineSpans = line.map((child) => rowLogicalSpan(layout.blocks[child.id] ?? { span: 6 }));
     const lineTotalSpan = lineSpans.reduce((total, span) => total + span, 0) || 1;
     const lineWrapper = element('div', `statblock-forge__preview-row-line align-${align}`);
     lineWrappers.push({ node: lineWrapper, children: line });

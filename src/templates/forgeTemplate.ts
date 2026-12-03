@@ -1,5 +1,5 @@
 import { migrateLegacyBlockAppearanceTokens, normalizeBlockAppearance } from './blockAppearance.ts';
-import { DEFAULT_GRID_COLUMN_COUNT, MAX_BLOCK_ROWS, MAX_GRID_COLUMN_COUNT, MAX_GRID_ROWS } from './layoutLimits.ts';
+import { DEFAULT_GRID_COLUMN_COUNT, GRID_COLUMN_COUNT, MAX_BLOCK_ROWS, MAX_GRID_COLUMN_COUNT, MAX_GRID_ROWS } from './layoutLimits.ts';
 import { normalizeStatblockThemeId, normalizeThemeOverrides, type StatblockThemeId, type StatblockThemeOverrides } from './statblockThemes.ts';
 import { normalizeForgeCustomBorder, normalizeForgeCustomTheme, type ForgeCustomBorder, type ForgeCustomTheme } from './styleLibrary.ts';
 import { DEFAULT_FORGE_SHEET_WIDTH, normalizeForgeSheetWidth } from './sheetWidth.ts';
@@ -114,6 +114,8 @@ export interface ForgeBlockLayout {
   /** Preserve per-block layout metadata introduced by later Forge versions. */
   [key: string]: unknown;
   span: number;
+  /** Number of Grid columns represented by `span`; absent legacy values use the original 12-part scale. */
+  spanColumns?: number;
   rows: number;
   appearance: BlockAppearance;
   /** Whether the whole field inherits the selected statblock theme or uses its own style. */
@@ -148,7 +150,7 @@ export interface ForgeLayoutDocument {
   format: 'statblock-forge-layout';
   version: 1;
   templateId: string;
-  /** Physical Grid tracks for this template; logical block spans remain 12-part ratios. */
+  /** Physical Grid tracks for this template. Grid block spans are saved in their last-edited column scale; Row children remain proportional. */
   columns: number;
   dense: boolean;
   /** Shared fixed-width sheet size in CSS pixels; statblocks may override per note. */
@@ -488,7 +490,7 @@ export function createForgeLayout(template: ForgeTemplate): ForgeLayoutDocument 
         else delete block.className;
       }
       blocks[block.id] = {
-        span, rows: 1, appearance: legacyAppearance.appearance,
+        span, spanColumns: GRID_COLUMN_COUNT, rows: 1, appearance: legacyAppearance.appearance,
         appearanceMode: legacyAppearance.migrated ? 'custom' : 'theme',
         ...(block.type === 'metric' ? { metricSlotsPerRow: 6 } : {}),
         ...(block.type === 'counters' ? { countersPerRow: DEFAULT_COUNTERS_PER_ROW } : {}),
@@ -643,7 +645,7 @@ export function parseForgeLayout(text: string, template: ForgeTemplate): ForgeLa
       base.fieldIds,
     );
     const knownBlockMetadataKeys = new Set([
-      'span', 'rows', 'appearance', 'appearanceMode', 'anchorColumn', 'anchorRow', 'anchorColumns',
+      'span', 'spanColumns', 'rows', 'appearance', 'appearanceMode', 'anchorColumn', 'anchorRow', 'anchorColumns',
       'metricSlotsPerRow', 'countersPerRow', 'visibility',
     ]);
     for (const [id, raw] of Object.entries(parsed.blocks)) {
@@ -671,9 +673,13 @@ export function parseForgeLayout(text: string, template: ForgeTemplate): ForgeLa
       const nativeBlock = blockById(template.layout.blocks, id);
       const explicitMode = raw.appearanceMode === 'custom' || raw.appearanceMode === 'theme'
         ? raw.appearanceMode : undefined;
+      const spanColumns = typeof raw.spanColumns === 'number' && Number.isSafeInteger(raw.spanColumns)
+        ? clampInteger(raw.spanColumns, 4, MAX_GRID_COLUMN_COUNT, GRID_COLUMN_COUNT)
+        : GRID_COLUMN_COUNT;
       base.blocks[id] = {
         ...futureBlockProperties,
-        span: clampInteger(raw.span, 1, 12, 12),
+        span: clampInteger(raw.span, 1, spanColumns, spanColumns),
+        spanColumns,
         rows: clampInteger(raw.rows, 1, MAX_BLOCK_ROWS, 1),
         appearance,
         // Legacy appearance tokens in the native block take precedence over

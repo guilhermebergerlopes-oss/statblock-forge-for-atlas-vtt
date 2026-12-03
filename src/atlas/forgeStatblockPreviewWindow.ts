@@ -2,6 +2,7 @@ import { setIcon, type App, type WorkspaceLeaf } from 'obsidian';
 import type StatblockForgePlugin from '../../main';
 import { renderForgeStatblockPreview, type ForgeAtlasPreviewRenderSession } from './atlasForgePreviewRenderer.ts';
 import type { AtlasDiceTokenRollContextLike } from './atlasDiceRuntime.ts';
+import { isAtlasPreviewDismissalShortcut } from './forgePreviewDismissal.ts';
 
 export interface AtlasForgePreviewAnchorLike {
   readonly id: string;
@@ -51,8 +52,8 @@ export interface ForgeStatblockPreviewWindowOptions {
 let nextRenderId = 0;
 const PREVIEW_EDGE_GAP = 16;
 const PREVIEW_OFFSET = 15;
+const PREVIEW_TOOLBAR_HEIGHT = 36;
 const PREVIEW_CLOSE_MS = 150;
-const PREVIEW_SCROLL_SELECTOR = '.statblock-forge__preview-body';
 const TOKEN_CARD_HEADER = '.atlas-sb-header, .atlas-sb-heading-row';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -113,20 +114,29 @@ export class ForgeStatblockPreviewWindow {
 
   private readonly app: App;
   private readonly plugin: StatblockForgePlugin;
+  private readonly sourceLeaf: WorkspaceLeaf | null;
+  private readonly stopActiveLeafListener: () => void;
   private readonly manager: AtlasForgePreviewManagerLike;
   private readonly pin: AtlasForgePreviewAnchorLike;
   private readonly sourcePath: string;
   private readonly originContext?: AtlasDiceTokenRollContextLike;
   private readonly renderHost: HTMLElement;
+  private readonly contentHost: HTMLElement;
   private readonly controller = new AbortController();
   private readonly resizeObserver: ResizeObserver | null;
   private readonly ownerWindow: Window;
+  private readonly onViewportResize = (): void => this.reposition();
+  private readonly onShortcutKeyDown = (event: KeyboardEvent): void => {
+    if (isAtlasPreviewDismissalShortcut(event, this.element?.ownerDocument ?? document)) this.hide(true);
+  };
   private readonly pinButton: HTMLButtonElement;
   private readonly controls: HTMLElement;
   private initialPosition: { x: number; y: number } | null;
   private renderSession: ForgeAtlasPreviewRenderSession | null = null;
   private stopTokenUpdates: (() => void) | null = null;
   private stopDrag: (() => void) | null = null;
+  private stopResize: (() => void) | null = null;
+  private userSize: { width: number; height: number } | null = null;
   private pinned = false;
   private closing = false;
   private disposed = false;
@@ -134,6 +144,7 @@ export class ForgeStatblockPreviewWindow {
   constructor(options: ForgeStatblockPreviewWindowOptions) {
     this.app = options.app;
     this.plugin = options.plugin;
+    this.sourceLeaf = options.sourceLeaf ?? this.app.workspace.activeLeaf;
     this.manager = options.manager;
     this.pin = options.pin;
     this.notePath = options.pin.notePath;
@@ -152,12 +163,17 @@ export class ForgeStatblockPreviewWindow {
     const element = doc.createElement('div');
     element.className = 'atlas-statblock-preview-window atlas-statblock-preview-window--movable';
     element.tabIndex = -1;
+    // Keep the original 0.8.1 window sizing model. In particular, do not
+    // create a nested, height-constrained flex chain here: Atlas' preview is
+    // content-sized, and forcing a 0px flex basis plus percentage max-heights
+    // can collapse the rendered card to its first row in Chromium.
     element.setCssStyles({
       position: 'fixed',
-      display: 'flex',
-      flexDirection: 'column',
+      display: 'block',
       width: 'max-content',
       boxSizing: 'border-box',
+      paddingTop: `${PREVIEW_TOOLBAR_HEIGHT}px`,
+      overflow: 'hidden',
       zIndex: '100',
     });
     doc.body.append(element);
@@ -165,20 +181,43 @@ export class ForgeStatblockPreviewWindow {
 
     const controls = doc.createElement('div');
     controls.className = 'atlas-vtt-plugin atlas-statblock-preview-window__controls';
+    // Keep all three window actions in a fixed toolbar aligned to the right.
+    // It is a body-level overlay so resizing/scrolling the statblock cannot
+    // crop, cover, or collapse the controls.
+    controls.setCssStyles({
+      position: 'fixed',
+      display: 'flex',
+      flex: 'none',
+      flexShrink: '0',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      gap: '4px',
+      padding: '0 8px',
+      height: `${PREVIEW_TOOLBAR_HEIGHT}px`,
+      minHeight: `${PREVIEW_TOOLBAR_HEIGHT}px`,
+      boxSizing: 'border-box',
+      zIndex: '1000',
+      visibility: 'visible',
+      opacity: '1',
+      pointerEvents: 'auto',
+      overflow: 'visible',
+    });
     this.controls = controls;
-    element.append(controls);
+    doc.body.append(controls);
 
-    const grip = doc.createElement('div');
-    grip.className = 'atlas-statblock-preview-window__grip';
-    setIcon(grip, 'grip-vertical');
-    grip.setAttribute('aria-hidden', 'true');
-    controls.append(grip);
+    const moveButton = doc.createElement('button');
+    moveButton.type = 'button';
+    moveButton.className = 'atlas-statblock-preview-window__button atlas-statblock-preview-window__move';
+    moveButton.setAttribute('aria-label', this.plugin.settings.language === 'pt-BR' ? 'Mover prévia' : 'Move preview');
+    moveButton.setAttribute('title', this.plugin.settings.language === 'pt-BR' ? 'Mover prévia' : 'Move preview');
+    setIcon(moveButton, 'move');
+    controls.append(moveButton);
 
     const pinButton = doc.createElement('button');
     pinButton.type = 'button';
     pinButton.className = 'atlas-statblock-preview-window__button';
-    pinButton.setAttribute('aria-label', 'Pin preview');
-    pinButton.setAttribute('title', 'Pin preview');
+    pinButton.setAttribute('aria-label', this.plugin.settings.language === 'pt-BR' ? 'Fixar prévia' : 'Pin preview');
+    pinButton.setAttribute('title', this.plugin.settings.language === 'pt-BR' ? 'Fixar prévia' : 'Pin preview');
     setIcon(pinButton, 'pin');
     pinButton.addEventListener('click', (event) => {
       event.preventDefault();
@@ -191,8 +230,8 @@ export class ForgeStatblockPreviewWindow {
     const closeButton = doc.createElement('button');
     closeButton.type = 'button';
     closeButton.className = 'atlas-statblock-preview-window__button';
-    closeButton.setAttribute('aria-label', 'Close preview');
-    closeButton.setAttribute('title', 'Close preview');
+    closeButton.setAttribute('aria-label', this.plugin.settings.language === 'pt-BR' ? 'Fechar prévia' : 'Close preview');
+    closeButton.setAttribute('title', this.plugin.settings.language === 'pt-BR' ? 'Fechar prévia' : 'Close preview');
     setIcon(closeButton, 'x');
     closeButton.addEventListener('click', (event) => {
       event.preventDefault();
@@ -203,7 +242,11 @@ export class ForgeStatblockPreviewWindow {
 
     const content = doc.createElement('div');
     content.className = 'atlas-statblock-preview-window__content';
+    // Keep this wrapper content-sized, as in 0.8.1. The scrollport must not
+    // become a flex item with a percentage height whose containing block has
+    // no definite height.
     element.append(content);
+    this.contentHost = content;
     const renderHost = doc.createElement('div');
     renderHost.className = 'atlas-sheet-render-container';
     renderHost.setCssStyles({
@@ -213,13 +256,53 @@ export class ForgeStatblockPreviewWindow {
       minHeight: '0',
       maxWidth: '100%',
       overflowX: 'auto',
+      overscrollBehavior: 'contain',
+      scrollbarWidth: 'thin',
+    });
+    content.setCssStyles({
+      position: 'relative',
+      display: 'block',
+      boxSizing: 'border-box',
+      width: '100%',
+      minWidth: '0',
+      minHeight: '0',
+      maxWidth: '100%',
+      overflowX: 'auto',
+      overflowY: 'auto',
+      overscrollBehavior: 'contain',
+      scrollbarWidth: 'thin',
+      zIndex: '1',
+    });
+    renderHost.setCssStyles({
+      display: 'block',
+      flex: 'none',
+      width: 'max-content',
+      minWidth: '100%',
+      maxWidth: 'none',
+      height: 'auto',
+      maxHeight: 'none',
+      overflow: 'visible',
     });
     content.append(renderHost);
     this.renderHost = renderHost;
 
+    // Manual resize is opt-in: the window remains content-sized until the
+    // user drags this handle. Once an explicit height exists, the inner flex
+    // chain has a definite containing block and can safely become a scrollport.
+    const resizeHandle = doc.createElement('button');
+    resizeHandle.type = 'button';
+    resizeHandle.className = 'atlas-statblock-preview-window__resize';
+    resizeHandle.setAttribute('aria-label', this.plugin.settings.language === 'pt-BR' ? 'Redimensionar prévia' : 'Resize preview');
+    resizeHandle.setAttribute('title', this.plugin.settings.language === 'pt-BR' ? 'Redimensionar prévia' : 'Resize preview');
+    setIcon(resizeHandle, 'arrow-down-right');
+    resizeHandle.style.zIndex = '1002';
+    resizeHandle.addEventListener('mousedown', (event) => this.beginResize(event));
+    element.append(resizeHandle);
+
     controls.addEventListener('mousedown', (event) => {
+      this.raiseToFront();
       const target = event.target;
-      if (target && (target as Node).nodeType === 1 && (target as Element).closest('button')) return;
+      if (!target || (target as Node).nodeType !== 1 || !(target as Element).closest('.atlas-statblock-preview-window__move')) return;
       this.beginDrag(event);
     });
     element.addEventListener('mousedown', (event) => {
@@ -243,6 +326,16 @@ export class ForgeStatblockPreviewWindow {
     element.addEventListener('mousedown', () => this.raiseToFront());
 
     this.setPosition(options.screenX, options.screenY);
+    ownerWindow.addEventListener('resize', this.onViewportResize, { signal: this.controller.signal });
+    ownerWindow.addEventListener('keydown', this.onShortcutKeyDown, { capture: true, signal: this.controller.signal });
+
+    // A Ctrl-hover window belongs to the tab that opened it. Close it when the
+    // user activates another leaf instead of leaving a floating editor behind.
+    const activeLeafChangeRef = this.app.workspace.on('active-leaf-change', (activeLeaf) => {
+      if (activeLeaf !== this.sourceLeaf) this.hide(true);
+    });
+    this.stopActiveLeafListener = () => this.app.workspace.offref(activeLeafChangeRef);
+    ownerWindow.visualViewport?.addEventListener('resize', this.onViewportResize, { signal: this.controller.signal });
 
     const ResizeObserverConstructor = (ownerWindow as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
     this.resizeObserver = ResizeObserverConstructor
@@ -326,18 +419,29 @@ export class ForgeStatblockPreviewWindow {
     event.stopPropagation();
     const target = event.target;
     if (!target || (target as Node).nodeType !== 1) return;
+    // Horizontal overflow is usually handled by the outer render host while
+    // vertical overflow is handled by the statblock body. A diagonal trackpad
+    // gesture must be allowed to move both ancestors independently.
+    let handledX = event.deltaX === 0;
+    let handledY = event.deltaY === 0;
     for (let box: Element | null = target as Element; box; box = box.parentElement) {
       if ((box as Node).nodeType !== 1) continue;
-      const deltaX = wheelPixels(event.deltaX, event.deltaMode, box.clientWidth);
-      const deltaY = wheelPixels(event.deltaY, event.deltaMode, box.clientHeight);
-      const moveX = scrollableOnAxis(box, 'x', deltaX);
-      const moveY = scrollableOnAxis(box, 'y', deltaY);
-      if (moveX) box.scrollLeft += deltaX;
-      if (moveY) box.scrollTop += deltaY;
-      if (moveX || moveY || box === this.element) return;
+      if (!handledX) {
+        const deltaX = wheelPixels(event.deltaX, event.deltaMode, box.clientWidth);
+        if (scrollableOnAxis(box, 'x', deltaX)) {
+          box.scrollLeft += deltaX;
+          handledX = true;
+        }
+      }
+      if (!handledY) {
+        const deltaY = wheelPixels(event.deltaY, event.deltaMode, box.clientHeight);
+        if (scrollableOnAxis(box, 'y', deltaY)) {
+          box.scrollTop += deltaY;
+          handledY = true;
+        }
+      }
+      if ((handledX && handledY) || box === this.element) return;
     }
-    const body = this.element.querySelector<HTMLElement>(PREVIEW_SCROLL_SELECTOR);
-    if (body) body.scrollTop += wheelPixels(event.deltaY, event.deltaMode, body.clientHeight);
   };
 
   private beginDrag(event: MouseEvent): void {
@@ -357,16 +461,136 @@ export class ForgeStatblockPreviewWindow {
       const maxTop = Math.max(PREVIEW_EDGE_GAP, this.ownerWindow.innerHeight - this.element.offsetHeight - PREVIEW_EDGE_GAP);
       this.element.style.left = `${Math.min(maxLeft, Math.max(PREVIEW_EDGE_GAP, left + move.clientX - startX))}px`;
       this.element.style.top = `${Math.min(maxTop, Math.max(PREVIEW_EDGE_GAP, top + move.clientY - startY))}px`;
+      this.syncToolbarPosition();
     };
     const onUp = (): void => {
       doc.removeEventListener('mousemove', onMove);
       doc.removeEventListener('mouseup', onUp);
       this.element?.classList.remove('is-dragging');
       this.stopDrag = null;
+      this.syncToolbarPosition();
     };
     doc.addEventListener('mousemove', onMove);
     doc.addEventListener('mouseup', onUp, { once: true });
     this.stopDrag = onUp;
+  }
+
+  private beginResize(event: MouseEvent): void {
+    if (!this.element || event.button !== 0) return;
+    this.raiseToFront();
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = this.element.getBoundingClientRect();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startWidth = rect.width;
+    const startHeight = rect.height;
+    const doc = this.element.ownerDocument;
+    const onMove = (move: MouseEvent): void => {
+      if (!this.element) return;
+      const maxWidth = Math.max(280, this.ownerWindow.innerWidth - rect.left - PREVIEW_EDGE_GAP);
+      const maxHeight = Math.max(180, this.ownerWindow.innerHeight - rect.top - PREVIEW_EDGE_GAP);
+      const width = Math.min(maxWidth, Math.max(280, startWidth + move.clientX - startX));
+      const height = Math.min(maxHeight, Math.max(180, startHeight + move.clientY - startY));
+      this.userSize = { width, height };
+      this.applyUserSize();
+    };
+    const onUp = (): void => {
+      doc.removeEventListener('mousemove', onMove);
+      doc.removeEventListener('mouseup', onUp);
+      this.element?.classList.remove('is-resizing');
+      this.stopResize = null;
+      this.reposition();
+    };
+    this.element.classList.add('is-resizing');
+    doc.addEventListener('mousemove', onMove);
+    doc.addEventListener('mouseup', onUp, { once: true });
+    this.stopResize = onUp;
+  }
+
+  private applyUserSize(): void {
+    if (!this.element || !this.userSize) return;
+    const maxWidth = Math.max(1, this.ownerWindow.innerWidth - PREVIEW_EDGE_GAP * 2);
+    const maxHeight = Math.max(1, this.ownerWindow.innerHeight - PREVIEW_EDGE_GAP * 2);
+    const width = Math.min(this.userSize.width, maxWidth);
+    const height = Math.min(this.userSize.height, maxHeight);
+    const contentHeight = Math.max(1, height - PREVIEW_TOOLBAR_HEIGHT);
+    const sheetWidth = Number(this.renderHost.dataset.forgeSheetWidth);
+
+    // The toolbar is absolutely anchored to the outer window, not a flex
+    // sibling of the resized scrollport. This prevents the scrollport/card
+    // from painting over or shrinking Pin/Close when the user resizes.
+    this.element.style.display = 'block';
+    this.element.style.position = 'fixed';
+    this.element.style.width = `${width}px`;
+    this.element.style.height = `${height}px`;
+    this.element.style.maxWidth = `${maxWidth}px`;
+    this.element.style.maxHeight = `${maxHeight}px`;
+    this.element.style.paddingTop = `${PREVIEW_TOOLBAR_HEIGHT}px`;
+    this.element.style.boxSizing = 'border-box';
+    this.element.style.overflow = 'hidden';
+
+    this.controls.setCssStyles({
+      position: 'fixed',
+      display: 'flex',
+      flex: 'none',
+      flexShrink: '0',
+      height: `${PREVIEW_TOOLBAR_HEIGHT}px`,
+      minHeight: `${PREVIEW_TOOLBAR_HEIGHT}px`,
+      boxSizing: 'border-box',
+      zIndex: '1000',
+      visibility: 'visible',
+      opacity: '1',
+      pointerEvents: 'auto',
+      overflow: 'visible',
+    });
+    this.contentHost.setCssStyles({
+      position: 'relative',
+      display: 'block',
+      flex: 'none',
+      width: '100%',
+      height: `${contentHeight}px`,
+      maxHeight: `${contentHeight}px`,
+      minWidth: '0',
+      minHeight: '0',
+      maxWidth: '100%',
+      boxSizing: 'border-box',
+      overflowX: 'auto',
+      overflowY: 'auto',
+      overscrollBehavior: 'contain',
+      scrollbarWidth: 'thin',
+      zIndex: '1',
+    });
+    this.renderHost.setCssStyles({
+      position: 'relative',
+      display: 'block',
+      flex: 'none',
+      boxSizing: 'border-box',
+      width: Number.isFinite(sheetWidth) && sheetWidth > 0 ? `${sheetWidth}px` : 'max-content',
+      minWidth: Number.isFinite(sheetWidth) && sheetWidth > 0 ? `${sheetWidth}px` : '100%',
+      maxWidth: 'none',
+      height: 'auto',
+      minHeight: '0',
+      maxHeight: 'none',
+      overflow: 'visible',
+    });
+    this.syncToolbarPosition();
+  }
+
+  private syncToolbarPosition(): void {
+    const element = this.element;
+    if (!element || this.disposed) return;
+    const rect = element.getBoundingClientRect();
+    const computedZ = Number.parseInt(this.ownerWindow.getComputedStyle(element).zIndex, 10);
+    this.controls.style.position = 'fixed';
+    this.controls.style.left = `${rect.left}px`;
+    this.controls.style.top = `${rect.top}px`;
+    this.controls.style.width = `${rect.width}px`;
+    this.controls.style.height = `${PREVIEW_TOOLBAR_HEIGHT}px`;
+    this.controls.style.minHeight = `${PREVIEW_TOOLBAR_HEIGHT}px`;
+    this.controls.style.maxHeight = `${PREVIEW_TOOLBAR_HEIGHT}px`;
+    this.controls.style.zIndex = String(Number.isFinite(computedZ) ? computedZ + 1 : 101);
+    this.controls.style.display = element.style.display === 'none' ? 'none' : 'flex';
   }
 
   private setPinned(pinned: boolean): void {
@@ -375,12 +599,15 @@ export class ForgeStatblockPreviewWindow {
     if (!this.element) return;
     this.element.classList.toggle('is-pinned', pinned);
     this.pinButton.classList.toggle('is-pinned', pinned);
-    this.pinButton.setAttribute('aria-label', pinned ? 'Unpin preview' : 'Pin preview');
-    this.pinButton.setAttribute('title', pinned ? 'Unpin preview' : 'Pin preview');
+    const pt = this.plugin.settings.language === 'pt-BR';
+    const label = pinned ? (pt ? 'Desafixar prévia' : 'Unpin preview') : (pt ? 'Fixar prévia' : 'Pin preview');
+    this.pinButton.setAttribute('aria-label', label);
+    this.pinButton.setAttribute('title', label);
   }
 
   private raiseToFront(): void {
     this.manager.raiseZIndex?.(this);
+    this.syncToolbarPosition();
   }
 
   setPosition(x: number, y: number): void {
@@ -390,16 +617,59 @@ export class ForgeStatblockPreviewWindow {
 
   private reposition(): void {
     const element = this.element;
-    if (!element || this.disposed || !this.initialPosition) return;
+    if (!element || this.disposed) return;
     const maxWidth = Math.max(1, this.ownerWindow.innerWidth - PREVIEW_EDGE_GAP * 2);
-    const maxHeight = Math.max(1, this.ownerWindow.innerHeight - PREVIEW_EDGE_GAP * 2 - this.controls.offsetHeight);
-    element.style.maxHeight = `${maxHeight}px`;
+    const maxHeight = Math.max(1, this.ownerWindow.innerHeight - PREVIEW_EDGE_GAP * 2);
+    if (this.userSize) {
+      this.applyUserSize();
+      const rect = element.getBoundingClientRect();
+      const left = Math.max(PREVIEW_EDGE_GAP, Math.min(rect.left, this.ownerWindow.innerWidth - rect.width - PREVIEW_EDGE_GAP));
+      const top = Math.max(PREVIEW_EDGE_GAP, Math.min(rect.top, this.ownerWindow.innerHeight - rect.height - PREVIEW_EDGE_GAP));
+      element.style.left = `${left}px`;
+      element.style.top = `${top}px`;
+      this.syncToolbarPosition();
+      return;
+    }
 
-    // Keep the card at its Template width when it fits. The previous flex
-    // layout let the render host shrink to Atlas' generic hover width even
-    // though the child card had a wider min-width. Size both levels together:
-    // the outer window includes its measured padding, while the host becomes
-    // the scroll viewport if the configured card is wider than the viewport.
+    const maxContentHeight = Math.max(1, maxHeight - PREVIEW_TOOLBAR_HEIGHT);
+    element.style.display = 'block';
+    element.style.position = 'fixed';
+    element.style.height = 'auto';
+    element.style.maxHeight = `${maxHeight}px`;
+    element.style.maxWidth = `${maxWidth}px`;
+    element.style.paddingTop = `${PREVIEW_TOOLBAR_HEIGHT}px`;
+    element.style.boxSizing = 'border-box';
+    element.style.overflow = 'hidden';
+    this.controls.setCssStyles({
+      position: 'fixed',
+      display: 'flex',
+      flex: 'none',
+      height: `${PREVIEW_TOOLBAR_HEIGHT}px`,
+      minHeight: `${PREVIEW_TOOLBAR_HEIGHT}px`,
+      zIndex: '1000',
+      visibility: 'visible',
+      opacity: '1',
+      pointerEvents: 'auto',
+      overflow: 'visible',
+    });
+    this.contentHost.setCssStyles({
+      position: 'relative',
+      display: 'block',
+      flex: 'none',
+      width: '100%',
+      height: 'auto',
+      maxHeight: `${maxContentHeight}px`,
+      minWidth: '0',
+      minHeight: '0',
+      maxWidth: '100%',
+      boxSizing: 'border-box',
+      overflowX: 'auto',
+      overflowY: 'auto',
+      overscrollBehavior: 'contain',
+      scrollbarWidth: 'thin',
+      zIndex: '1',
+    });
+
     const sheetWidth = Number(this.renderHost.dataset.forgeSheetWidth);
     if (Number.isFinite(sheetWidth) && sheetWidth > 0) {
       const surfaceStyle = this.ownerWindow.getComputedStyle(element);
@@ -408,18 +678,35 @@ export class ForgeStatblockPreviewWindow {
       const outerWidth = Math.min(sheetWidth + horizontalPadding, maxWidth);
       const availableContentWidth = Math.max(1, outerWidth - horizontalPadding);
       element.style.width = `${outerWidth}px`;
-      element.style.maxWidth = `${outerWidth}px`;
-      this.renderHost.setCssStyles({ boxSizing: 'border-box', minWidth: '0' });
-      this.renderHost.style.flex = `0 0 ${availableContentWidth}px`;
-      this.renderHost.style.width = `${availableContentWidth}px`;
-      this.renderHost.style.maxWidth = `${availableContentWidth}px`;
+      this.contentHost.style.width = `${availableContentWidth}px`;
+      this.renderHost.setCssStyles({
+        position: 'relative',
+        display: 'block',
+        flex: 'none',
+        boxSizing: 'border-box',
+        width: `${sheetWidth}px`,
+        minWidth: `${sheetWidth}px`,
+        maxWidth: 'none',
+        height: 'auto',
+        maxHeight: 'none',
+        overflow: 'visible',
+      });
     } else {
-      element.style.maxWidth = `${maxWidth}px`;
       element.style.width = `min(max-content, ${maxWidth}px)`;
+      this.contentHost.style.width = '100%';
+      this.renderHost.setCssStyles({
+        position: 'relative',
+        display: 'block',
+        flex: 'none',
+        width: 'max-content',
+        minWidth: '100%',
+        maxWidth: 'none',
+        height: 'auto',
+        maxHeight: 'none',
+        overflow: 'visible',
+      });
     }
 
-    // Measure after applying the configured width so position clamping uses
-    // the actual card width, not the generic width measured before expansion.
     const width = Math.max(element.getBoundingClientRect().width, element.offsetWidth, 1);
     const height = Math.max(element.getBoundingClientRect().height, element.offsetHeight, 1);
     const availableWidth = Math.min(width, maxWidth);
@@ -437,16 +724,18 @@ export class ForgeStatblockPreviewWindow {
         top = this.initialPosition.y - availableHeight - PREVIEW_OFFSET;
       }
     }
-    // Pinned or manually moved windows retain their current position, but are
-    // clamped again when their content or the application viewport changes.
     left = Math.max(PREVIEW_EDGE_GAP, Math.min(left, this.ownerWindow.innerWidth - availableWidth - PREVIEW_EDGE_GAP));
-    top = Math.max(PREVIEW_EDGE_GAP + this.controls.offsetHeight, Math.min(top, this.ownerWindow.innerHeight - availableHeight - PREVIEW_EDGE_GAP));
+    top = Math.max(PREVIEW_EDGE_GAP, Math.min(top, this.ownerWindow.innerHeight - availableHeight - PREVIEW_EDGE_GAP));
     element.style.left = `${left}px`;
     element.style.top = `${top}px`;
+    this.syncToolbarPosition();
   }
 
   setVisible(visible: boolean): void {
-    if (this.element) this.element.style.display = visible ? 'flex' : 'none';
+    if (!this.element) return;
+    this.element.style.display = visible ? 'block' : 'none';
+    this.controls.style.display = visible ? 'flex' : 'none';
+    if (visible) this.reposition();
   }
 
   getIsPinned(): boolean {
@@ -456,6 +745,7 @@ export class ForgeStatblockPreviewWindow {
   hide(force = false): void {
     if (this.closing || (this.pinned && !force)) return;
     this.closing = true;
+    this.controls.style.display = 'none';
     const element = this.element;
     if (!element) {
       this.destroy();
@@ -469,15 +759,19 @@ export class ForgeStatblockPreviewWindow {
     if (this.disposed) return;
     this.disposed = true;
     this.controller.abort();
+    this.stopActiveLeafListener();
     this.resizeObserver?.disconnect();
     this.stopTokenUpdates?.();
     this.stopTokenUpdates = null;
     this.stopDrag?.();
     this.stopDrag = null;
+    this.stopResize?.();
+    this.stopResize = null;
     this.renderSession?.dispose();
     this.renderSession = null;
     this.element?.removeEventListener('wheel', this.onWheel, { capture: true });
     this.element?.remove();
+    this.controls.remove();
     this.element = null;
     this.manager.handlePreviewClosed?.(this);
   }

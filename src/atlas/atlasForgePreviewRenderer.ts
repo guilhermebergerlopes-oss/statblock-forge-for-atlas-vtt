@@ -16,9 +16,9 @@ import { resolveVaultImageResource } from '../render/vaultImageResolver.ts';
 import { attachForgeStatblockDiceRolling } from '../render/statblockDiceLinks.ts';
 import { normalizeForgeLanguage } from '../i18n/localization.ts';
 import { FORGE_STATBLOCK_SHEET_WIDTH_KEY, resolveForgeSheetWidth } from '../templates/sheetWidth.ts';
+
 import type { AtlasDiceTokenRollContextLike } from './atlasDiceRuntime.ts';
 import { forgePickerDetail, forgePickerScalar, type ForgeStatblockPickerEntry } from './forgeStatblockPickerModel.ts';
-
 
 interface ForgePreviewRenderContext {
   readonly renderId: string;
@@ -296,16 +296,17 @@ function createForgePreviewRenderer(app: App, plugin: StatblockForgePlugin): For
         renderedCard.dataset.forgeRenderTarget = 'atlas-direct-preview';
         renderedCard.setCssProps({ ['--statblock-forge-sheet-width']: `${resolved.sheetWidth}px` });
         if (renderContext.variant === 'preview') {
-          const width = `${resolved.sheetWidth}px`;
+          // Ctrl-hover renders at the exact Template width. The outer viewport
+          // may scroll, but the statblock itself is never magnified or shrunk.
+          const previewWidthCss = `${resolved.sheetWidth}px`;
           renderContext.container.dataset.forgeSheetWidth = String(resolved.sheetWidth);
-          renderContext.container.style.setProperty('--statblock-forge-sheet-width', width);
+          renderContext.container.style.setProperty('--statblock-forge-sheet-width', previewWidthCss);
           // Atlas caps its native hover surface to a generic preview width.
-          // Forge cards use the Template's configured width, so widen this
-          // Forge-owned window to fit that card (plus its surface padding),
-          // while still respecting the available viewport width.
+          // Widen this Forge-owned window to fit the Template width plus its
+          // surface padding, while respecting the available viewport width.
           const previewWindow = renderContext.container.closest<HTMLElement>('.atlas-statblock-preview-window');
           previewWindow?.classList.add('statblock-forge__atlas-width-preview');
-          previewWindow?.style.setProperty('--statblock-forge-sheet-width', width);
+          previewWindow?.style.setProperty('--statblock-forge-sheet-width', previewWidthCss);
         }
         if (disposed || renderContext.signal.aborted || sequence !== drawSequence) {
           if (sequence === drawSequence) clear();

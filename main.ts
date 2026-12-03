@@ -1,6 +1,7 @@
 import { MarkdownView, Menu, Notice, Platform, Plugin, TFile, TFolder } from 'obsidian';
 import { ForgeSettingTab } from './src/settings/ForgeSettingTab';
 import { DEFAULT_TOGGLE_STATBLOCK_MODE_SHORTCUT, matchesForgeShortcut, normalizeForgeShortcut } from './src/settings/forgeShortcut.ts';
+import { isEditableKeyboardEvent } from './src/utils/keyboardEventTarget.ts';
 import { TemplateEditorView, STATBLOCK_FORGE_EDITOR_VIEW } from './src/views/TemplateEditorView';
 import { StatblockCreationModal } from './src/views/StatblockCreationModal.ts';
 import { StatblockRenderView, STATBLOCK_FORGE_RENDER_VIEW } from './src/views/StatblockRenderView';
@@ -327,8 +328,10 @@ export default class StatblockForgePlugin extends Plugin {
       this.registerDomEvent(document, 'keydown', (event: KeyboardEvent) => {
         const activeView = this.app.workspace.getActiveViewOfType(TemplateEditorView);
         if (!(activeView instanceof TemplateEditorView) || event.defaultPrevented || event.isComposing || event.repeat) return;
-        const target = event.target;
-        if (target instanceof HTMLElement && (target.isContentEditable || !!target.closest('input, textarea, select, [contenteditable="true"], .cm-editor'))) return;
+        // Atlas may retarget keyboard events to a Shadow DOM host. Inspect
+        // composedPath()/deep activeElement so this Forge shortcut never runs
+        // while a nested statblock or CodeMirror editor owns the keystroke.
+        if (isEditableKeyboardEvent(event, document)) return;
         if (!matchesForgeShortcut(event, this.settings.toggleStatblockModeShortcut, Platform.isMacOS)) return;
         event.preventDefault();
         event.stopPropagation();

@@ -23,6 +23,7 @@ import { checkboxFieldsToUncheckAfterRoll, FORGE_DICE_ROLL_EXECUTED_EVENT } from
 import { tableCellReferenceIndex } from '../statblocks/tableFormulaModel.ts';
 import type { ForgePostRollPresentation } from '../statblocks/atlasOffMapDiceRoller.ts';
 import type { RolledDie } from '../statblocks/atlasDiceEngine/diceFormula.ts';
+import { isEditableKeyboardEvent } from '../utils/keyboardEventTarget.ts';
 export { forgeFieldKeyForRollLink } from './forgeRollLinkFieldKey.ts';
 
 const LINK_CLASS = FORGE_STATBLOCK_DICE_LINK_CLASS;
@@ -433,6 +434,13 @@ export function attachForgeStatblockDiceRolling(
   const document = root.ownerDocument;
   const ownerWindow = document.defaultView;
   const onDocumentKeyDown = (event: KeyboardEvent): void => {
+    if (!isAddToNextRollKey(event)) return;
+    // N is also an Atlas map hotkey. Do not treat it as a held modifier while
+    // the real target is an editor, including inputs inside Shadow DOM.
+    if (isEditableKeyboardEvent(event, document)) {
+      addToNextRollKeyDown = false;
+      return;
+    }
     if (isAddToNextRollShortcutKey(event)) addToNextRollKeyDown = true;
   };
   const onDocumentKeyUp = (event: KeyboardEvent): void => {

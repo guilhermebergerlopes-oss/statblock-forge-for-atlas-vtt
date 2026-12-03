@@ -9,7 +9,7 @@ import {
   type ForgeLayoutDocument,
   type ForgeTemplate,
 } from './forgeTemplate.ts';
-import { MAX_BLOCK_ROWS } from './layoutLimits.ts';
+import { GRID_COLUMN_COUNT, MAX_BLOCK_ROWS, MAX_GRID_COLUMN_COUNT } from './layoutLimits.ts';
 
 export const LAYOUT_BLOCK_TYPES = [
   { value: 'section', label: 'Section container', requiresField: false },
@@ -83,10 +83,14 @@ function descendantIds(block: ForgeBlock): string[] {
   return ids;
 }
 
-function ensureBlockMetadata(layout: ForgeLayoutDocument, block: ForgeBlock, defaultSpan = 12): void {
+function ensureBlockMetadata(
+  layout: ForgeLayoutDocument, block: ForgeBlock, defaultLogicalSpan = GRID_COLUMN_COUNT, spanColumns = layout.columns,
+): void {
   if (!layout.blocks[block.id]) {
+    const safeColumns = clampInteger(spanColumns, 4, MAX_GRID_COLUMN_COUNT, GRID_COLUMN_COUNT);
     layout.blocks[block.id] = {
-      span: clampInteger(defaultSpan, 1, 12, 12),
+      span: clampInteger(Math.round(defaultLogicalSpan * safeColumns / GRID_COLUMN_COUNT), 1, safeColumns, safeColumns),
+      spanColumns: safeColumns,
       rows: 1,
       appearance: {},
       appearanceMode: 'theme',
@@ -98,11 +102,12 @@ function ensureBlockMetadata(layout: ForgeLayoutDocument, block: ForgeBlock, def
 export function ensureLayoutMetadataForTree(template: ForgeTemplate, layout: ForgeLayoutDocument): void {
   const visit = (blocks: ForgeBlock[], parentType?: string): void => {
     for (const block of blocks) {
-      const defaultSpan = block.type === 'vertical-divider' ? 1
+      const defaultLogicalSpan = block.type === 'vertical-divider' ? 1
         : parentType === 'row' ? 6
           : parentType === undefined && (block.type === 'stat' || block.type === 'tags') ? 6
-            : 12;
-      ensureBlockMetadata(layout, block, defaultSpan);
+            : GRID_COLUMN_COUNT;
+      const spanColumns = parentType === 'row' ? GRID_COLUMN_COUNT : layout.columns;
+      ensureBlockMetadata(layout, block, defaultLogicalSpan, spanColumns);
       if (Array.isArray(block.blocks)) {
         const children = block.blocks.filter(isRecord) as ForgeBlock[];
         visit(children, block.type);
@@ -192,10 +197,11 @@ export function addLayoutBlock(
     insertionIndex = anchor.index + 1;
   }
   siblings.splice(insertionIndex, 0, block);
-  const defaultSpan = type === 'vertical-divider' ? 1
+  const defaultLogicalSpan = type === 'vertical-divider' ? 1
     : parentType === 'row' ? 6
-      : (!targetContainerId && (type === 'stat' || type === 'tags') ? 6 : 12);
-  ensureBlockMetadata(layout, block, defaultSpan);
+      : (!targetContainerId && (type === 'stat' || type === 'tags') ? 6 : GRID_COLUMN_COUNT);
+  const spanColumns = parentType === 'row' ? GRID_COLUMN_COUNT : layout.columns;
+  ensureBlockMetadata(layout, block, defaultLogicalSpan, spanColumns);
   return block;
 }
 
@@ -276,11 +282,14 @@ export function resizeLayoutBlock(
   block: ForgeBlock,
   span: number,
   rows: number,
+  spanColumns = layout.columns,
 ): void {
-  ensureBlockMetadata(layout, block, 12);
+  ensureBlockMetadata(layout, block, GRID_COLUMN_COUNT, spanColumns);
   const metadata = layout.blocks[block.id];
   if (!metadata) throw new Error('Não foi possível inicializar os metadados do bloco.');
-  metadata.span = clampInteger(span, 1, 12, 12);
+  const safeColumns = clampInteger(spanColumns, 4, MAX_GRID_COLUMN_COUNT, GRID_COLUMN_COUNT);
+  metadata.span = clampInteger(span, 1, safeColumns, safeColumns);
+  metadata.spanColumns = safeColumns;
   metadata.rows = clampInteger(rows, 1, MAX_BLOCK_ROWS, 1);
 }
 
@@ -421,7 +430,7 @@ export function groupLayoutBlocks(
   const firstIndex = ordered[0]!.index;
   const lastIndex = ordered[ordered.length - 1]!.index;
   first.siblings.splice(firstIndex, lastIndex - firstIndex + 1, row);
-  layout.blocks[row.id] = { span: 12, rows: 1, appearance: {}, appearanceMode: 'theme' };
+  layout.blocks[row.id] = { span: 12, spanColumns: GRID_COLUMN_COUNT, rows: 1, appearance: {}, appearanceMode: 'theme' };
   return row;
 }
 
@@ -467,8 +476,11 @@ export function validateLayoutDocument(
       if (!metadata) {
         issues.push({ code: 'missing-metadata', blockId: block.id, message: `O bloco ${block.id} não possui configuração de Grid.` });
       } else {
-        if (!Number.isInteger(metadata.span) || metadata.span < 1 || metadata.span > 12) {
-          issues.push({ code: 'invalid-span', blockId: block.id, message: `A largura do bloco ${block.id} precisa ser de 1 a 12 colunas.` });
+        const spanColumns = Number.isSafeInteger(metadata.spanColumns)
+          ? clampInteger(metadata.spanColumns as number, 4, MAX_GRID_COLUMN_COUNT, GRID_COLUMN_COUNT)
+          : GRID_COLUMN_COUNT;
+        if (!Number.isInteger(metadata.span) || metadata.span < 1 || metadata.span > spanColumns) {
+          issues.push({ code: 'invalid-span', blockId: block.id, message: `A largura do bloco ${block.id} precisa ser de 1 a ${spanColumns} colunas na escala salva.` });
         }
         if (!Number.isInteger(metadata.rows) || metadata.rows < 1 || metadata.rows > MAX_BLOCK_ROWS) {
           issues.push({ code: 'invalid-rows', blockId: block.id, message: `A altura do bloco ${block.id} precisa ser de 1 a ${MAX_BLOCK_ROWS.toLocaleString('pt-BR')} linhas.` });

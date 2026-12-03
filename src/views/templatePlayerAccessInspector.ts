@@ -1,6 +1,8 @@
 import { playerAccessSetting, withPlayerAccess, type PlayerAccess } from '../templates/playerSettingsModel.ts';
 import { translateForgeText } from '../i18n/localization.ts';
 import type { ForgeBlockLayout } from '../templates/forgeTemplate.ts';
+import { findLayoutBlock, findLayoutParentId } from '../templates/layoutEditorModel.ts';
+import { GRID_COLUMN_COUNT } from '../templates/layoutLimits.ts';
 import { labeledControl, selectInput } from './templateEditorDom.ts';
 import type { TemplateBlockInspectorContext } from './templateBlockInspectorContext.ts';
 
@@ -26,8 +28,12 @@ export function renderPlayerAccessInspector(context: TemplateBlockInspectorConte
   );
   access.addEventListener('change', () => {
     const selected = access.value as PlayerAccessChoice;
+    const parentId = findLayoutParentId(context.template, context.block.id);
+    const parent = parentId ? findLayoutBlock(context.template, parentId) : null;
+    const spanColumns = parent?.type === 'row' ? GRID_COLUMN_COUNT : context.layout.columns;
     const metadata: ForgeBlockLayout = context.layout.blocks[context.block.id] ?? {
-      span: 12,
+      span: spanColumns,
+      spanColumns,
       rows: 1,
       appearance: {},
       appearanceMode: 'theme' as const,

@@ -1,4 +1,5 @@
 import type { ForgeBlock, ForgeLayoutDocument, GridPlacement } from './forgeTemplate.ts';
+import { physicalGridSpan, rowLogicalSpan } from './gridSpan.ts';
 import { inlineListItems } from '../statblocks/inlineListFieldEditorModel.ts';
 import {
   DEFAULT_GRID_COLUMN_COUNT,
@@ -68,7 +69,7 @@ export function captureGridPlacementAnchors(
     const placements = packPhysicalGrid(siblings, placementLayout, false, sample);
     for (const placement of placements) {
       const metadata = layout.blocks[placement.id] ?? {
-        span: placement.span, rows: placement.rows, appearance: {},
+        span: placement.span, spanColumns: globalColumns, rows: placement.rows, appearance: {},
       };
       layout.blocks[placement.id] = {
         ...metadata,
@@ -169,8 +170,7 @@ function requiredRowsForTags(
   if (items.length === 0) return metadataRows;
 
   const columns = clamp(layout.columns, 4, MAX_GRID_COLUMN_COUNT, DEFAULT_GRID_COLUMN_COUNT);
-  const logicalSpan = clamp(layout.blocks[block.id]?.span, 1, GRID_COLUMN_COUNT, GRID_COLUMN_COUNT);
-  const width = Math.max(0.75, Math.round(logicalSpan * columns / GRID_COLUMN_COUNT));
+  const width = Math.max(0.75, physicalGridSpan(layout.blocks[block.id], columns));
   const requestedLook = typeof block.look === 'string' ? block.look : 'chips';
   const look = ['chips', 'bullets', 'numbered', 'comma'].includes(requestedLook) ? requestedLook : 'chips';
   const lines = estimateTagLines(items, look, width);
@@ -357,7 +357,7 @@ export function groupRowChildrenBySpan(
   let currentSpan = 0;
 
   for (const child of children) {
-    const span = clamp(layout.blocks[child.id]?.span, 1, GRID_COLUMN_COUNT, 6);
+    const span = rowLogicalSpan(layout.blocks[child.id] ?? { span: 6 });
     if (currentLine.length > 0 && currentSpan + span > GRID_COLUMN_COUNT) {
       lines.push(currentLine);
       currentLine = [];
@@ -388,8 +388,8 @@ export function requiredRowsForRowLines(
  * Minimum Grid rows required to contain a block's structural children.
  *
  * Structural containers reserve enough rows for their complete nested layout.
- * Nested Grids always use the same global column count as the root statblock;
- * their cells are never rescaled to the physical span of their parent block.
+ * Nested Grids always use the same configured physical column count as the root
+ * statblock; their spans are not reinterpreted as percentages of the parent.
  * This keeps parent row allocations at least as large as the rows occupied by
  * their descendants, preventing nested content from painting over siblings.
  */
@@ -543,9 +543,9 @@ export function packVisibleGrid(
 }
 
 /**
- * Places sibling blocks in the statblock's global fixed-column grid. Persisted
- * spans retain a 12-part logical scale and map proportionally to the configured
- * physical column count at every nesting level.
+ * Places sibling blocks in the statblock's global fixed-column grid. Grid blocks
+ * resolve their saved width into the currently configured physical column count;
+ * direct Row children are the only blocks that retain the separate 12-part scale.
  * Dense movement is physical: the entire unchanged rectangle must be able to
  * travel cell by cell around obstacles. Blocks never overlap, rotate or shrink.
  */
@@ -580,10 +580,9 @@ export function packPhysicalGrid(
     seenIds.add(block.id);
 
     const metadata = layout.blocks[block.id];
-    // Persisted spans map to the same global 12-part coordinate system at
-    // every level; nested containers do not rescale them to their own width.
-    const logicalSpan = clamp(metadata?.span, 1, GRID_COLUMN_COUNT, GRID_COLUMN_COUNT);
-    const span = clamp(Math.round(logicalSpan * columns / GRID_COLUMN_COUNT), 1, columns, 1);
+    // Grid widths use the exact column scale in which the block was last edited.
+    // Legacy templates without spanColumns retain their original 12-part ratio.
+    const span = physicalGridSpan(metadata, columns);
     // Structural blocks reserve enough parent-grid space for their complete
     // nested layout, while preserving any larger user-configured row span.
     const rows = requiredRowsForBlock(block, layout, sectionInsideTabs, new Set(), sample);
@@ -676,7 +675,7 @@ export function packPhysicalGrid(
       // the block down. Keeping that anchor stable lets a later shrink restore
       // the block to its original row instead of preserving the pushed row.
       const stableMetadata = layout.blocks[block.id] ?? {
-        span, rows, appearance: {},
+        span, spanColumns: columns, rows, appearance: {},
       };
       layout.blocks[block.id] = {
         ...stableMetadata,

@@ -1,4 +1,4 @@
-/** Logical width units retained by existing block metadata and resize controls. */
+/** Original 12-part scale retained for legacy Grid widths and for Row child weights. */
 export const GRID_COLUMN_COUNT = 12;
 /** Default physical track count. Each template may choose a different count. */
 export const DEFAULT_GRID_COLUMN_COUNT = 12;

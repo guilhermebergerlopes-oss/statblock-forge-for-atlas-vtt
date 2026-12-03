@@ -1,5 +1,7 @@
 import { isRecord, type ForgeBlock, type ForgeTemplate } from '../templates/forgeTemplate.ts';
 import { setTemplateSampleImage } from '../templates/imageFieldModel.ts';
+import { physicalGridSpan, rowLogicalSpan } from '../templates/gridSpan.ts';
+import { findLayoutBlock, findLayoutParentId } from '../templates/layoutEditorModel.ts';
 import { setPairsDisplay, setStatDisplay, setStatFlag, setValueDisplayMode, setValueBlockFlag, valueDisplayMode } from '../templates/valueEditorModel.ts';
 import { boxClickStageCount, boxStageColors, defaultBoxStageColor, independentBoxesEnabled, MAX_BOX_CLICK_STAGES } from '../statblocks/forgeBoxStageModel.ts';
 import { button, el, labeledControl, numberInput, selectInput, textareaInput, toggleControl } from './templateEditorDom.ts';
@@ -11,6 +13,7 @@ import { bindImageFocalLayout } from '../templates/imageFramingFocus.ts';
 import { whenEmptyFallbackSourceFieldKeys } from '../templates/whenEmptyFallbackModel.ts';
 import { normalizeForgeLanguage, translateForgeText } from '../i18n/localization.ts';
 import type { TemplateBlockInspectorContext } from './templateBlockInspectorContext.ts';
+import { GRID_COLUMN_COUNT } from '../templates/layoutLimits.ts';
 
 function renderBoxInteractionControls(context: TemplateBlockInspectorContext, panel: HTMLElement): void {
   const { block, language } = context;
@@ -250,8 +253,11 @@ export function renderValueBlockInspector(context: TemplateBlockInspectorContext
     panel.append(imageRow);
 
     if (!isTokenField && template.fields.some((item) => item.key === fieldKey && item.type === 'image')) {
+      const parentId = findLayoutParentId(context.template, block.id);
+      const parent = parentId ? findLayoutBlock(context.template, parentId) : null;
+      const spanColumns = parent?.type === 'row' ? GRID_COLUMN_COUNT : context.layout.columns;
       const metadata = context.layout.blocks[block.id]
-        ?? (context.layout.blocks[block.id] = { span: 12, rows: 1, appearance: {}, appearanceMode: 'theme' });
+        ?? (context.layout.blocks[block.id] = { span: spanColumns, spanColumns, rows: 1, appearance: {}, appearanceMode: 'theme' });
       const appearance = metadata.appearance ?? (metadata.appearance = {});
       const framing = el('div', 'statblock-forge__image-framing-controls');
       const heading = el('div', 'statblock-forge__image-framing-heading');
@@ -263,7 +269,9 @@ export function renderValueBlockInspector(context: TemplateBlockInspectorContext
       const positionYValue = Math.max(0, Math.min(100, Number(appearance.imagePositionY ?? 50)));
       const preview = el('div', 'statblock-forge__image-framing-preview');
       const previewGeometry = context.getImagePreviewGeometry?.(block.id);
-      const fallbackSpan = Math.max(1, Math.min(12, Number(metadata.span) || 12));
+      const fallbackSpan = parent?.type === 'row'
+        ? rowLogicalSpan(metadata)
+        : physicalGridSpan(metadata, context.layout.columns) / Math.max(1, context.layout.columns) * 12;
       const fallbackRows = Math.max(1, Math.min(512, Number(metadata.rows) || 1));
       preview.setCssStyles({ aspectRatio: previewGeometry?.aspectRatio && Number.isFinite(previewGeometry.aspectRatio)
         ? String(previewGeometry.aspectRatio)

@@ -35,11 +35,14 @@ import {
   renameAbilityPartAppearanceKey,
   validateAbilityParts,
 } from '../templates/abilityPartsModel';
-import { GRID_COLUMN_COUNT, MAX_BLOCK_ROWS } from '../templates/layoutLimits';
+import { GRID_COLUMN_COUNT, MAX_BLOCK_ROWS, MAX_GRID_COLUMN_COUNT } from '../templates/layoutLimits';
 import { canvasSelectionHandlePosition } from '../templates/canvasSelectionHandleModel.ts';
 import { groupRowChildrenBySpan, packPhysicalGrid } from '../templates/gridLayout.ts';
+import { physicalGridSpan, rowLogicalSpan } from '../templates/gridSpan.ts';
 import {
+  ensureLayoutMetadataForTree,
   findLayoutBlock,
+  findLayoutParentId,
   removeLayoutBlock,
   resizeLayoutBlock,
   validateLayoutDocument,
@@ -104,6 +107,7 @@ import {
   section,
   fieldTypeLabel,
 } from './templateEditorDom.ts';
+import { isEditableKeyboardEvent } from '../utils/keyboardEventTarget.ts';
 import { renderForgeColorControl, renderTemplateThemeAppearance } from './templateAppearanceEditor.ts';
 import {
   renderNumericFieldFormulaEditor,
@@ -604,8 +608,8 @@ export class TemplateEditorView extends FileView {
   /** Escape closes an active Canvas disclosure first; otherwise it deselects Canvas elements. */
   private handleCanvasSelectionKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (isEditableKeyboardEvent(event, this.contentEl.ownerDocument)) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest('input,textarea,select,[contenteditable="true"]')) return;
 
     const openDisclosure = target?.closest<HTMLDetailsElement>('details[open]');
     if (openDisclosure && openDisclosure.matches(
@@ -2738,7 +2742,10 @@ export class TemplateEditorView extends FileView {
     const block = this.selectedBlockId ? findLayoutBlock(template, this.selectedBlockId) : null;
     const panel = el('div', 'statblock-forge__properties-content statblock-forge__block-properties-content');
     if (!block || !this.layout) return panel;
-    const meta = this.layout.blocks[block.id] ?? { span: 12, rows: 1, appearance: {}, appearanceMode: 'theme' as const };
+    ensureLayoutMetadataForTree(template, this.layout);
+    const meta = this.layout.blocks[block.id] ?? {
+      span: this.layout.columns, spanColumns: this.layout.columns, rows: 1, appearance: {}, appearanceMode: 'theme' as const,
+    };
     meta.appearanceMode ??= 'theme';
     this.layout.blocks[block.id] = meta;
 
@@ -2834,14 +2841,31 @@ export class TemplateEditorView extends FileView {
     renderPlayerAccessInspector(blockInspectorContext, panel);
     const hasNumericTracking = hasNumericTrackingForBlock(template, block);
 
-    // Span remains a 12-part relative value in saved template data. Nested
-    // Section grids translate it into physical tracks in the renderer/packer.
-    const span = numberInput(meta.span, 1, GRID_COLUMN_COUNT);
-    span.addEventListener('change', () => { resizeLayoutBlock(this.layout as ForgeLayoutDocument, block, Number(span.value), meta.rows); this.render(); });
+    // Direct Grid children use the currently configured physical column count.
+    // Direct Row children keep their separate 12-part flexible width scale.
+    const parentId = findLayoutParentId(template, block.id);
+    const parentBlock = parentId ? findLayoutBlock(template, parentId) : null;
+    const isRowChild = parentBlock?.type === 'row';
+    const widthColumns = isRowChild
+      ? GRID_COLUMN_COUNT
+      : Math.max(4, Math.min(MAX_GRID_COLUMN_COUNT, Number(this.layout?.columns) || GRID_COLUMN_COUNT));
+    const displayedSpan = isRowChild
+      ? rowLogicalSpan(meta)
+      : physicalGridSpan(meta, widthColumns);
+    const span = numberInput(displayedSpan, 1, widthColumns);
+    span.addEventListener('change', () => {
+      resizeLayoutBlock(this.layout as ForgeLayoutDocument, block, Number(span.value), meta.rows, widthColumns);
+      this.render();
+    });
     const rows = numberInput(meta.rows, 1, MAX_BLOCK_ROWS);
-    rows.addEventListener('change', () => { resizeLayoutBlock(this.layout as ForgeLayoutDocument, block, meta.span, Number(rows.value)); this.render(); });
+    rows.addEventListener('change', () => {
+      resizeLayoutBlock(this.layout as ForgeLayoutDocument, block, Number(span.value), Number(rows.value), widthColumns);
+      this.render();
+    });
     const inspectorLanguage = normalizeForgeLanguage(this.plugin.settings.language);
-    const widthLabel = translateForgeText('Width (12 parts)', inspectorLanguage);
+    const widthLabel = isRowChild
+      ? translateForgeText('Width (12 parts)', inspectorLanguage)
+      : `${translateForgeText('Width', inspectorLanguage)} (${widthColumns} ${translateForgeText('Colunas', inspectorLanguage)})`;
     const heightLabel = translateForgeText(`Altura (linhas — até ${MAX_BLOCK_ROWS.toLocaleString('pt-BR')})`, inspectorLanguage);
     const adjustableHeight = toggleControl(
       translateForgeText('Adjustable height in statblock', inspectorLanguage),
@@ -3525,7 +3549,13 @@ export class TemplateEditorView extends FileView {
     const isRow = grid.classList.contains('statblock-forge__preview-row')
       || grid.classList.contains('statblock-forge__preview-row-line');
     const isTabPanel = grid.classList.contains('statblock-forge__preview-tab-panel');
-    const metadata = layout.blocks[block.id] ?? { span: isRow ? 6 : 12, rows: 1, appearance: {} };
+    const fallbackColumns = isRow ? GRID_COLUMN_COUNT : readTemplateGridGeometry(grid).columns;
+    const metadata = layout.blocks[block.id] ?? {
+      span: isRow ? 6 : fallbackColumns,
+      spanColumns: fallbackColumns,
+      rows: 1,
+      appearance: {},
+    };
     node.classList.add('has-resize-handle');
     // The resize handle is an overlay. Do not reserve space with inline/block padding:
     // that changes text wrapping and scrollHeight, which the content-aware grid
@@ -3557,9 +3587,9 @@ export class TemplateEditorView extends FileView {
       const rowGap = gridGeometry?.rowGap ?? (Number.parseFloat(style.rowGap) || 0);
       const columnGap = parentGridGeometry?.columnGap ?? (Number.parseFloat(style.columnGap) || 0);
       const columnStep = parentGridGeometry ? templateGridColumnPitch(parentGridGeometry) : 0;
-      const gridColumns = parentGridGeometry?.columns ?? GRID_COLUMN_COUNT;
-      const startSpan = Math.max(1, Math.min(GRID_COLUMN_COUNT, metadata.span));
-      const startPhysicalSpan = Math.max(1, Math.min(gridColumns, Math.round(startSpan * gridColumns / GRID_COLUMN_COUNT)));
+      const gridColumns = parentGridGeometry?.columns ?? (isRow ? GRID_COLUMN_COUNT : layout.columns || GRID_COLUMN_COUNT);
+      const startSpan = isRow ? rowLogicalSpan(metadata) : physicalGridSpan(metadata, gridColumns);
+      const startPhysicalSpan = startSpan;
       // Structural containers may reserve additional rows for their nested
       // content. Start from the actual rendered allocation so the indicator
       // matches the area occupied by the selected block.
@@ -3592,7 +3622,7 @@ export class TemplateEditorView extends FileView {
         ? rowChildren.reduce((total, sibling) => {
           if (sibling.dataset.blockId === block.id) return total;
           const siblingId = sibling.dataset.blockId ?? '';
-          return total + (layout.blocks[siblingId]?.span ?? 6);
+          return total + rowLogicalSpan(layout.blocks[siblingId] ?? { span: 6 });
         }, 0)
         : 0;
       const gridChildren = isRow
@@ -3675,7 +3705,7 @@ export class TemplateEditorView extends FileView {
         else handle.style.removeProperty('opacity');
         resizeIndicator.remove();
         if (commit && (nextSpan !== startSpan || nextRows !== startRows)) {
-          resizeLayoutBlock(layout, block, nextSpan, nextRows);
+          resizeLayoutBlock(layout, block, nextSpan, nextRows, isRow ? GRID_COLUMN_COUNT : gridColumns);
           this.render();
         } else {
           restorePreview();
@@ -3697,7 +3727,7 @@ export class TemplateEditorView extends FileView {
             columnStep || (parent.clientWidth + columnGap) / gridColumns,
             gridColumns,
           );
-          nextSpan = Math.max(1, Math.min(GRID_COLUMN_COUNT, Math.round(nextPhysicalSpan * GRID_COLUMN_COUNT / gridColumns)));
+          nextSpan = nextPhysicalSpan;
         }
         // Include the scroll distance in the logical pointer delta. This lets
         // the block keep growing while the pointer remains near an edge as
@@ -3715,12 +3745,15 @@ export class TemplateEditorView extends FileView {
           const previewLayout: ForgeLayoutDocument = { ...layout, dense: isTabPanel ? true : layout.dense, blocks: { ...layout.blocks } };
           for (const sibling of gridBlocks) {
             const siblingNode = gridNodesById.get(sibling.id);
-            const originalMetadata = layout.blocks[sibling.id] ?? { span: 12, rows: 1, appearance: {} };
+            const originalMetadata = layout.blocks[sibling.id] ?? {
+              span: gridColumns, spanColumns: gridColumns, rows: 1, appearance: {},
+            };
             const measuredRows = Number.parseInt(siblingNode?.dataset.contentRows ?? '', 10);
             const rows = Number.isFinite(measuredRows) ? Math.max(originalMetadata.rows, measuredRows) : originalMetadata.rows;
             previewLayout.blocks[sibling.id] = {
               ...originalMetadata,
               span: sibling.id === block.id ? nextSpan : originalMetadata.span,
+              ...(sibling.id === block.id ? { spanColumns: gridColumns } : {}),
               rows: sibling.id === block.id ? Math.max(nextRows, rows) : rows,
             };
           }
@@ -3806,8 +3839,11 @@ export class TemplateEditorView extends FileView {
   }
 
   private ensureBlockLayout(block: ForgeBlock, span: number): void {
-    if (!this.layout) return;
-    resizeLayoutBlock(this.layout, block, span, this.layout.blocks[block.id]?.rows ?? 1);
+    if (!this.layout || !this.template) return;
+    const parentId = findLayoutParentId(this.template, block.id);
+    const parent = parentId ? findLayoutBlock(this.template, parentId) : null;
+    const spanColumns = parent?.type === 'row' ? GRID_COLUMN_COUNT : this.layout.columns;
+    resizeLayoutBlock(this.layout, block, span, this.layout.blocks[block.id]?.rows ?? 1, spanColumns);
   }
 
   private removeSelectedBlocks(targetIds?: readonly string[]): void {

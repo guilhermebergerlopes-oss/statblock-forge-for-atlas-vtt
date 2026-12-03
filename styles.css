@@ -4291,7 +4291,8 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__preview-score-table td,
 .statblock-forge__preview-score-lines-table td,
 .statblock-forge__preview-tag-list li,
-.statblock-forge__preview-spell-list li
+.statblock-forge__preview-spell-list li,
+.statblock-forge__preview-checkbox-option
 ) {
   line-height: var(--forge-block-line-height) !important;
 }
@@ -4366,7 +4367,8 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__preview-score-table td,
 .statblock-forge__preview-score-lines-table td,
 .statblock-forge__preview-tag-list li,
-.statblock-forge__preview-spell-list li
+.statblock-forge__preview-spell-list li,
+.statblock-forge__preview-checkbox-option
 ) {
   line-height: var(--forge-block-value-line-height) !important;
 }
@@ -11088,4 +11090,114 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 }
 .statblock-forge__statblock .statblock-forge__spell-editor .statblock-forge__spell-editor-line > .statblock-forge__spell-editor-remove {
   align-self: end;
+}
+
+/* Manual resize handle for the floating Ctrl-hover preview. The normal window
+   remains content-sized; the explicit user size enables its inner scrollport. */
+.atlas-statblock-preview-window__resize {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  cursor: nwse-resize;
+  opacity: .85;
+}
+.atlas-statblock-preview-window__resize:hover {
+  background: var(--background-modifier-hover);
+  opacity: 1;
+}
+.atlas-statblock-preview-window.is-resizing {
+  user-select: none;
+  cursor: nwse-resize;
+}
+
+
+/* The Ctrl-hover toolbar is a body-level fixed overlay synchronized to the
+   preview rectangle. Keeping it outside the clipped/resized card guarantees
+   that scroll and card dimensions cannot cover Pin/Close or the drag grip. */
+.atlas-statblock-preview-window__controls {
+  position: fixed !important;
+  display: flex !important;
+  flex: none !important;
+  flex-shrink: 0 !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 4px !important;
+  padding: 0 8px !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  max-height: 36px !important;
+  overflow: visible !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+.atlas-statblock-preview-window__controls > .atlas-statblock-preview-window__button,
+.atlas-statblock-preview-window__controls > .atlas-statblock-preview-window__grip {
+  position: relative !important;
+  z-index: 1 !important;
+  display: inline-flex !important;
+  flex: 0 0 auto !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+.atlas-statblock-preview-window__move { cursor: move; }
+.atlas-statblock-preview-window__controls > .atlas-statblock-preview-window__button { margin: 0; }
+
+.atlas-statblock-preview-window > .atlas-statblock-preview-window__content {
+  position: relative !important;
+  z-index: 1 !important;
+  display: block !important;
+  flex: none !important;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.atlas-statblock-preview-window > .atlas-statblock-preview-window__content > .atlas-sheet-render-container.statblock-forge__atlas-preview-mount {
+  position: relative !important;
+  display: block !important;
+  flex: none !important;
+  width: max-content;
+  min-width: 100%;
+  max-width: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+.atlas-statblock-preview-window > .atlas-statblock-preview-window__content > .atlas-sheet-render-container.statblock-forge__atlas-preview-mount > .statblock-forge__final-card.atlas-statblock {
+  display: flex !important;
+  flex: none !important;
+  width: var(--statblock-forge-sheet-width, 560px) !important;
+  min-width: var(--statblock-forge-sheet-width, 560px) !important;
+  max-width: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+.atlas-statblock-preview-window > .atlas-statblock-preview-window__content > .atlas-sheet-render-container.statblock-forge__atlas-preview-mount > .statblock-forge__final-card.atlas-statblock > .statblock-forge__preview-body {
+  flex: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
 }

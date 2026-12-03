@@ -15,7 +15,8 @@ import {
   type LayoutBlockType,
 } from '../templates/layoutEditorModel.ts';
 import { clearGridPlacementAnchors, packPhysicalGrid } from '../templates/gridLayout.ts';
-import { DEFAULT_GRID_COLUMN_COUNT, GRID_COLUMN_COUNT, MAX_BLOCK_ROWS, MAX_GRID_COLUMN_COUNT, MAX_GRID_ROWS } from '../templates/layoutLimits.ts';
+import { physicalGridSpan } from '../templates/gridSpan.ts';
+import { DEFAULT_GRID_COLUMN_COUNT, MAX_BLOCK_ROWS, MAX_GRID_COLUMN_COUNT, MAX_GRID_ROWS } from '../templates/layoutLimits.ts';
 import { readTemplateGridGeometry, templateGridCellAtPoint } from './templateGridGeometry.ts';
 import { addFieldToContainer, containerAcceptsField, removeFieldFromContainer } from '../templates/containerEditorModel.ts';
 import {
@@ -292,11 +293,10 @@ function applySparseGridPosition(
   if (sourceIndex < 0) return false;
 
   const remainingDestination = destination.filter((item) => item.id !== blockId);
-  const metadata = layout.blocks[blockId] ?? { span: 12, rows: 1, appearance: {} };
   // Nested Grids use the same global coordinate system as the root Grid.
   const columns = Math.max(4, Math.min(MAX_GRID_COLUMN_COUNT, layout.columns || DEFAULT_GRID_COLUMN_COUNT));
-  const logicalSpan = Math.max(1, Math.min(GRID_COLUMN_COUNT, Number.isSafeInteger(metadata.span) ? metadata.span : GRID_COLUMN_COUNT));
-  const span = Math.max(1, Math.min(columns, Math.round(logicalSpan * columns / GRID_COLUMN_COUNT)));
+  const metadata = layout.blocks[blockId] ?? { span: columns, spanColumns: columns, rows: 1, appearance: {} };
+  const span = physicalGridSpan(metadata, columns);
   const rows = Math.max(1, Math.min(MAX_BLOCK_ROWS, Number.isSafeInteger(metadata.rows) ? metadata.rows : 1));
   const column = Math.max(0, Math.min(columns - span, location.gridColumn as number));
   const row = Math.max(0, Math.min(MAX_GRID_ROWS - rows, location.gridRow as number));
@@ -328,7 +328,7 @@ function applySparseGridPosition(
   const moved = alreadyAtIndex || moveLayoutBlockTo(template, blockId, location.parentId, insertionArgument);
   if (!moved) return false;
 
-  const stableMetadata = layout.blocks[blockId] ?? { span, rows, appearance: {} };
+  const stableMetadata = layout.blocks[blockId] ?? { span, spanColumns: columns, rows, appearance: {} };
   layout.blocks[blockId] = {
     ...stableMetadata,
     anchorColumn: column,

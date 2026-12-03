@@ -887,6 +887,7 @@ const strings: Record<string, { en: string; 'pt-BR': string }> = {
     'pt-BR': 'Arte do token é reservada a vínculos de tokens do Atlas.',
   },
   'Largura (escala Span de 12 partes)': { en: 'Width (12-part Span scale)', 'pt-BR': 'Largura (escala Span de 12 partes)' },
+  'Width': { en: 'Width', 'pt-BR': 'Largura' },
   'Width (12 parts)': { en: 'Width (12 parts)', 'pt-BR': 'Largura (partes de 12)' },
   'A altura aceita blocos longos para fichas extensas. O conteúdo também pode aumentar a altura visual automaticamente.': { en: 'Supports tall blocks for long statblocks. Content can also expand naturally.', 'pt-BR': 'Aceita blocos altos para fichas extensas. O conteúdo também pode expandir a altura.' },
   'Forge fine adjustments': { en: 'Forge adjustments', 'pt-BR': 'Ajustes do Forge' },

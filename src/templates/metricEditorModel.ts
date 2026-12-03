@@ -318,7 +318,8 @@ export function setMetricNumberLook(
   }
   targetSiblings.splice(targetIndex, 0, newTrack);
   layout.blocks[newTrack.id] = {
-    span: 12,
+    span: layout.columns,
+    spanColumns: layout.columns,
     rows: 1,
     appearance: {},
     appearanceMode: 'theme',

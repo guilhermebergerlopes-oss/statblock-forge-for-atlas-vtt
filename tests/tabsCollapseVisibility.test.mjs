@@ -40,7 +40,7 @@ test('Section documentation describes tab hiding and restoration from the footer
   const [pt, en, notes] = await Promise.all([
     read('src/documentation/documentationPackage.ts'),
     read('src/documentation/documentationPackage.en.ts'),
-    read('RELEASE-NOTES-0.9.2.md'),
+    read('RELEASE-NOTES-0.9.3.md'),
   ]);
   assert.match(pt, /Ao recolhê-la, o botão da aba e seu painel são ocultados/);
   assert.match(pt, /restaurá-la pelo botão correspondente no rodapé/);

@@ -115,6 +115,7 @@ export function wrapEntriesBlockInTabs(
   };
   const originalMeta = layout.blocks[blockId] ?? {
     span: 12,
+    spanColumns: 12,
     rows: 1,
     appearance: {},
     appearanceMode: 'theme' as const,
@@ -124,17 +125,19 @@ export function wrapEntriesBlockInTabs(
   // treatment on the Entries block, which now occupies the full tab panel.
   layout.blocks[tabsId] = {
     span: originalMeta.span,
+    spanColumns: originalMeta.spanColumns ?? 12,
     rows: originalMeta.rows,
     appearance: {},
     appearanceMode: 'theme',
   };
   layout.blocks[sectionId] = {
     span: 12,
+    spanColumns: 12,
     rows: 1,
     appearance: {},
     appearanceMode: 'theme',
   };
-  layout.blocks[blockId] = { ...originalMeta, span: 12 };
+  layout.blocks[blockId] = { ...originalMeta, span: 12, spanColumns: 12 };
   siblings.splice(index, 1, tabs);
   return tabs;
 }
