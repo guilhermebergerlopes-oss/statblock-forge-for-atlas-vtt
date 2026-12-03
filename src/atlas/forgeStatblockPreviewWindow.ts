@@ -295,7 +295,7 @@ export class ForgeStatblockPreviewWindow {
     resizeHandle.setAttribute('aria-label', this.plugin.settings.language === 'pt-BR' ? 'Redimensionar prévia' : 'Resize preview');
     resizeHandle.setAttribute('title', this.plugin.settings.language === 'pt-BR' ? 'Redimensionar prévia' : 'Resize preview');
     setIcon(resizeHandle, 'arrow-down-right');
-    resizeHandle.style.zIndex = '1002';
+    resizeHandle.setCssStyles({ zIndex: '1002' });
     resizeHandle.addEventListener('mousedown', (event) => this.beginResize(event));
     element.append(resizeHandle);
 
@@ -459,8 +459,10 @@ export class ForgeStatblockPreviewWindow {
       if (!this.element) return;
       const maxLeft = Math.max(PREVIEW_EDGE_GAP, this.ownerWindow.innerWidth - this.element.offsetWidth - PREVIEW_EDGE_GAP);
       const maxTop = Math.max(PREVIEW_EDGE_GAP, this.ownerWindow.innerHeight - this.element.offsetHeight - PREVIEW_EDGE_GAP);
-      this.element.style.left = `${Math.min(maxLeft, Math.max(PREVIEW_EDGE_GAP, left + move.clientX - startX))}px`;
-      this.element.style.top = `${Math.min(maxTop, Math.max(PREVIEW_EDGE_GAP, top + move.clientY - startY))}px`;
+      this.element.setCssStyles({
+        left: `${Math.min(maxLeft, Math.max(PREVIEW_EDGE_GAP, left + move.clientX - startX))}px`,
+        top: `${Math.min(maxTop, Math.max(PREVIEW_EDGE_GAP, top + move.clientY - startY))}px`,
+      });
       this.syncToolbarPosition();
     };
     const onUp = (): void => {
@@ -520,15 +522,17 @@ export class ForgeStatblockPreviewWindow {
     // The toolbar is absolutely anchored to the outer window, not a flex
     // sibling of the resized scrollport. This prevents the scrollport/card
     // from painting over or shrinking Pin/Close when the user resizes.
-    this.element.style.display = 'block';
-    this.element.style.position = 'fixed';
-    this.element.style.width = `${width}px`;
-    this.element.style.height = `${height}px`;
-    this.element.style.maxWidth = `${maxWidth}px`;
-    this.element.style.maxHeight = `${maxHeight}px`;
-    this.element.style.paddingTop = `${PREVIEW_TOOLBAR_HEIGHT}px`;
-    this.element.style.boxSizing = 'border-box';
-    this.element.style.overflow = 'hidden';
+    this.element.setCssStyles({
+      display: 'block',
+      position: 'fixed',
+      width: `${width}px`,
+      height: `${height}px`,
+      maxWidth: `${maxWidth}px`,
+      maxHeight: `${maxHeight}px`,
+      paddingTop: `${PREVIEW_TOOLBAR_HEIGHT}px`,
+      boxSizing: 'border-box',
+      overflow: 'hidden',
+    });
 
     this.controls.setCssStyles({
       position: 'fixed',
@@ -582,15 +586,17 @@ export class ForgeStatblockPreviewWindow {
     if (!element || this.disposed) return;
     const rect = element.getBoundingClientRect();
     const computedZ = Number.parseInt(this.ownerWindow.getComputedStyle(element).zIndex, 10);
-    this.controls.style.position = 'fixed';
-    this.controls.style.left = `${rect.left}px`;
-    this.controls.style.top = `${rect.top}px`;
-    this.controls.style.width = `${rect.width}px`;
-    this.controls.style.height = `${PREVIEW_TOOLBAR_HEIGHT}px`;
-    this.controls.style.minHeight = `${PREVIEW_TOOLBAR_HEIGHT}px`;
-    this.controls.style.maxHeight = `${PREVIEW_TOOLBAR_HEIGHT}px`;
-    this.controls.style.zIndex = String(Number.isFinite(computedZ) ? computedZ + 1 : 101);
-    this.controls.style.display = element.style.display === 'none' ? 'none' : 'flex';
+    this.controls.setCssStyles({
+      position: 'fixed',
+      left: `${rect.left}px`,
+      top: `${rect.top}px`,
+      width: `${rect.width}px`,
+      height: `${PREVIEW_TOOLBAR_HEIGHT}px`,
+      minHeight: `${PREVIEW_TOOLBAR_HEIGHT}px`,
+      maxHeight: `${PREVIEW_TOOLBAR_HEIGHT}px`,
+      zIndex: String(Number.isFinite(computedZ) ? computedZ + 1 : 101),
+      display: element.style.display === 'none' ? 'none' : 'flex',
+    });
   }
 
   private setPinned(pinned: boolean): void {
@@ -625,21 +631,22 @@ export class ForgeStatblockPreviewWindow {
       const rect = element.getBoundingClientRect();
       const left = Math.max(PREVIEW_EDGE_GAP, Math.min(rect.left, this.ownerWindow.innerWidth - rect.width - PREVIEW_EDGE_GAP));
       const top = Math.max(PREVIEW_EDGE_GAP, Math.min(rect.top, this.ownerWindow.innerHeight - rect.height - PREVIEW_EDGE_GAP));
-      element.style.left = `${left}px`;
-      element.style.top = `${top}px`;
+      element.setCssStyles({ left: `${left}px`, top: `${top}px` });
       this.syncToolbarPosition();
       return;
     }
 
     const maxContentHeight = Math.max(1, maxHeight - PREVIEW_TOOLBAR_HEIGHT);
-    element.style.display = 'block';
-    element.style.position = 'fixed';
-    element.style.height = 'auto';
-    element.style.maxHeight = `${maxHeight}px`;
-    element.style.maxWidth = `${maxWidth}px`;
-    element.style.paddingTop = `${PREVIEW_TOOLBAR_HEIGHT}px`;
-    element.style.boxSizing = 'border-box';
-    element.style.overflow = 'hidden';
+    element.setCssStyles({
+      display: 'block',
+      position: 'fixed',
+      height: 'auto',
+      maxHeight: `${maxHeight}px`,
+      maxWidth: `${maxWidth}px`,
+      paddingTop: `${PREVIEW_TOOLBAR_HEIGHT}px`,
+      boxSizing: 'border-box',
+      overflow: 'hidden',
+    });
     this.controls.setCssStyles({
       position: 'fixed',
       display: 'flex',
@@ -677,8 +684,8 @@ export class ForgeStatblockPreviewWindow {
         + (Number.parseFloat(surfaceStyle.paddingRight) || 0);
       const outerWidth = Math.min(sheetWidth + horizontalPadding, maxWidth);
       const availableContentWidth = Math.max(1, outerWidth - horizontalPadding);
-      element.style.width = `${outerWidth}px`;
-      this.contentHost.style.width = `${availableContentWidth}px`;
+      element.setCssStyles({ width: `${outerWidth}px` });
+      this.contentHost.setCssStyles({ width: `${availableContentWidth}px` });
       this.renderHost.setCssStyles({
         position: 'relative',
         display: 'block',
@@ -692,8 +699,8 @@ export class ForgeStatblockPreviewWindow {
         overflow: 'visible',
       });
     } else {
-      element.style.width = `min(max-content, ${maxWidth}px)`;
-      this.contentHost.style.width = '100%';
+      element.setCssStyles({ width: `min(max-content, ${maxWidth}px)` });
+      this.contentHost.setCssStyles({ width: '100%' });
       this.renderHost.setCssStyles({
         position: 'relative',
         display: 'block',
@@ -726,15 +733,14 @@ export class ForgeStatblockPreviewWindow {
     }
     left = Math.max(PREVIEW_EDGE_GAP, Math.min(left, this.ownerWindow.innerWidth - availableWidth - PREVIEW_EDGE_GAP));
     top = Math.max(PREVIEW_EDGE_GAP, Math.min(top, this.ownerWindow.innerHeight - availableHeight - PREVIEW_EDGE_GAP));
-    element.style.left = `${left}px`;
-    element.style.top = `${top}px`;
+    element.setCssStyles({ left: `${left}px`, top: `${top}px` });
     this.syncToolbarPosition();
   }
 
   setVisible(visible: boolean): void {
     if (!this.element) return;
-    this.element.style.display = visible ? 'block' : 'none';
-    this.controls.style.display = visible ? 'flex' : 'none';
+    this.element.setCssStyles({ display: visible ? 'block' : 'none' });
+    this.controls.setCssStyles({ display: visible ? 'flex' : 'none' });
     if (visible) this.reposition();
   }
 
@@ -745,7 +751,7 @@ export class ForgeStatblockPreviewWindow {
   hide(force = false): void {
     if (this.closing || (this.pinned && !force)) return;
     this.closing = true;
-    this.controls.style.display = 'none';
+    this.controls.setCssStyles({ display: 'none' });
     const element = this.element;
     if (!element) {
       this.destroy();

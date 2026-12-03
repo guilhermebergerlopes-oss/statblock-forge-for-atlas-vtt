@@ -12,7 +12,7 @@ test('Ctrl-hover preserves natural-height content, separate toolbar chrome, and 
   const notes = await read('RELEASE-NOTES-0.9.3.md');
 
   assert.match(source, /const PREVIEW_TOOLBAR_HEIGHT = 36/);
-  assert.match(source, /element\.style\.paddingTop = `\$\{PREVIEW_TOOLBAR_HEIGHT\}px`/);
+  assert.match(source, /element\.setCssStyles\(\{[\s\S]*?paddingTop: `\$\{PREVIEW_TOOLBAR_HEIGHT\}px`[\s\S]*?overflow: 'hidden'/);
   assert.match(source, /this\.controls\.setCssStyles\(\{[\s\S]*?position: 'fixed'/);
   assert.match(source, /const maxContentHeight = Math\.max\(1, maxHeight - PREVIEW_TOOLBAR_HEIGHT\)/);
   assert.doesNotMatch(source, /this\.contentHost\.setCssStyles\(\{[\s\S]*?flex: '1 1 0px'/);
