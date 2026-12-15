@@ -1,12 +1,22 @@
-/* Forge-native statblocks inside Atlas' DM Screen statblock pane. Keep Atlas'
-   navigation and scroll container, but give Forge cards the same readable feed
-   width as Atlas statblock feeds and preserve each Template's own theme. */
+/* Compact per-token Resource controls in Atlas' DM Screen. */
 .statblock-forge__dm-screen-feed {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-3, 12px);
   width: 100%;
+  max-width: none;
   min-width: 0;
+  box-sizing: border-box;
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  align-self: stretch;
+  flex: 1 1 100%;
+  min-height: 0;
+  max-height: max(12rem, calc(100dvh - 12rem));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
   margin-top: var(--size-4-4, 16px);
   padding: var(--size-4-3, 12px) 0 var(--size-4-4, 16px);
   border-top: 1px solid var(--background-modifier-border);
@@ -46,9 +56,9 @@
 
 .statblock-forge__dm-screen-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  justify-content: start;
+  justify-content: stretch;
   gap: var(--size-4-3, 12px);
   width: 100%;
   min-width: 0;
@@ -57,62 +67,154 @@
 .statblock-forge__dm-screen-card {
   display: flex;
   flex-direction: column;
-  gap: var(--size-4-2, 8px);
   width: 100%;
   min-width: 0;
-  max-width: 540px;
-  justify-self: start;
+  max-width: none;
+  justify-self: stretch;
   overflow: visible;
 }
 
-.statblock-forge__dm-screen-render {
-  box-sizing: border-box;
+.statblock-forge__dm-screen-card[hidden] { display: none !important; }
+
+.statblock-forge__dm-screen-resources {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--size-4-2, 8px);
   width: 100%;
   min-width: 0;
-  max-width: 100%;
-  overflow-x: auto;
-  overflow-y: visible;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
 }
 
-.statblock-forge__dm-screen-render.statblock-forge__atlas-feed-mount > .statblock-forge__final-card {
-  box-sizing: border-box;
-  width: min(var(--statblock-forge-sheet-width, 560px), 100%);
+.statblock-forge__dm-screen-token-resources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2, 8px);
   min-width: 0;
-  max-width: 100%;
-  margin: 0 auto;
+  padding: var(--size-4-2, 8px) var(--size-4-1, 4px);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m, 8px);
+  background: var(--background-secondary);
 }
 
-.statblock-forge__dm-screen-token-list {
+.statblock-forge__dm-screen-token-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2, 8px);
+  margin: 0;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold, 600);
+  line-height: 1.35;
+}
+
+.statblock-forge__dm-screen-token-name { min-width: 0; }
+
+.statblock-forge__dm-screen-instance-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: 1.35em;
+  height: 1.35em;
+  padding: 0 0.28em;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 999px;
+  background: var(--background-primary);
+  color: var(--text-muted);
+  font-size: 0.78em;
+  font-weight: var(--font-semibold, 600);
+  line-height: 1;
+  text-align: center;
+}
+
+.statblock-forge__dm-screen-instance-number[hidden] { display: none !important; }
+
+.statblock-forge__dm-screen-resource-list {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--size-4-1, 4px) var(--size-4-2, 8px);
-  padding: 0 var(--size-4-2, 8px);
-  color: var(--text-faint);
-  font-size: var(--font-smaller);
-  line-height: 1.35;
-  overflow-wrap: anywhere;
+  gap: var(--size-4-1, 4px);
+  min-width: 0;
 }
 
-.statblock-forge__dm-screen-token-caption {
-  color: var(--text-muted);
-  font-size: var(--font-smaller);
-}
-
-.statblock-forge__dm-screen-token-chip {
+.statblock-forge__dm-screen-resource {
   display: inline-flex;
-  max-width: 100%;
-  padding: 2px 7px;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 5px;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 999px;
+  border-radius: var(--radius-m, 8px);
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-size: var(--font-smaller);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.statblock-forge__dm-screen-resource::before {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--statblock-forge-resource-color, var(--text-muted));
+  content: '';
+}
+
+.statblock-forge__dm-screen-resource-name {
+  color: var(--text-muted);
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.statblock-forge__dm-screen-resource-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.statblock-forge__dm-screen-resource-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 23px;
+  height: 23px;
+  min-width: 23px;
+  padding: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s, 4px);
   background: var(--background-secondary);
   color: var(--text-normal);
-  overflow-wrap: anywhere;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold, 600);
+  line-height: 1;
+  cursor: pointer;
 }
 
-.statblock-forge__dm-screen-token-list[hidden],
+.statblock-forge__dm-screen-resource-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.statblock-forge__dm-screen-resource-current {
+  width: 3.4em;
+  min-width: 3.4em;
+  height: 23px;
+  min-height: 23px;
+  padding: 1px 3px;
+  text-align: center;
+  font-size: var(--font-smaller);
+  font-variant-numeric: tabular-nums;
+}
+
+.statblock-forge__dm-screen-resource-max {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.statblock-forge__dm-screen-resources[hidden] { display: none !important; }
+
 .statblock-forge__dm-screen-empty[hidden] { display: none !important; }
 
 .statblock-forge__dm-screen-empty {
@@ -130,9 +232,178 @@
 
 .statblock-forge__dm-screen-feed[hidden] { display: none !important; }
 
-/* A native Atlas feed item keeps its own wrapper and menu, but its original
-   statblock is hidden while the Forge renderer is mounted beside it. */
-.atlas-dm-statblock-menu > .atlas-linked-statblock[hidden],
-.atlas-dm-statblock-menu > .atlas-fantasy-statblock[hidden] {
+/* Keep Resources above the linked note and make the DM Screen content itself scrollable. */
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note {
+  display: grid;
+  grid-template-columns: minmax(0, 58fr) minmax(340px, 42fr);
+  grid-template-rows: max-content minmax(20rem, max-content);
+  grid-template-areas:
+    "statblocks resources"
+    "statblocks notes";
+  align-content: start;
+  align-items: stretch;
+  gap: 16px;
+  min-height: 0;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .atlas-dm-statblocks-section {
+  grid-area: statblocks;
+  flex: initial;
+  max-width: none;
+  min-width: 0;
+  min-height: 24rem;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .statblock-forge__dm-screen-feed {
+  grid-area: resources;
+  align-self: start;
+  height: auto;
+  min-height: max-content;
+  max-height: none;
+  margin-top: 0;
+  padding: 0 0 var(--size-4-2, 8px);
+  border-top: 0;
+  overflow: visible;
+  flex: 0 0 auto;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .atlas-dm-notes-section {
+  grid-area: notes;
+  align-self: stretch;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 20rem;
+}
+
+/* Two columns when Atlas statblocks remain visible. The columns are applied
+   to the per-token summaries, not the outer template-grouping cards. */
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--with-atlas-statblocks > .statblock-forge__dm-screen-feed
+  .statblock-forge__dm-screen-resources {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Without native Atlas statblocks, Forge Resources use the full pane width. */
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: max-content minmax(20rem, max-content);
+  grid-template-areas:
+    "resources"
+    "notes";
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-statblocks-section {
   display: none !important;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed {
+  grid-area: resources;
+  align-self: start;
+  height: auto;
+  min-height: max-content;
+  max-height: none;
+  overflow: visible;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-notes-section {
+  grid-area: notes;
+  align-self: stretch;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: 20rem;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed
+  .statblock-forge__dm-screen-resources {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container atlas-dm-screen (max-width: 900px) {
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    grid-template-areas: none;
+    grid-template-rows: none;
+    height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    gap: 12px;
+  }
+
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .atlas-dm-statblocks-section {
+    order: 0;
+    flex: 0 0 min(42vh, 24rem);
+    min-height: 14rem;
+    max-height: none;
+    width: 100%;
+  }
+
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .statblock-forge__dm-screen-feed {
+    order: 1;
+    flex: 0 0 auto;
+    align-self: stretch;
+    width: 100%;
+    height: auto;
+    min-height: max-content;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .atlas-dm-notes-section {
+    order: 2;
+    flex: 0 0 auto;
+    align-self: stretch;
+    box-sizing: border-box;
+    width: 100%;
+    height: auto;
+    min-height: 20rem;
+  }
+
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-statblocks-section {
+    display: none !important;
+  }
+
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed {
+    order: 0;
+    flex: 0 0 auto;
+    align-self: stretch;
+    width: 100%;
+    height: auto;
+    min-height: max-content;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-notes-section {
+    order: 1;
+    flex: 0 0 auto;
+    align-self: stretch;
+    box-sizing: border-box;
+    width: 100%;
+    height: auto;
+    min-height: 20rem;
+  }
+
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed
+    .statblock-forge__dm-screen-resources {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container atlas-dm-screen (max-width: 600px) {
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--with-atlas-statblocks > .statblock-forge__dm-screen-feed
+    .statblock-forge__dm-screen-resources,
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed
+    .statblock-forge__dm-screen-resources {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

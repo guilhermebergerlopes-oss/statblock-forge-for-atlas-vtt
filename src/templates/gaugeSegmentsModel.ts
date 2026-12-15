@@ -60,7 +60,7 @@ export function normalizeGaugeSegmentDefinitions(
     const sourceTracks = source && isRecord(source.tracks) ? source.tracks : {};
     const isSelfTracked = sourceTracks.counts === 'up' || sourceTracks.counts === 'down';
     if (maxField) {
-      if (field === maxField || !numberKeys.has(maxField)) continue;
+      if (!numberKeys.has(maxField)) continue;
     } else if (!isSelfTracked) {
       continue;
     }

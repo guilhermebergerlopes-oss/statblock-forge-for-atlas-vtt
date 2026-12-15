@@ -92,12 +92,16 @@ test('Box stage metadata survives the renderer data binding without becoming a v
   assert.equal(binding.ignoredKeys.includes(FORGE_BOX_STATES_KEY), false);
 });
 
-test('Atlas token preview saves Number count and Box stages in one frontmatter update', async () => {
+test('Atlas token preview keeps shared Box stages in frontmatter and routes mapped Resources to the selected token', async () => {
   const { readFile } = await import('node:fs/promises');
   const source = await readFile(new URL('../src/atlas/atlasForgePreviewRenderer.ts', import.meta.url), 'utf8');
   assert.match(source, /const persistFieldValues = \(values: Record<string, unknown>\)/);
-  assert.match(source, /for \(const \[fieldKey, value\] of Object\.entries\(values\)\)\s*\{[\s\S]*?frontmatter\[fieldKey\] = projected\[fieldKey\]/);
+  assert.match(source, /splitForgeDMScreenResourceChanges\(values, projectionAtChange\.bindings, projectionAtChange\.values\)/);
+  assert.match(source, /for \(const \[fieldKey, value\] of Object\.entries\(sharedValues\)\)\s*\{[\s\S]*?frontmatter\[fieldKey\] = projected\[fieldKey\]/);
   assert.match(source, /onFieldValuesChange: \(values\) => persistFieldValues\(values\)/);
+  const bridge = await readFile(new URL('../src/atlas/forgeDMScreenBridge.ts', import.meta.url), 'utf8');
+  assert.match(bridge, /const tokenChanges: UnknownRecord = \{ resources: nextResources \}/);
+  assert.match(bridge, /changes: tokenChanges/);
 });
 
 

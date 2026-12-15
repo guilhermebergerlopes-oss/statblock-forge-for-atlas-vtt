@@ -25,6 +25,8 @@ test('Ctrl-hover scrolls the content wrapper while the toolbar remains outside t
   assert.match(defaultWindowSetup, /paddingTop:\s*`\$\{PREVIEW_TOOLBAR_HEIGHT\}px`/);
   assert.match(defaultWindowSetup, /doc\.body\.append\(controls\)/);
   assert.doesNotMatch(defaultWindowSetup, /flexDirection:\s*'column'/);
-  assert.doesNotMatch(source, /contentObserver|statblock-forge__atlas-preview-controls/);
-  assert.match(styles, /\.atlas-statblock-preview-window > \.atlas-statblock-preview-window__content[\s\S]*?overflow-y:\s*auto/);
+  assert.doesNotMatch(source, /contentObserver/);
+  assert.match(source, /statblock-forge__atlas-preview-window/);
+  assert.match(source, /statblock-forge__atlas-preview-controls/);
+  assert.match(styles, /\.statblock-forge__atlas-preview-window > \.atlas-statblock-preview-window__content[\s\S]*?overflow-y:\s*auto/);
 });

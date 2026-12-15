@@ -161,7 +161,7 @@ export class ForgeStatblockPreviewWindow {
     this.ownerWindow = ownerWindow;
 
     const element = doc.createElement('div');
-    element.className = 'atlas-statblock-preview-window atlas-statblock-preview-window--movable';
+    element.className = 'atlas-statblock-preview-window atlas-statblock-preview-window--movable statblock-forge__atlas-preview-window';
     element.tabIndex = -1;
     // Keep the original 0.8.1 window sizing model. In particular, do not
     // create a nested, height-constrained flex chain here: Atlas' preview is
@@ -180,7 +180,7 @@ export class ForgeStatblockPreviewWindow {
     this.element = element;
 
     const controls = doc.createElement('div');
-    controls.className = 'atlas-vtt-plugin atlas-statblock-preview-window__controls';
+    controls.className = 'atlas-vtt-plugin atlas-statblock-preview-window__controls statblock-forge__atlas-preview-controls';
     // Keep all three window actions in a fixed toolbar aligned to the right.
     // It is a body-level overlay so resizing/scrolling the statblock cannot
     // crop, cover, or collapse the controls.
@@ -291,7 +291,7 @@ export class ForgeStatblockPreviewWindow {
     // chain has a definite containing block and can safely become a scrollport.
     const resizeHandle = doc.createElement('button');
     resizeHandle.type = 'button';
-    resizeHandle.className = 'atlas-statblock-preview-window__resize';
+    resizeHandle.className = 'atlas-statblock-preview-window__resize statblock-forge__atlas-preview-resize';
     resizeHandle.setAttribute('aria-label', this.plugin.settings.language === 'pt-BR' ? 'Redimensionar prévia' : 'Resize preview');
     resizeHandle.setAttribute('title', this.plugin.settings.language === 'pt-BR' ? 'Redimensionar prévia' : 'Resize preview');
     setIcon(resizeHandle, 'arrow-down-right');

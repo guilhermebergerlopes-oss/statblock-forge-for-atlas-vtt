@@ -9,7 +9,7 @@ tags:
   - documentação
   - compendium
   - collections
-forge-version: 0.9.7
+forge-version: 0.9.8
 ---
 
 # Compendium

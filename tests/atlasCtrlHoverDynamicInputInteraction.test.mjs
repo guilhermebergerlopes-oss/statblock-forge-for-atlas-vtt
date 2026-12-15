@@ -7,12 +7,12 @@ const source = await readFile(new URL('src/atlas/forgeStatblockPreviewWindow.ts'
 const styles = await readFile(new URL('styles.css', root), 'utf8');
 
 test('Ctrl-hover uses an independent body-level toolbar overlay and does not rewrite pointer-events', () => {
-  assert.match(source, /controls\.className\s*=\s*'atlas-vtt-plugin atlas-statblock-preview-window__controls'/);
+  assert.match(source, /controls\.className\s*=\s*'atlas-vtt-plugin atlas-statblock-preview-window__controls statblock-forge__atlas-preview-controls'/);
   assert.match(source, /doc\.body\.append\(controls\)/);
   assert.doesNotMatch(source, /element\.append\(controls\)/);
   assert.doesNotMatch(source, /MutationObserver/);
   assert.doesNotMatch(source, /enablePreviewInputInteraction|forcePreviewPointerEvents|pointer-events.*important/);
-  assert.doesNotMatch(source, /statblock-forge__atlas-preview-controls/);
+  assert.match(source, /statblock-forge__atlas-preview-window/);
 });
 
 test('Ctrl-hover relies on normal DOM input interaction rather than pointer repair', () => {

@@ -23,7 +23,7 @@ __export(main_exports, {
   default: () => StatblockForgePlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian26 = require("obsidian");
+var import_obsidian27 = require("obsidian");
 
 // src/settings/ForgeSettingTab.ts
 var import_obsidian = require("obsidian");
@@ -807,8 +807,8 @@ function compendiumSummary(field, value) {
   if (field.type === "entries" && isRecord(value)) {
     const entry = isRecord(field.entry) ? field.entry : {};
     const textKey = typeof entry.textKey === "string" ? entry.textKey : "desc";
-    const text4 = value[textKey] ?? value.desc ?? value.text;
-    return typeof text4 === "string" ? text4 : "";
+    const text5 = value[textKey] ?? value.desc ?? value.text;
+    return typeof text5 === "string" ? text5 : "";
   }
   if (field.type === "list") return typeof value === "string" ? value : "";
   if (field.type === "pairs" && isRecord(value)) {
@@ -1153,14 +1153,14 @@ function isValidPostRollNumericExpression(expression, previousIds, groups, integ
   return typeof result === "number" && Number.isFinite(result) && Math.abs(result) <= POST_ROLL_EXPRESSION_MAX_VALUE && result >= -MAX_TARGET && result <= MAX_TARGET && (!integer || Number.isSafeInteger(result));
 }
 function evaluatePostRollExpression(source, context) {
-  const text4 = source.trim();
-  if (!text4 || text4.length > POST_ROLL_EXPRESSION_MAX_LENGTH) return null;
+  const text5 = source.trim();
+  if (!text5 || text5.length > POST_ROLL_EXPRESSION_MAX_LENGTH) return null;
   const tokens = [];
   const pattern = /\s*(?:(\d+(?:\.\d+)?|\.\d+)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(true|false)\b|([A-Za-z_][A-Za-z0-9_.]*)|(>=|<=|==|!=|&&|\|\||[,()?+:\-*/%<>!]))/gyi;
   let offset = 0;
-  while (offset < text4.length) {
+  while (offset < text5.length) {
     pattern.lastIndex = offset;
-    const match = pattern.exec(text4);
+    const match = pattern.exec(text5);
     if (!match || match.index !== offset) return null;
     if (match[1] !== void 0) tokens.push({ type: "number", value: Number(match[1]) });
     else if (match[2] !== void 0) {
@@ -3260,8 +3260,8 @@ function collectTemplateKeyWarnings(fields, blocks) {
   visit(blocks);
   return [...new Set(warnings)];
 }
-function parseTemplateForEditing(text4) {
-  const parsed = JSON.parse(text4);
+function parseTemplateForEditing(text5) {
+  const parsed = JSON.parse(text5);
   if (!isRecord4(parsed)) throw new Error("A raiz do arquivo precisa ser um objeto JSON.");
   if (parsed.format !== "atlas-statblock-template") throw new Error("Este arquivo n\xE3o \xE9 um template de statblock do Atlas.");
   if (!Number.isInteger(parsed.version) || Number(parsed.version) < 1) throw new Error("A vers\xE3o do template \xE9 inv\xE1lida.");
@@ -3398,9 +3398,9 @@ function normalizeTokenFrameAppearance(value) {
   } else result.borderWidth = result.borderPreset === "double" ? 3 : 2;
   return result;
 }
-function parseForgeLayout(text4, template) {
+function parseForgeLayout(text5, template) {
   try {
-    const parsed = JSON.parse(text4);
+    const parsed = JSON.parse(text5);
     if (!isRecord4(parsed) || parsed.format !== "statblock-forge-layout" || parsed.version !== 1 || parsed.templateId !== template.id || !isRecord4(parsed.blocks)) return createForgeLayout(template);
     normalizeForgeJsonFieldTypes(parsed);
     const defaults = createForgeLayout(template);
@@ -6405,12 +6405,12 @@ var ForgeSettingTab = class extends import_obsidian.PluginSettingTab {
     }));
     let shortcutInput = null;
     const shortcutSetting = new import_obsidian.Setting(containerEl).setName("Statblock Mode shortcut").setDesc("Click the field and press a key combination. Use at least one modifier: Mod (Ctrl on Windows/Linux or Cmd on macOS), Ctrl, Alt, or Shift. The shortcut works while the Forge editor is active and focus is outside text inputs.");
-    shortcutSetting.addText((text4) => {
-      text4.setPlaceholder(DEFAULT_TOGGLE_STATBLOCK_MODE_SHORTCUT).setValue(this.forgePlugin.settings.toggleStatblockModeShortcut);
-      shortcutInput = text4.inputEl;
-      text4.inputEl.readOnly = true;
-      text4.inputEl.setAttribute("aria-label", "Statblock Mode shortcut");
-      text4.inputEl.addEventListener("keydown", (event) => {
+    shortcutSetting.addText((text5) => {
+      text5.setPlaceholder(DEFAULT_TOGGLE_STATBLOCK_MODE_SHORTCUT).setValue(this.forgePlugin.settings.toggleStatblockModeShortcut);
+      shortcutInput = text5.inputEl;
+      text5.inputEl.readOnly = true;
+      text5.inputEl.setAttribute("aria-label", "Statblock Mode shortcut");
+      text5.inputEl.addEventListener("keydown", (event) => {
         const shortcut = forgeShortcutFromKeydown(event, import_obsidian.Platform.isMacOS);
         if (!shortcut) {
           if (!["Control", "Alt", "Shift", "Meta"].includes(event.key)) event.preventDefault();
@@ -6419,7 +6419,7 @@ var ForgeSettingTab = class extends import_obsidian.PluginSettingTab {
         event.preventDefault();
         event.stopPropagation();
         this.forgePlugin.settings.toggleStatblockModeShortcut = shortcut;
-        text4.setValue(shortcut);
+        text5.setValue(shortcut);
         void this.forgePlugin.saveSettings();
       });
     });
@@ -6428,16 +6428,16 @@ var ForgeSettingTab = class extends import_obsidian.PluginSettingTab {
       void this.forgePlugin.saveSettings();
       if (shortcutInput) shortcutInput.value = DEFAULT_TOGGLE_STATBLOCK_MODE_SHORTCUT;
     }));
-    new import_obsidian.Setting(containerEl).setName("Template folder").addText((text4) => text4.setPlaceholder("atlas-vtt/statblock-templates").setValue(this.forgePlugin.settings.templateFolder).onChange(async (value) => {
+    new import_obsidian.Setting(containerEl).setName("Template folder").addText((text5) => text5.setPlaceholder("atlas-vtt/statblock-templates").setValue(this.forgePlugin.settings.templateFolder).onChange(async (value) => {
       this.forgePlugin.settings.templateFolder = normalizeTemplateFolder(value);
       await this.forgePlugin.saveSettings();
       this.forgePlugin.refreshOpenViews();
     }));
-    new import_obsidian.Setting(containerEl).setName("Statblock notes folder").addText((text4) => text4.setPlaceholder("atlas-vtt/statblocks").setValue(this.forgePlugin.settings.statblockFolder).onChange(async (value) => {
+    new import_obsidian.Setting(containerEl).setName("Statblock notes folder").addText((text5) => text5.setPlaceholder("atlas-vtt/statblocks").setValue(this.forgePlugin.settings.statblockFolder).onChange(async (value) => {
       this.forgePlugin.settings.statblockFolder = normalizeTemplateFolder(value);
       await this.forgePlugin.saveSettings();
     }));
-    new import_obsidian.Setting(containerEl).setName("Documentation folder").addText((text4) => text4.setPlaceholder(this.forgePlugin.settings.language === "pt-BR" ? "Statblock Forge/Documenta\xE7\xE3o" : "Statblock Forge/Documentation").setValue(this.forgePlugin.settings.documentationFolder).onChange(async (value) => {
+    new import_obsidian.Setting(containerEl).setName("Documentation folder").addText((text5) => text5.setPlaceholder(this.forgePlugin.settings.language === "pt-BR" ? "Statblock Forge/Documenta\xE7\xE3o" : "Statblock Forge/Documentation").setValue(this.forgePlugin.settings.documentationFolder).onChange(async (value) => {
       this.forgePlugin.settings.documentationFolder = value;
       await this.forgePlugin.saveSettings();
     })).addButton((button2) => button2.setButtonText("Download documentation").onClick(() => {
@@ -6969,13 +6969,13 @@ function selectionOptionReferences(field) {
   });
 }
 var OPENERS = { "(": ")", "[": "]", "{": "}" };
-function splitSelectionText(text4) {
+function splitSelectionText(text5) {
   const parts = [];
   const closers = [];
   let current = "";
-  for (let index = 0; index < text4.length; index++) {
-    const char = text4[index] ?? "";
-    if (char === "\\" && text4[index + 1] === ",") {
+  for (let index = 0; index < text5.length; index++) {
+    const char = text5[index] ?? "";
+    if (char === "\\" && text5[index + 1] === ",") {
       current += ",";
       index++;
       continue;
@@ -7038,11 +7038,11 @@ function readConfiguredEntry(field, raw) {
 }
 function readCustomEntry(field, raw) {
   if (field.open !== true) return null;
-  const text4 = raw.trim();
-  if (!text4) return null;
+  const text5 = raw.trim();
+  if (!text5) return null;
   const defaultUnit = typeof field.unit === "string" ? field.unit.trim() : "";
-  if (field.numbered !== true) return { option: text4, custom: true };
-  const numbered = /^(.+?)\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s+(.+))?$/.exec(text4);
+  if (field.numbered !== true) return { option: text5, custom: true };
+  const numbered = /^(.+?)\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?:\s+(.+))?$/.exec(text5);
   if (numbered) {
     const label = (numbered[1] ?? "").trim();
     const numberAndUnit = `${numbered[2] ?? ""}${numbered[3] ? ` ${numbered[3]}` : ""}`;
@@ -7056,7 +7056,7 @@ function readCustomEntry(field, raw) {
       };
     }
   }
-  return { option: text4, custom: true, ...defaultUnit ? { unit: defaultUnit } : {} };
+  return { option: text5, custom: true, ...defaultUnit ? { unit: defaultUnit } : {} };
 }
 function readLegacyObject(field, raw) {
   const options = Array.isArray(field.options) ? field.options.filter((option) => typeof option === "string") : [];
@@ -7082,11 +7082,11 @@ function readSelectionField(field, raw) {
   };
   for (const entry of selectionEntries(raw, field.several === true)) {
     if (typeof entry === "string") {
-      const text4 = entry.trim();
-      if (!text4) continue;
-      const pick = readConfiguredEntry(field, text4) ?? readCustomEntry(field, text4);
+      const text5 = entry.trim();
+      if (!text5) continue;
+      const pick = readConfiguredEntry(field, text5) ?? readCustomEntry(field, text5);
       if (pick) add(pick);
-      else unread.push(text4);
+      else unread.push(text5);
     } else if (entry && typeof entry === "object" && !Array.isArray(entry)) {
       for (const pick of readLegacyObject(field, entry)) add(pick);
     }
@@ -7673,16 +7673,16 @@ var TALLY = /(?:c([sf])(>=|<=|>|<|=)|(>=|<=))(\d{1,4})/y;
 var LABEL_CHARACTERS = String.raw`\p{L}\p{N} '-`;
 var LABEL_LENGTH = 24;
 var LABEL = new RegExp(String.raw`\[([${LABEL_CHARACTERS}]{1,${LABEL_LENGTH}})\]`, "uy");
-function matchAt(pattern, text4, at) {
+function matchAt(pattern, text5, at) {
   pattern.lastIndex = at;
-  return pattern.exec(text4);
+  return pattern.exec(text5);
 }
-function readTerm(text4, at) {
-  const dice = matchAt(DICE, text4, at);
+function readTerm(text5, at) {
+  const dice = matchAt(DICE, text5, at);
   if (!dice) {
-    const constant = matchAt(CONSTANT, text4, at);
+    const constant = matchAt(CONSTANT, text5, at);
     if (!constant) return null;
-    const label2 = matchAt(LABEL, text4, CONSTANT.lastIndex);
+    const label2 = matchAt(LABEL, text5, CONSTANT.lastIndex);
     const term2 = { kind: "constant", value: Number(constant[0]), ...label2 && { label: label2[1] } };
     return { term: term2, end: label2 ? LABEL.lastIndex : CONSTANT.lastIndex };
   }
@@ -7690,7 +7690,7 @@ function readTerm(text4, at) {
   const faces = fate ? 1 : percent ? 100 : Number(sides);
   let cursor = DICE.lastIndex;
   const next = (pattern) => {
-    const match = matchAt(pattern, text4, cursor);
+    const match = matchAt(pattern, text5, cursor);
     if (match) cursor = pattern.lastIndex;
     return match;
   };
@@ -7747,10 +7747,10 @@ var FormulaSyntaxError = class extends Error {
 };
 var SPACE = /[ \t]*/y;
 var FormulaReader = class _FormulaReader {
-  constructor(text4) {
+  constructor(text5) {
     this.cursor = 0;
     this.depth = 0;
-    this.text = text4;
+    this.text = text5;
   }
   read() {
     this.skipSpace();
@@ -8477,8 +8477,8 @@ function groupValueText(value) {
   return String(value).trim();
 }
 function isGroupHeader(value) {
-  const text4 = value.trim();
-  return text4.endsWith(":") || !text4.includes(":");
+  const text5 = value.trim();
+  return text5.endsWith(":") || !text5.includes(":");
 }
 function groupPreviewGroups(raw, creatureName = "Creature") {
   if (raw === void 0 || raw === null || raw === "") return [];
@@ -8493,15 +8493,15 @@ function groupPreviewGroups(raw, creatureName = "Creature") {
     }
     let line = null;
     if (typeof entry === "string") {
-      const text4 = entry.trim();
-      if (text4) line = { text: text4 };
+      const text5 = entry.trim();
+      if (text5) line = { text: text5 };
     } else if (isRecord4(entry)) {
       const [level, value] = Object.entries(entry)[0] ?? [];
-      const text4 = groupValueText(value);
-      if (level && text4) line = { level, text: text4 };
+      const text5 = groupValueText(value);
+      if (level && text5) line = { level, text: text5 };
     } else {
-      const text4 = groupValueText(entry);
-      if (text4) line = { text: text4 };
+      const text5 = groupValueText(entry);
+      if (text5) line = { text: text5 };
     }
     if (!line) continue;
     if (groups.length === 0) groups.push({ header: `${creatureName} has the following values:`, values: [] });
@@ -9012,10 +9012,10 @@ function tableFormulaReferencesField(formula, fieldKey, fields) {
 function numericValue(raw) {
   if (typeof raw === "number" && Number.isFinite(raw)) return raw;
   if (typeof raw !== "string" || !raw.trim()) return null;
-  const text4 = raw.trim();
-  const direct = Number(text4);
+  const text5 = raw.trim();
+  const direct = Number(text5);
   if (Number.isFinite(direct)) return direct;
-  const fraction2 = text4.match(/^(-?\d+)\s*\/\s*(\d+)$/);
+  const fraction2 = text5.match(/^(-?\d+)\s*\/\s*(\d+)$/);
   if (!fraction2) return null;
   const numerator = Number(fraction2[1]);
   const denominator = Number(fraction2[2]);
@@ -9272,12 +9272,12 @@ var FORGE_TEMPLATE_EXTENSION2 = "forgetemplate";
 var FORGE_FILE_METADATA_KEY = "statblockForge";
 var FORGE_FILE_METADATA_FORMAT = "statblock-forge-metadata";
 var FORGE_FILE_METADATA_VERSION = 1;
-function parseTemplateFileText(text4, sourceExtension) {
-  const parsed = JSON.parse(text4);
+function parseTemplateFileText(text5, sourceExtension) {
+  const parsed = JSON.parse(text5);
   if (!isRecord4(parsed)) throw new Error("A raiz do arquivo precisa ser um objeto JSON.");
   const shouldMigrate = parsed.format === "atlas-statblock-template" || isLegacyTemplateCandidate(parsed);
   const migration = shouldMigrate ? migrateLegacyTemplate(parsed) : { template: parsed, changed: false, migratedGridBlocks: 0, warnings: [] };
-  const migratedText = migration.changed ? JSON.stringify(migration.template) : text4;
+  const migratedText = migration.changed ? JSON.stringify(migration.template) : text5;
   const result = parseTemplateForEditing(migratedText);
   const baseWarnings = [...result.warnings, ...migration.warnings];
   const metadata = migration.template[FORGE_FILE_METADATA_KEY];
@@ -9383,8 +9383,8 @@ function safeForgeTemplatePath(path) {
   const normalized = normalizePath(path);
   return normalized.length > 0 && !normalized.split("/").some((part) => part === "." || part === "..") && normalized.toLowerCase().endsWith(".forgetemplate");
 }
-function crc32(text4) {
-  const bytes = new TextEncoder().encode(text4);
+function crc32(text5) {
+  const bytes = new TextEncoder().encode(text5);
   let crc = 4294967295;
   for (const byte of bytes) {
     crc ^= byte;
@@ -9392,9 +9392,9 @@ function crc32(text4) {
   }
   return `crc32:${((crc ^ 4294967295) >>> 0).toString(16).padStart(8, "0")}`;
 }
-function templateIdentity(text4) {
+function templateIdentity(text5) {
   try {
-    const parsed = parseTemplateFileText(text4, "forgetemplate");
+    const parsed = parseTemplateFileText(text5, "forgetemplate");
     if (parsed.fileFormat !== "forge" || parsed.canOverwrite !== true || !parsed.layout) return null;
     return { id: parsed.template.id, name: typeof parsed.template.name === "string" ? parsed.template.name : parsed.template.id };
   } catch {
@@ -9437,10 +9437,10 @@ function uniqueRestorePath(storage, folder, baseName) {
   while (storage.exists(path)) path = `${normalizedFolder}/${cleaned} (restored ${suffix++}).forgetemplate`;
   return path;
 }
-function parseBackupText(text4, path) {
+function parseBackupText(text5, path) {
   let parsed;
   try {
-    parsed = JSON.parse(text4);
+    parsed = JSON.parse(text5);
   } catch {
     parsed = null;
   }
@@ -9468,11 +9468,11 @@ function parseBackupText(text4, path) {
       identity: identity2
     };
   }
-  const identity = templateIdentity(text4);
+  const identity = templateIdentity(text5);
   if (!identity) return { error: "O backup antigo n\xE3o cont\xE9m um `.forgetemplate` \xEDntegro e edit\xE1vel." };
   const originalName = legacyOriginalName(path);
   return {
-    originalText: text4,
+    originalText: text5,
     originalPath: null,
     originalTemplateId: identity.id,
     createdAt: null,
@@ -9486,20 +9486,20 @@ async function resolveBackupTarget(storage, templateFolder, backupPath, parsed) 
   if (parsed.originalPath) {
     const path2 = parsed.originalPath;
     if (storage.exists(path2)) {
-      const text4 = await storage.read(path2);
+      const text5 = await storage.read(path2);
       let currentId = null;
       try {
-        const current = JSON.parse(text4);
+        const current = JSON.parse(text5);
         if (isRecord5(current) && typeof current.id === "string") currentId = current.id;
       } catch {
       }
       if (currentId !== null && currentId.toLowerCase() !== parsed.identity.id.toLowerCase()) {
-        return { path: path2, exists: true, text: text4, blocked: "O caminho original agora pertence a outro Template. A restaura\xE7\xE3o foi bloqueada para evitar substituir um ID diferente." };
+        return { path: path2, exists: true, text: text5, blocked: "O caminho original agora pertence a outro Template. A restaura\xE7\xE3o foi bloqueada para evitar substituir um ID diferente." };
       }
       if (idMatches.some((entry) => normalizePath(entry.path) !== path2)) {
-        return { path: path2, exists: true, text: text4, blocked: "H\xE1 outro arquivo com o ID deste backup. Resolva a duplicidade antes de restaurar." };
+        return { path: path2, exists: true, text: text5, blocked: "H\xE1 outro arquivo com o ID deste backup. Resolva a duplicidade antes de restaurar." };
       }
-      return { path: path2, exists: true, text: text4, blocked: null };
+      return { path: path2, exists: true, text: text5, blocked: null };
     }
     if (idMatches.length === 1) {
       const movedPath = normalizePath(idMatches[0].path);
@@ -10274,9 +10274,9 @@ function nativeTemplateJson(template, sourcePath, atlasTemplateId) {
   return `${JSON.stringify(native, null, 2)}
 `;
 }
-function templateIdFromText(text4) {
+function templateIdFromText(text5) {
   try {
-    const parsed = JSON.parse(text4);
+    const parsed = JSON.parse(text5);
     return isRecord4(parsed) && typeof parsed.id === "string" ? parsed.id : null;
   } catch {
     return null;
@@ -10307,8 +10307,8 @@ async function reconcileExistingMirrorAtPath(app, path, sourceTemplateId, native
     }
     const file = resolvedIndexed;
     existingText = await app.vault.cachedRead(file);
-    writeExisting = async (text4) => {
-      await app.vault.modify(file, text4);
+    writeExisting = async (text5) => {
+      await app.vault.modify(file, text5);
     };
     resolvedPath = file.path;
   } else {
@@ -10317,11 +10317,11 @@ async function reconcileExistingMirrorAtPath(app, path, sourceTemplateId, native
       throw new Error(`O arquivo de espelho j\xE1 existe em "${resolvedPath}", mas o Vault n\xE3o permite verificar seu conte\xFAdo.`);
     }
     existingText = await adapter.read(resolvedPath);
-    writeExisting = async (text4) => {
+    writeExisting = async (text5) => {
       if (typeof adapter.write !== "function") {
         throw new Error(`O espelho "${resolvedPath}" precisa ser atualizado, mas o adaptador do Vault n\xE3o oferece escrita direta.`);
       }
-      await adapter.write(resolvedPath, text4);
+      await adapter.write(resolvedPath, text5);
     };
   }
   const existingDocument = (() => {
@@ -11063,12 +11063,12 @@ function defaultAbilityPartValues(parts, rowMaxOverrides = {}) {
     part.type === "counter" ? normalizeAbilityCounterMarks([], rowMaxOverrides[part.key] ?? part.max ?? DEFAULT_ABILITY_COUNTER_MAX) : defaultAbilityPartValue(part)
   ]));
 }
-function splitAbilityPartListText(text4) {
+function splitAbilityPartListText(text5) {
   const closing = [];
   const pairs = { "(": ")", "[": "]", "{": "}" };
   const parts = [];
   let current = "";
-  for (const char of text4) {
+  for (const char of text5) {
     if (pairs[char]) closing.push(pairs[char]);
     else if (char === closing[closing.length - 1]) closing.pop();
     if ((char === "," || char === "\n") && closing.length === 0) {
@@ -11081,8 +11081,8 @@ function splitAbilityPartListText(text4) {
   if (last) parts.push(last);
   return parts;
 }
-function splitAbilityPartTagsText(text4) {
-  return text4.split(/[,\r\n]+/).map((tag) => tag.trim()).filter(Boolean);
+function splitAbilityPartTagsText(text5) {
+  return text5.split(/[,\r\n]+/).map((tag) => tag.trim()).filter(Boolean);
 }
 function abilityPartTagValues(value) {
   if (Array.isArray(value)) return value.flatMap((item) => typeof item === "string" ? splitAbilityPartTagsText(item) : []);
@@ -11099,18 +11099,18 @@ function serializeAbilityPartValue(part, raw) {
     return tags.length > 0 ? tags : void 0;
   }
   if (typeof raw !== "string" && typeof raw !== "number") return void 0;
-  const text4 = String(raw).trim();
-  if (!text4) return void 0;
+  const text5 = String(raw).trim();
+  if (!text5) return void 0;
   if (part.type === "number") {
-    const normalized = text4.replace(/[\u2212\u2013]/g, "-");
+    const normalized = text5.replace(/[\u2212\u2013]/g, "-");
     if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized)) {
       const numeric2 = Number(normalized);
       if (Number.isFinite(numeric2)) return numeric2;
     }
-    return text4;
+    return text5;
   }
-  if (part.type === "list") return splitAbilityPartListText(text4);
-  return text4;
+  if (part.type === "list") return splitAbilityPartListText(text5);
+  return text5;
 }
 function defaultAbilityEntry(parts, nameKey = "name", textKey = "desc", rowMaxOverrides = {}) {
   const result = { [nameKey]: "", [textKey]: "" };
@@ -11342,7 +11342,7 @@ function inlineEntryDraftValue(field, rawEntry) {
 function serializeInlineEntryDraft(field, previousEntry, draft) {
   const next = isRecord4(previousEntry) ? { ...previousEntry } : defaultAbilityEntry(abilityPartsForField(field), inlineEntryNameKey(field), inlineEntryTextKey(field));
   const name = draft.name.trim();
-  const text4 = draft.text.trimEnd();
+  const text5 = draft.text.trimEnd();
   const configuredNameKey = inlineEntryNameKey(field);
   const previous = isRecord4(previousEntry) ? previousEntry : {};
   releaseFieldCompendiumEntrySource(next);
@@ -11351,7 +11351,7 @@ function serializeInlineEntryDraft(field, previousEntry, draft) {
   else delete next[nameKey];
   const configuredTextKey = inlineEntryTextKey(field);
   const textKey = Object.prototype.hasOwnProperty.call(previous, configuredTextKey) || configuredTextKey === "desc" ? configuredTextKey : Object.prototype.hasOwnProperty.call(previous, "desc") ? "desc" : Object.prototype.hasOwnProperty.call(previous, "text") ? "text" : configuredTextKey;
-  if (text4) next[textKey] = text4;
+  if (text5) next[textKey] = text5;
   else delete next[textKey];
   for (const part of abilityPartsForField(field)) {
     if (part.type === "counter") {
@@ -11405,6 +11405,34 @@ function entryRows2(value) {
   return value === void 0 || value === null || value === "" ? [] : [value];
 }
 
+// src/templates/abilityPartChoiceModel.ts
+function normalizeAbilityPartChoiceValues(value) {
+  const source = Array.isArray(value) ? value.flatMap((item) => typeof item === "string" ? splitAbilityPartListText(item) : []) : typeof value === "string" ? splitAbilityPartListText(value) : [];
+  const seen = /* @__PURE__ */ new Set();
+  const result = [];
+  for (const item of source) {
+    const normalized = item.trim();
+    const key = normalized.toLocaleLowerCase();
+    if (!normalized || seen.has(key)) continue;
+    seen.add(key);
+    result.push(normalized);
+  }
+  return result;
+}
+function toggleAbilityPartChoiceValue(selectedValues, option, selected) {
+  const current = normalizeAbilityPartChoiceValues(selectedValues);
+  const target = option.trim();
+  if (!target) return current;
+  const targetKey = target.toLocaleLowerCase();
+  if (selected) {
+    return current.some((value) => value.toLocaleLowerCase() === targetKey) ? current : [...current, target];
+  }
+  return current.filter((value) => value.toLocaleLowerCase() !== targetKey);
+}
+function serializeAbilityPartChoiceValues(values) {
+  return normalizeAbilityPartChoiceValues(values).join(", ");
+}
+
 // src/statblocks/atlasDiceEngine/writtenAdvantage.ts
 var SIDE_WORDS = {
   adv: "advantage",
@@ -11438,21 +11466,21 @@ var ENDS = /[\p{L}\p{N}_]/u;
 var REFERENCE_AFTER = /^[\s()+\-−–*/×]*(?<![\w.])@[A-Za-z_]/;
 var REFERENCE_BEFORE = /(?<![\w.])@[A-Za-z_][\w.-]*[\s()+\-−–*/×]*$/;
 var ATTACK_PREFIX = /(?:ATK|Attack)[ \t]*:[ \t]*(?=[+\-−–])/iy;
-function formulaSpan(text4, start) {
+function formulaSpan(text5, start) {
   let cursor = start;
   const skipSpace = () => {
-    while (text4[cursor] === " " || text4[cursor] === "	") cursor += 1;
+    while (text5[cursor] === " " || text5[cursor] === "	") cursor += 1;
   };
   const binaryOperator = () => {
     const beforeSpace = cursor;
     skipSpace();
-    const current = text4[cursor];
+    const current = text5[cursor];
     if (current === "+" || current === "-") {
       cursor += 1;
       if (current === "+") {
         const afterPlus = cursor;
         skipSpace();
-        if (text4[cursor] === "-") {
+        if (text5[cursor] === "-") {
           cursor += 1;
           return "-";
         }
@@ -11477,16 +11505,16 @@ function formulaSpan(text4, start) {
   };
   const factor = (depth) => {
     skipSpace();
-    if (text4[cursor] === "(") {
+    if (text5[cursor] === "(") {
       if (depth >= FORMULA_LIMITS.depth) return false;
       cursor += 1;
       if (!expression(depth + 1)) return false;
       skipSpace();
-      if (text4[cursor] !== ")") return false;
+      if (text5[cursor] !== ")") return false;
       cursor += 1;
       return true;
     }
-    const term = readTerm(text4, cursor);
+    const term = readTerm(text5, cursor);
     if (!term) return false;
     cursor = term.end;
     return true;
@@ -11508,7 +11536,7 @@ function formulaSpan(text4, start) {
   };
   const expression = (depth) => {
     skipSpace();
-    if (text4[cursor] === "+" || text4[cursor] === "-" || text4[cursor] === "\u2212" || text4[cursor] === "\u2013") {
+    if (text5[cursor] === "+" || text5[cursor] === "-" || text5[cursor] === "\u2212" || text5[cursor] === "\u2013") {
       cursor += 1;
       skipSpace();
     }
@@ -11529,16 +11557,16 @@ function formulaSpan(text4, start) {
   if (!expression(0)) return null;
   return cursor > start ? { end: cursor } : null;
 }
-function canStartAt(text4, at) {
-  if (at > 0 && OPENS.test(text4[at - 1])) return false;
-  if (at > 1 && text4[at - 1] === "." && /\d/.test(text4[at - 2])) return false;
-  const character = text4[at];
+function canStartAt(text5, at) {
+  if (at > 0 && OPENS.test(text5[at - 1])) return false;
+  if (at > 1 && text5[at - 1] === "." && /\d/.test(text5[at - 2])) return false;
+  const character = text5[at];
   return character === "(" || character === "+" || character === "-" || character === "\u2212" || character === "\u2013" || character !== void 0 && /[\d]/.test(character) || character !== void 0 && /[dD]/.test(character);
 }
-function canEndAt(text4, end) {
-  const next = text4[end];
+function canEndAt(text5, end) {
+  const next = text5[end];
   if (next !== void 0 && ENDS.test(next)) return false;
-  return !(next === "." && end + 1 < text4.length && /\d/.test(text4[end + 1]));
+  return !(next === "." && end + 1 < text5.length && /\d/.test(text5[end + 1]));
 }
 function normalizedRollBody(formula) {
   return formula.trim().replace(/^(?:ATK|Attack)[ \t]*:[ \t]*/i, "").replace(/[−–]/g, "-").replace(/×/g, "*").replace(/\+[ \t]*-/g, "-");
@@ -11556,7 +11584,7 @@ function isRollFormula(formula) {
 function writtenRoll(written) {
   return isRollFormula(written) ? toRollFormula(written) : null;
 }
-function scanned(text4) {
+function scanned(text5) {
   const pieces = [];
   const words = (part) => {
     if (!part) return;
@@ -11566,71 +11594,71 @@ function scanned(text4) {
   };
   let at = 0;
   let plainStart = 0;
-  while (at < text4.length) {
+  while (at < text5.length) {
     let displayStart = at;
     let formulaStart = at;
     let attackLabel = false;
-    if ((text4[at] === "A" || text4[at] === "a") && (at === 0 || !OPENS.test(text4[at - 1]))) {
+    if ((text5[at] === "A" || text5[at] === "a") && (at === 0 || !OPENS.test(text5[at - 1]))) {
       ATTACK_PREFIX.lastIndex = at;
-      const attack = ATTACK_PREFIX.exec(text4);
+      const attack = ATTACK_PREFIX.exec(text5);
       if (attack) {
         const candidateStart = ATTACK_PREFIX.lastIndex;
-        const signTouchesTerm2 = text4[candidateStart + 1] !== " " && text4[candidateStart + 1] !== "	";
+        const signTouchesTerm2 = text5[candidateStart + 1] !== " " && text5[candidateStart + 1] !== "	";
         if (signTouchesTerm2) {
           attackLabel = true;
           formulaStart = candidateStart;
         }
       }
     }
-    const startsWithSign = text4[at] === "+" || text4[at] === "-" || text4[at] === "\u2212" || text4[at] === "\u2013";
-    const signTouchesTerm = !startsWithSign || text4[at + 1] !== " " && text4[at + 1] !== "	";
-    if (!attackLabel && (!canStartAt(text4, at) || !signTouchesTerm)) {
+    const startsWithSign = text5[at] === "+" || text5[at] === "-" || text5[at] === "\u2212" || text5[at] === "\u2013";
+    const signTouchesTerm = !startsWithSign || text5[at + 1] !== " " && text5[at + 1] !== "	";
+    if (!attackLabel && (!canStartAt(text5, at) || !signTouchesTerm)) {
       at += 1;
       continue;
     }
-    const span = formulaSpan(text4, formulaStart);
+    const span = formulaSpan(text5, formulaStart);
     if (!span) {
       at += 1;
       continue;
     }
-    const side = /^[ \t]+(?:adv|dis)(?![\p{L}\p{N}_])/iu.exec(text4.slice(span.end));
+    const side = /^[ \t]+(?:adv|dis)(?![\p{L}\p{N}_])/iu.exec(text5.slice(span.end));
     const end = side ? span.end + side[0].length : span.end;
-    if (!canEndAt(text4, end)) {
+    if (!canEndAt(text5, end)) {
       at += 1;
       continue;
     }
-    const written = text4.slice(displayStart, end);
+    const written = text5.slice(displayStart, end);
     const formula = writtenRoll(written);
     if (formula === null) {
       at += 1;
       continue;
     }
-    const joined = REFERENCE_AFTER.test(text4.slice(span.end)) || REFERENCE_BEFORE.test(text4.slice(0, displayStart));
-    words(text4.slice(plainStart, displayStart));
+    const joined = REFERENCE_AFTER.test(text5.slice(span.end)) || REFERENCE_BEFORE.test(text5.slice(0, displayStart));
+    words(text5.slice(plainStart, displayStart));
     if (joined) words(written);
     else pieces.push({ text: written, formula });
     at = end;
     plainStart = end;
   }
-  if (plainStart < text4.length) words(text4.slice(plainStart));
+  if (plainStart < text5.length) words(text5.slice(plainStart));
   return pieces;
 }
-function wholeRoll(text4) {
-  const written = text4.trim();
+function wholeRoll(text5) {
+  const written = text5.trim();
   const formula = written === "" ? null : writtenRoll(written);
   if (formula === null) return null;
-  const at = text4.indexOf(written);
+  const at = text5.indexOf(written);
   const pieces = [
-    { text: text4.slice(0, at), formula: null },
+    { text: text5.slice(0, at), formula: null },
     { text: written, formula },
-    { text: text4.slice(at + written.length), formula: null }
+    { text: text5.slice(at + written.length), formula: null }
   ];
   return pieces.filter((piece) => piece.text !== "");
 }
-function rollPieces(text4) {
-  const pieces = scanned(text4);
+function rollPieces(text5) {
+  const pieces = scanned(text5);
   const strayNumber = pieces.some((piece) => piece.formula === null && /\d/.test(piece.text));
-  return strayNumber ? wholeRoll(text4) ?? pieces : pieces;
+  return strayNumber ? wholeRoll(text5) ?? pieces : pieces;
 }
 
 // src/statblocks/inlinePairsFieldEditorModel.ts
@@ -11647,14 +11675,14 @@ function numberFromText(value) {
   const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : null;
 }
-function splitInlinePairsText(text4) {
+function splitInlinePairsText(text5) {
   const closers = [];
   const result = [];
   let current = "";
   const openers = { "(": ")", "[": "]", "{": "}" };
-  for (let index = 0; index < text4.length; index += 1) {
-    const character = text4[index] ?? "";
-    if (character === "\\" && text4[index + 1] === ",") {
+  for (let index = 0; index < text5.length; index += 1) {
+    const character = text5[index] ?? "";
+    if (character === "\\" && text5[index + 1] === ",") {
       current += ",";
       index += 1;
       continue;
@@ -11693,9 +11721,9 @@ function pairEntries(item) {
 }
 function pairFromStoredItem(item) {
   if (typeof item === "string") {
-    const text4 = item.trim();
-    if (!text4) return [];
-    return [parseInlinePairText(text4) ?? { key: text4, value: null }];
+    const text5 = item.trim();
+    if (!text5) return [];
+    return [parseInlinePairText(text5) ?? { key: text5, value: null }];
   }
   return isRecord4(item) ? pairEntries(item) : [];
 }
@@ -11710,8 +11738,8 @@ function inlinePairsFromValue(value) {
   }
   return [];
 }
-function parseInlinePairText(text4) {
-  const source = text4.trim();
+function parseInlinePairText(text5) {
+  const source = text5.trim();
   if (!source) return null;
   const explicit = splitExplicitPairText(source);
   if (explicit) {
@@ -11787,15 +11815,15 @@ function groupValueText2(value, depth = 0) {
   if (Array.isArray(value)) return value.map((item) => groupValueText2(item, depth + 1)).filter(Boolean).join(", ");
   if (isRecord8(value)) {
     return Object.entries(value).map(([key, item]) => {
-      const text4 = groupValueText2(item, depth + 1);
-      return text4 ? `${key}: ${text4}` : key;
+      const text5 = groupValueText2(item, depth + 1);
+      return text5 ? `${key}: ${text5}` : key;
     }).filter(Boolean).join(", ");
   }
   return "";
 }
 function isAtlasGroupHeader(value) {
-  const text4 = value.trim();
-  return text4.endsWith(":") || !text4.includes(":");
+  const text5 = value.trim();
+  return text5.endsWith(":") || !text5.includes(":");
 }
 function asGroupEntries(value) {
   if (Array.isArray(value)) return value;
@@ -11806,21 +11834,21 @@ function inlineSpellGroupsDraftValue(value) {
   const groups = [];
   for (const entry of asGroupEntries(value)) {
     if (typeof entry === "string") {
-      const text4 = entry.trim();
-      if (!text4) continue;
-      if (isAtlasGroupHeader(text4)) {
-        groups.push({ heading: text4.replace(/:$/, "").trim(), lines: [] });
+      const text5 = entry.trim();
+      if (!text5) continue;
+      if (isAtlasGroupHeader(text5)) {
+        groups.push({ heading: text5.replace(/:$/, "").trim(), lines: [] });
       } else {
         if (groups.length === 0) groups.push({ heading: "", lines: [] });
-        groups[groups.length - 1]?.lines.push({ level: "", spells: text4 });
+        groups[groups.length - 1]?.lines.push({ level: "", spells: text5 });
       }
       continue;
     }
     if (!isRecord8(entry)) {
-      const text4 = groupValueText2(entry);
-      if (!text4) continue;
+      const text5 = groupValueText2(entry);
+      if (!text5) continue;
       if (groups.length === 0) groups.push({ heading: "", lines: [] });
-      groups[groups.length - 1]?.lines.push({ level: "", spells: text4 });
+      groups[groups.length - 1]?.lines.push({ level: "", spells: text5 });
       continue;
     }
     const entries = Object.entries(entry);
@@ -11873,16 +11901,16 @@ function stripWholeParentheses(source) {
   }
 }
 function splitDiceFormulaConditional(source) {
-  const text4 = stripWholeParentheses(source);
+  const text5 = stripWholeParentheses(source);
   let depth = 0;
   let question = -1;
   let pending = 0;
   let colon = -1;
-  for (let index = 0; index < text4.length; index += 1) {
-    const character = text4[index];
+  for (let index = 0; index < text5.length; index += 1) {
+    const character = text5[index];
     if (character === "[" || character === "{") {
       const closing = character === "[" ? "]" : "}";
-      const end = text4.indexOf(closing, index + 1);
+      const end = text5.indexOf(closing, index + 1);
       if (end < 0) return { kind: "invalid" };
       index = end;
       continue;
@@ -11910,9 +11938,9 @@ function splitDiceFormulaConditional(source) {
   }
   if (question < 0) return { kind: "none" };
   if (depth !== 0 || colon < 0 || pending !== 0) return { kind: "invalid" };
-  const condition = text4.slice(0, question).trim();
-  const whenTrue = text4.slice(question + 1, colon).trim();
-  const whenFalse = text4.slice(colon + 1).trim();
+  const condition = text5.slice(0, question).trim();
+  const whenTrue = text5.slice(question + 1, colon).trim();
+  const whenFalse = text5.slice(colon + 1).trim();
   return condition && whenTrue && whenFalse ? { kind: "conditional", parts: { condition, whenTrue, whenFalse } } : { kind: "invalid" };
 }
 function evaluateDiceFormulaCondition(source) {
@@ -12064,20 +12092,20 @@ function validateConditionalDiceFormula(source, validateBranch, depth = 0) {
 
 // src/statblocks/diceFieldEditorModel.ts
 var REFERENCE = /^(?:@([A-Za-z_][\w.]*)|\{([A-Za-z_](?:[\w-]*\w)?(?:\.\w(?:[\w-]*\w)?)*)\})/;
-function formulaWithReferencePlaceholders2(text4) {
+function formulaWithReferencePlaceholders2(text5) {
   let result = "";
   let cursor = 0;
-  while (cursor < text4.length) {
-    const character = text4[cursor];
+  while (cursor < text5.length) {
+    const character = text5[cursor];
     if (character === "[") {
-      const close = text4.indexOf("]", cursor);
-      const end = close < 0 ? text4.length : close + 1;
-      result += text4.slice(cursor, end);
+      const close = text5.indexOf("]", cursor);
+      const end = close < 0 ? text5.length : close + 1;
+      result += text5.slice(cursor, end);
       cursor = end;
       continue;
     }
     if (character === "@" || character === "{") {
-      const match = REFERENCE.exec(text4.slice(cursor));
+      const match = REFERENCE.exec(text5.slice(cursor));
       if (match) {
         result += "1";
         cursor += match[0].length;
@@ -12089,11 +12117,11 @@ function formulaWithReferencePlaceholders2(text4) {
   }
   return result;
 }
-function normalizeFormulaText(text4) {
-  return text4.replace(/[\u2212\u2013]/g, "-").replace(/×/g, "*").replace(/\+[ \t]*-/g, "-");
+function normalizeFormulaText(text5) {
+  return text5.replace(/[\u2212\u2013]/g, "-").replace(/×/g, "*").replace(/\+[ \t]*-/g, "-");
 }
-function parsedDiceField(text4) {
-  const side = writtenAdvantage(normalizeFormulaText(text4).trim());
+function parsedDiceField(text5) {
+  const side = writtenAdvantage(normalizeFormulaText(text5).trim());
   const source = formulaWithReferencePlaceholders2(side.formula.trim()).replace(/([0-9)])\s+(?=[dD](?:\d|%|[fF]))/g, "$1");
   if (!source) return null;
   const valid = validateConditionalDiceFormula(source, (branch) => {
@@ -12106,12 +12134,12 @@ function parsedDiceField(text4) {
   const parsed = parseFormula(normalizeDiceCountExpressions(selected));
   return parsed.ok && parsed.terms.some((term) => term.kind === "dice") ? parsed : null;
 }
-function parseDiceField(text4) {
-  return parsedDiceField(text4);
+function parseDiceField(text5) {
+  return parsedDiceField(text5);
 }
-function parseDiceAverage(text4) {
-  if (writtenAdvantage(text4.trim()).side || splitDiceFormulaConditional(text4).kind !== "none") return null;
-  const parsed = parsedDiceField(text4);
+function parseDiceAverage(text5) {
+  if (writtenAdvantage(text5.trim()).side || splitDiceFormulaConditional(text5).kind !== "none") return null;
+  const parsed = parsedDiceField(text5);
   if (!parsed || !parsed.linear) return null;
   let sum = 0;
   let diceCount = 0;
@@ -12131,12 +12159,12 @@ function parseDiceAverage(text4) {
 function hasDistributionModifier(term) {
   return term.reroll !== void 0 || term.explode !== void 0 || term.keep !== void 0 || term.tally !== void 0;
 }
-function isDiceFieldValue(text4) {
-  return parsedDiceField(text4) !== null;
+function isDiceFieldValue(text5) {
+  return parsedDiceField(text5) !== null;
 }
-function diceAverageHint(text4) {
-  if (/@|\{/.test(text4)) return null;
-  const parsed = parseDiceAverage(text4);
+function diceAverageHint(text5) {
+  if (/@|\{/.test(text5)) return null;
+  const parsed = parseDiceAverage(text5);
   if (!parsed) return null;
   const rounded = Math.round(parsed.average * 10) / 10;
   return `avg ${Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)}`;
@@ -12268,7 +12296,7 @@ function setDiceFieldFormula(field, formula) {
 }
 function transformDiceFormulaReferences(source, fields, resolve) {
   const keys = [...fields].map((field) => field.key).filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key)).sort((left, right) => right.length - left.length);
-  let text4 = "";
+  let text5 = "";
   let invalid = false;
   const references = [];
   let cursor = 0;
@@ -12277,15 +12305,15 @@ function transformDiceFormulaReferences(source, fields, resolve) {
     const value = resolve(reference);
     if (value === null || !Number.isSafeInteger(value)) {
       invalid = true;
-      text4 += "0";
-    } else text4 += String(value);
+      text5 += "0";
+    } else text5 += String(value);
   };
   while (cursor < source.length) {
     const character = source[cursor] ?? "";
     if (character === "[") {
       const close = source.indexOf("]", cursor);
       const end = close < 0 ? source.length : close + 1;
-      text4 += source.slice(cursor, end);
+      text5 += source.slice(cursor, end);
       cursor = end;
       continue;
     }
@@ -12299,7 +12327,7 @@ function transformDiceFormulaReferences(source, fields, resolve) {
           continue;
         }
       }
-      text4 += character;
+      text5 += character;
       cursor += 1;
       continue;
     }
@@ -12310,19 +12338,19 @@ function transformDiceFormulaReferences(source, fields, resolve) {
         cursor += match[0].length;
         continue;
       }
-      text4 += character;
+      text5 += character;
       cursor += 1;
       continue;
     }
     const previous = cursor > 0 ? source[cursor - 1] ?? "" : "";
     const literalBoundary = cursor === 0 || !/[A-Za-z0-9_.-]/.test(previous);
     if (literalBoundary && source.slice(cursor, cursor + 4).toLowerCase() === "true" && !/[A-Za-z0-9_-]/.test(source[cursor + 4] ?? "")) {
-      text4 += "1";
+      text5 += "1";
       cursor += 4;
       continue;
     }
     if (literalBoundary && source.slice(cursor, cursor + 5).toLowerCase() === "false" && !/[A-Za-z0-9_-]/.test(source[cursor + 5] ?? "")) {
-      text4 += "0";
+      text5 += "0";
       cursor += 5;
       continue;
     }
@@ -12348,10 +12376,10 @@ function transformDiceFormulaReferences(source, fields, resolve) {
         continue;
       }
     }
-    text4 += character;
+    text5 += character;
     cursor += 1;
   }
-  return { text: text4, invalid, references };
+  return { text: text5, invalid, references };
 }
 function numericSample(value) {
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -13544,21 +13572,21 @@ async function findForgeRestDiceSetInVault(app, id) {
   }
   for (const path of [...candidatePaths].sort((a, b) => a.localeCompare(b))) {
     try {
-      let text4;
+      let text5;
       try {
-        text4 = await app.vault.adapter.read(path);
+        text5 = await app.vault.adapter.read(path);
       } catch (adapterError) {
         const indexedFile = indexedFiles.get(path);
         if (!indexedFile) throw adapterError;
-        text4 = await app.vault.cachedRead(indexedFile);
+        text5 = await app.vault.cachedRead(indexedFile);
       }
-      if (text4.length > 64 * 1024) {
+      if (text5.length > 64 * 1024) {
         malformedPaths.push(`${path} (over 64 KiB)`);
         continue;
       }
       let raw;
       try {
-        raw = JSON.parse(text4.replace(/^\uFEFF/, ""));
+        raw = JSON.parse(text5.replace(/^\uFEFF/, ""));
       } catch (error) {
         malformedPaths.push(`${path} (${error instanceof Error ? error.message : "invalid JSON"})`);
         continue;
@@ -13613,14 +13641,14 @@ function cryptographicRandom() {
   return value / 4294967296;
 }
 function rollForgeRestFormula(formula, set, random = cryptographicRandom) {
-  const text4 = formula.trim();
-  if (!text4) return null;
+  const text5 = formula.trim();
+  if (!text5) return null;
   try {
-    const parsed = parseFormula(text4);
+    const parsed = parseFormula(text5);
     if (!parsed.ok) return null;
     const rolled = rollFormula(parsed, random, { dice: set.dice, ...set.explode ? { explode: set.explode } : {} });
     if (!Number.isFinite(rolled.total)) return null;
-    return { formula: text4, total: Math.trunc(rolled.total) };
+    return { formula: text5, total: Math.trunc(rolled.total) };
   } catch {
     return null;
   }
@@ -15282,10 +15310,10 @@ function templateSaveChoice(subject, typedName, taken, language = "pt-BR") {
 }
 
 // src/views/TemplateSaveModal.ts
-function element(tag, className, text4) {
+function element(tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
 var TemplateSaveModal = class extends import_obsidian5.Modal {
@@ -15388,10 +15416,10 @@ var TemplateSaveModal = class extends import_obsidian5.Modal {
 
 // src/views/TemplateOverwriteModal.ts
 var import_obsidian6 = require("obsidian");
-function element2(tag, className, text4) {
+function element2(tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
 var TemplateOverwriteModal = class extends import_obsidian6.Modal {
@@ -15452,10 +15480,10 @@ var TemplateOverwriteModal = class extends import_obsidian6.Modal {
 
 // src/views/UnsavedTemplateChangesModal.ts
 var import_obsidian7 = require("obsidian");
-function element3(tag, className, text4) {
+function element3(tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
 var UnsavedTemplateChangesModal = class extends import_obsidian7.Modal {
@@ -15526,10 +15554,10 @@ var UnsavedTemplateChangesModal = class extends import_obsidian7.Modal {
 
 // src/views/DestructiveActionConfirmationModal.ts
 var import_obsidian8 = require("obsidian");
-function element4(tag, className, text4) {
+function element4(tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
 var DestructiveActionConfirmationModal = class extends import_obsidian8.Modal {
@@ -15675,10 +15703,10 @@ function setScoresBlockOption(template, blockId, option, value) {
 }
 
 // src/templates/jsonEditorModel.ts
-function readTemplateJson(text4, currentId) {
+function readTemplateJson(text5, currentId) {
   let parsed;
   try {
-    parsed = parseTemplateForEditing(text4);
+    parsed = parseTemplateForEditing(text5);
   } catch (error) {
     return {
       template: null,
@@ -15833,8 +15861,8 @@ function parseRecoveryAction(value) {
   if (!rules) return void 0;
   const action = { ...value, id: value.id, name: value.name, rules };
   if (typeof value.text === "string") {
-    const text4 = value.text.trim().slice(0, MAX_ACTION_TEXT);
-    if (text4) action.text = text4;
+    const text5 = value.text.trim().slice(0, MAX_ACTION_TEXT);
+    if (text5) action.text = text5;
     else delete action.text;
   } else delete action.text;
   if (value.forOthers === true) action.forOthers = true;
@@ -16359,10 +16387,10 @@ function componentHelpExamples(group, key, fallback) {
 function componentHelpEntry(group, key) {
   return COMPONENT_HELP[group][key];
 }
-function make(tag, className, text4) {
+function make(tag, className, text5) {
   const item = document.createElement(tag);
   if (className) item.className = className;
-  if (text4 !== void 0) item.textContent = text4;
+  if (text5 !== void 0) item.textContent = text5;
   return item;
 }
 function appendStatBlock(parent, label, value) {
@@ -16927,14 +16955,14 @@ function placeHelpTooltip(anchor, popup, viewport, gap = 10, padding = 8) {
 }
 
 // src/views/templateEditorDom.ts
-function el(tag, className, text4) {
+function el(tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
-function button(text4, onClick, secondary = false) {
-  const node2 = el("button", `statblock-forge__button${secondary ? " is-secondary" : ""}`, text4);
+function button(text5, onClick, secondary = false) {
+  const node2 = el("button", `statblock-forge__button${secondary ? " is-secondary" : ""}`, text5);
   node2.type = "button";
   node2.addEventListener("click", onClick);
   return node2;
@@ -17507,9 +17535,9 @@ function setDiceFieldDisplayIconSides(field, sides) {
   delete field.diceDisplayText;
   return true;
 }
-function setDiceFieldDisplayText(field, text4) {
+function setDiceFieldDisplayText(field, text5) {
   field.diceDisplayMode = "text";
-  field.diceDisplayText = text4.slice(0, MAX_DISPLAY_TEXT_LENGTH);
+  field.diceDisplayText = text5.slice(0, MAX_DISPLAY_TEXT_LENGTH);
   delete field.diceDisplayIconSides;
 }
 
@@ -18021,9 +18049,9 @@ function postRollRuleDefinitionsForField(field) {
   return field.postRollRules.filter((rule) => isRecord4(rule) && typeof rule.id === "string");
 }
 function parsePostRollGroupList(value, kind) {
-  const text4 = value.trim();
-  if (!text4) return void 0;
-  const parts = text4.split(",").map((item) => item.trim()).filter(Boolean);
+  const text5 = value.trim();
+  if (!text5) return void 0;
+  const parts = text5.split(",").map((item) => item.trim()).filter(Boolean);
   if (parts.length > 16) throw new Error("A group selector can contain at most 16 entries.");
   if (kind === "number") {
     const values = parts.map(Number);
@@ -20570,18 +20598,18 @@ function renderBlockStructureProperties(context, panel) {
     const isFieldBoundTextBlock = block.type === "text" && typeof block.field === "string" && block.field.trim().length > 0;
     const initialText = block.type === "heading" ? block.text : isFieldBoundTextBlock ? block.heading : block.text ?? block.heading;
     const controlLabel = block.type === "heading" ? "Text" : isFieldBoundTextBlock ? "Heading" : "Text";
-    const text4 = inputText(String(initialText ?? ""), block.type === "heading" ? "Heading text" : "Heading");
-    text4.addEventListener("change", () => {
-      if (block.type === "heading") block.text = text4.value;
+    const text5 = inputText(String(initialText ?? ""), block.type === "heading" ? "Heading text" : "Heading");
+    text5.addEventListener("change", () => {
+      if (block.type === "heading") block.text = text5.value;
       else if (block.type === "text" && isFieldBoundTextBlock) {
-        if (text4.value.trim()) block.heading = text4.value;
+        if (text5.value.trim()) block.heading = text5.value;
         else delete block.heading;
-      } else if (block.type === "text") block.text = text4.value;
-      else if (block.type === "section" && isTabSection(template, block.id)) renameTab(template, block.id, text4.value);
-      else block.heading = text4.value;
+      } else if (block.type === "text") block.text = text5.value;
+      else if (block.type === "section" && isTabSection(template, block.id)) renameTab(template, block.id, text5.value);
+      else block.heading = text5.value;
       context.render();
     });
-    panel.append(labeledControl(controlLabel, text4));
+    panel.append(labeledControl(controlLabel, text5));
   }
   if (block.type === "entries") {
     const parentId = findLayoutParentId(template, block.id);
@@ -22228,7 +22256,7 @@ function normalizeGaugeSegmentDefinitions(value, fields, primaryFieldKey) {
     const sourceTracks = source && isRecord4(source.tracks) ? source.tracks : {};
     const isSelfTracked = sourceTracks.counts === "up" || sourceTracks.counts === "down";
     if (maxField) {
-      if (field === maxField || !numberKeys.has(maxField)) continue;
+      if (!numberKeys.has(maxField)) continue;
     } else if (!isSelfTracked) {
       continue;
     }
@@ -22341,7 +22369,7 @@ function renderGaugeSegmentsControls(context, panel) {
     const segmentTracks = segmentSource && isRecord4(segmentSource.tracks) ? segmentSource.tracks : {};
     const segmentIsTracked = segmentTracks.counts === "up" || segmentTracks.counts === "down";
     const maximumOptions = [
-      ...segmentIsTracked ? [{ value: "", label: translate("This value") }] : [],
+      { value: segmentIsTracked ? "" : segment.field, label: translate("This value") },
       ...numberFields.filter((field) => field.key !== segment.field).map((field) => ({ value: field.key, label: fieldLabel(field) }))
     ];
     const maximum = selectInput(segment.maxField, maximumOptions);
@@ -23922,10 +23950,10 @@ function abilityCompendiumPreviewData(field, rawEntry) {
   });
   return { name: draft.name, description: draft.text, parts };
 }
-function appendText(parent, tag, className, text4) {
+function appendText(parent, tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  node2.textContent = text4;
+  node2.textContent = text5;
   parent.append(node2);
   return node2;
 }
@@ -24002,11 +24030,11 @@ function inlineNumericFieldDraftValue(value) {
 }
 function numberFieldAdvantageRollFormula(value) {
   if (typeof value !== "string") return null;
-  const text4 = value.trim();
-  if (!text4) return null;
-  const side = writtenAdvantage(text4);
+  const text5 = value.trim();
+  if (!text5) return null;
+  const side = writtenAdvantage(text5);
   if (!side.side) return null;
-  const direct = writtenRoll(text4);
+  const direct = writtenRoll(text5);
   if (direct) return direct;
   if (/^\d+(?:[.,]\d+)?$/.test(side.formula.trim())) {
     return writtenRoll(`+${side.formula.trim().replace(",", ".")} ${side.word}`);
@@ -24202,7 +24230,9 @@ function trackedNumberDisplayForField(field, fields, sample, readNumber2, source
   if (rawMaximum === null || !Number.isFinite(rawMaximum) || rawMaximum < 1) return null;
   const maximum = Math.floor(rawMaximum);
   if (maximum < 1) return null;
-  const current = forgeTrackedResourceCurrent(sample, field.key, maximum, counts2);
+  const storedValues = sample[FORGE_RESOURCE_VALUES_KEY];
+  const hasStoredCurrent = typeof storedValues === "object" && storedValues !== null && !Array.isArray(storedValues) && typeof storedValues[field.key] === "number" && Number.isFinite(storedValues[field.key]);
+  const current = maxField.key === field.key || hasStoredCurrent ? forgeTrackedResourceCurrent(sample, field.key, maximum, counts2) : readNumber2(field);
   if (current === null) return null;
   return { current, maximum, maxField, counts: counts2 };
 }
@@ -24264,20 +24294,20 @@ function panStatblockImageFrame(value, deltaX, deltaY, width, height) {
 
 // src/statblocks/statblockValueRolls.ts
 var WHOLE_NUMBER = /^([+\-−–]?)(\d{1,4})$/;
-function bonusFormulaForValue(text4) {
-  const match = WHOLE_NUMBER.exec(text4.trim());
+function bonusFormulaForValue(text5) {
+  const match = WHOLE_NUMBER.exec(text5.trim());
   if (!match) return null;
   const value = Number(match[2]);
   return match[1] !== "" && match[1] !== "+" && value !== 0 ? `-${value}` : `+${value}`;
 }
-function rollableBonusFormula(text4, rollable) {
+function rollableBonusFormula(text5, rollable) {
   if (rollable !== true) return null;
-  return bonusFormulaForValue(text4);
+  return bonusFormulaForValue(text5);
 }
 
 // src/statblocks/tableCellRollsModel.ts
-function tableCellRollFormulas(text4, rollable) {
-  const value = text4.trim();
+function tableCellRollFormulas(text5, rollable) {
+  const value = text5.trim();
   if (!value) return [];
   const bonus = rollableBonusFormula(value, rollable);
   if (bonus) return [bonus];
@@ -24338,19 +24368,19 @@ function appendForgeStatblockDiceFieldDisplay(container, field, formula) {
   }
   appendForgeStatblockDiceText(container, formula);
 }
-function appendForgeStatblockDiceText(container, text4, rollable = false) {
+function appendForgeStatblockDiceText(container, text5, rollable = false) {
   const doc = container.ownerDocument;
-  const bonus = rollableBonusFormula(text4, rollable);
+  const bonus = rollableBonusFormula(text5, rollable);
   if (bonus) {
     const link = doc.createElement("span");
-    link.textContent = text4;
+    link.textContent = text5;
     setForgeStatblockDiceLink(link, bonus);
     container.append(link);
     return;
   }
-  const pieces = rollPieces(text4);
+  const pieces = rollPieces(text5);
   if (!pieces.some((piece) => piece.formula !== null)) {
-    container.textContent = text4 || "\u200B";
+    container.textContent = text5 || "\u200B";
     return;
   }
   for (const piece of pieces) {
@@ -24434,9 +24464,9 @@ async function customDiceSetsOf(app) {
   const result = [];
   for (const path of await listForgeAtlasDiceSetJsonFiles(app)) {
     try {
-      const text4 = await app.vault.adapter.read(path);
-      if (text4.length > 64 * 1024) continue;
-      const parsed = parseForgeRestDiceSet(JSON.parse(text4));
+      const text5 = await app.vault.adapter.read(path);
+      if (text5.length > 64 * 1024) continue;
+      const parsed = parseForgeRestDiceSet(JSON.parse(text5));
       if (parsed) result.push(parsed);
     } catch {
     }
@@ -24833,10 +24863,10 @@ var ATLAS_DICE_PRESET_LIMITS = Object.freeze({ count: MAX_PRESETS, nameLength: M
 
 // src/views/ForgeDiceRollResultModal.ts
 var import_obsidian9 = require("obsidian");
-function node(tag, className, text4) {
+function node(tag, className, text5) {
   const element12 = document.createElement(tag);
   if (className) element12.className = className;
-  if (text4 !== void 0) element12.textContent = text4;
+  if (text5 !== void 0) element12.textContent = text5;
   return element12;
 }
 var ForgeDiceRollResultModal = class extends import_obsidian9.Modal {
@@ -25024,7 +25054,7 @@ var ForgeDiceRollResultModal = class extends import_obsidian9.Modal {
         ["is-filtered", label("Filtered out", "Exclu\xEDdo pelo filtro"), "filtered"]
       ];
       const legendList = node("div", "statblock-forge__dice-roll-color-legend-items");
-      for (const [className, text4] of legendItems) legendList.append(node("span", `statblock-forge__dice-roll-color-legend-item ${className}`, text4));
+      for (const [className, text5] of legendItems) legendList.append(node("span", `statblock-forge__dice-roll-color-legend-item ${className}`, text5));
       for (const [ruleId, classification] of visualClassifications) {
         const item = node("span", "statblock-forge__dice-roll-color-legend-item is-custom", classification.label);
         item.style.setProperty("--forge-postroll-classification-color", classification.color);
@@ -25195,10 +25225,10 @@ var ForgeDiceRollResultModal = class extends import_obsidian9.Modal {
 
 // src/views/SaveAtlasDicePresetModal.ts
 var import_obsidian10 = require("obsidian");
-function element5(tag, className, text4) {
+function element5(tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
 var SaveAtlasDicePresetModal = class extends import_obsidian10.Modal {
@@ -26350,19 +26380,19 @@ function marksToLegacyNoteText(marks, max, look) {
 }
 function parseLegacyNoteCounterText(value) {
   if (typeof value !== "string") return null;
-  const text4 = value.trim();
-  const ratio = /^(\d{1,2})\s*\/\s*(\d{1,2})$/.exec(text4);
+  const text5 = value.trim();
+  const ratio = /^(\d{1,2})\s*\/\s*(\d{1,2})$/.exec(text5);
   if (ratio) {
     const used = Number(ratio[1]);
     const max = Number(ratio[2]);
     if (!Number.isInteger(used) || !Number.isInteger(max) || max < MIN_ABILITY_COUNTER_MAX || max > MAX_ABILITY_COUNTER_MAX || used < 0 || used > max) return null;
     return { marks: Array.from({ length: max }, (_, index) => index < used), max };
   }
-  if (/^[●○]{1,12}$/u.test(text4)) {
-    return { marks: Array.from(text4, (mark) => mark === "\u25CF"), max: Array.from(text4).length };
+  if (/^[●○]{1,12}$/u.test(text5)) {
+    return { marks: Array.from(text5, (mark) => mark === "\u25CF"), max: Array.from(text5).length };
   }
-  if (/^[☑☐]{1,12}$/u.test(text4)) {
-    return { marks: Array.from(text4, (mark) => mark === "\u2611"), max: Array.from(text4).length };
+  if (/^[☑☐]{1,12}$/u.test(text5)) {
+    return { marks: Array.from(text5, (mark) => mark === "\u2611"), max: Array.from(text5).length };
   }
   return null;
 }
@@ -26538,8 +26568,8 @@ function toggleRollInNextRollQueue(app, statblockKey, formula, label, language) 
   const description = label ? ` (${label})` : "";
   new import_obsidian11.Notice(language === "pt-BR" ? added ? `${formula}${description} ser\xE1 adicionado \xE0 pr\xF3xima rolagem.` : `${formula}${description} foi removido da pr\xF3xima rolagem.` : added ? `${formula}${description} will be added to the next roll.` : `${formula}${description} was removed from the next roll.`);
 }
-function isSkipped(text4) {
-  const parent = text4.parentElement;
+function isSkipped(text5) {
+  const parent = text5.parentElement;
   if (!parent || parent.closest(`.${LINK_CLASS}`)) return true;
   if (parent.closest('[contenteditable="true"], .statblock-forge__dice-field-editor, .statblock-forge__inline-editor')) return true;
   return SKIPPED_TAGS.has(parent.tagName);
@@ -26556,8 +26586,8 @@ function linkForgeStatblockDice(root) {
     current = walker.nextNode();
   }
   for (const textNode of targets) {
-    const text4 = textNode.nodeValue ?? "";
-    const pieces = rollPieces(text4);
+    const text5 = textNode.nodeValue ?? "";
+    const pieces = rollPieces(text5);
     if (!pieces.some((piece) => piece.formula !== null)) continue;
     const fragment = doc.createDocumentFragment();
     for (const piece of pieces) {
@@ -27001,10 +27031,10 @@ function attachForgeStatblockDiceRolling(root, options) {
 var FORGE_STATBLOCK_SOURCE_DATA_CHANGED_EVENT = "forge:statblock-source-data-changed";
 var forgeTableColumnResizeObservers = /* @__PURE__ */ new WeakMap();
 var gaugePointerGestures = /* @__PURE__ */ new Map();
-function element6(tag, className, text4) {
+function element6(tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
 function markForgeUiText(node2, source) {
@@ -27022,8 +27052,8 @@ function colorSchemeForThemeBackground(background) {
 }
 function localizeRendererUiText(root, language) {
   for (const node2 of Array.from(root.querySelectorAll("[data-forge-ui-text], [data-forge-ui-placeholder], [data-forge-ui-title], [data-forge-ui-aria-label], [data-forge-ui-alt]"))) {
-    const text4 = node2.dataset.forgeUiText;
-    if (text4 !== void 0) node2.textContent = translateForgeText(text4, language);
+    const text5 = node2.dataset.forgeUiText;
+    if (text5 !== void 0) node2.textContent = translateForgeText(text5, language);
     const placeholder = node2.dataset.forgeUiPlaceholder;
     if (placeholder !== void 0) node2.setAttribute("placeholder", translateForgeText(placeholder, language));
     const title = node2.dataset.forgeUiTitle;
@@ -27412,6 +27442,25 @@ function createNumericFieldRuntime(fields, data, onValueChange, language = "en",
         notifyChanged(entries.map(([fieldKey]) => fieldKey));
         if (persisted) notifyCompendiumAvailability();
       }
+    },
+    setExternalValues(values) {
+      const changedKeys = [];
+      for (const [fieldKey, value] of Object.entries(values)) {
+        const hasValue = Object.prototype.hasOwnProperty.call(data, fieldKey);
+        if (value === void 0) {
+          if (!hasValue) continue;
+          delete data[fieldKey];
+          changedKeys.push(fieldKey);
+          continue;
+        }
+        if (hasValue && Object.is(data[fieldKey], value)) continue;
+        data[fieldKey] = value;
+        changedKeys.push(fieldKey);
+      }
+      if (changedKeys.length === 0) return;
+      boxReferencesDirty = true;
+      notifyChanged(changedKeys);
+      notifyCompendiumAvailability();
     },
     subscribe(fieldKey, update) {
       const group = listeners.get(fieldKey) ?? /* @__PURE__ */ new Set();
@@ -28219,15 +28268,15 @@ function createSelectionEditorDom(field, rawValue, language, onChange) {
         amount.setAttribute("aria-label", pt ? `N\xFAmero para ${pick.option}` : `Number for ${pick.option}`);
         const written = amount.value;
         const commitNumber = () => {
-          const text4 = amount.value.trim();
-          if (!text4) {
+          const text5 = amount.value.trim();
+          if (!text5) {
             picks[index] = {
               option: pick.option,
               ...pick.custom ? { custom: true } : {},
               unit: pick.unit ?? (typeof field.unit === "string" ? field.unit.trim() : "")
             };
           } else {
-            const parsed = Number(text4.replace(/[−–]/g, "-"));
+            const parsed = Number(text5.replace(/[−–]/g, "-"));
             if (!Number.isFinite(parsed)) {
               amount.value = written;
               return;
@@ -28537,7 +28586,7 @@ function createInlineTextFieldValue(app, markdownComponent, sourcePath, field, s
   const redraw = () => {
     display.replaceChildren();
     const raw = sample[field.key];
-    const text4 = field.type === "choice" ? selectionFieldValueText(field, raw) : inlineTextFieldDraftValue(raw);
+    const text5 = field.type === "choice" ? selectionFieldValueText(field, raw) : inlineTextFieldDraftValue(raw);
     if (formulaBackedDice) {
       const formula = runtime?.diceFormula(field, sample) ?? "";
       display.classList.toggle("is-unresolved-dice-formula", !formula);
@@ -28549,9 +28598,9 @@ function createInlineTextFieldValue(app, markdownComponent, sourcePath, field, s
         display.textContent = "\u2014";
         display.title = runtime?.language === "pt-BR" ? "N\xE3o foi poss\xEDvel resolver a f\xF3rmula. Verifique os Fields referenciados e suas op\xE7\xF5es de Checkboxes/Selection." : "Could not resolve this formula. Check its referenced Fields and their Checkboxes/Selection options.";
       }
-    } else if (field.type === "markdown" && text4) renderAtlasMarkdown(app, markdownComponent, sourcePath, display, text4);
-    else if (field.type === "dice") appendForgeStatblockDiceFieldDisplay(display, field, text4 || "\u2014");
-    else display.textContent = text4 || "\u2014";
+    } else if (field.type === "markdown" && text5) renderAtlasMarkdown(app, markdownComponent, sourcePath, display, text5);
+    else if (field.type === "dice") appendForgeStatblockDiceFieldDisplay(display, field, text5 || "\u2014");
+    else display.textContent = text5 || "\u2014";
   };
   redraw();
   if (field.type === "choice" && runtime?.canEdit && usesAtlasSelectionEditor(field)) {
@@ -28727,10 +28776,10 @@ function visibleFieldBlockLabel(block, explicitLabel, field, key, fallbackToFiel
   return isBlockLabelHidden(block) ? "" : fieldBlockLabel(explicitLabel, field, key, fallbackToFieldLabel, fallbackToKeyWhenFieldIsMissing);
 }
 function withUnit(value, field) {
-  const text4 = readablePreviewValue(value);
-  if (!text4) return "\u2014";
+  const text5 = readablePreviewValue(value);
+  if (!text5) return "\u2014";
   const unit = typeof field?.unit === "string" ? field.unit.trim() : "";
-  return unit ? `${text4} ${unit}` : text4;
+  return unit ? `${text5} ${unit}` : text5;
 }
 var markdownRenderVersions = /* @__PURE__ */ new WeakMap();
 function renderAtlasMarkdown(app, component, sourcePath, target, value) {
@@ -30371,16 +30420,16 @@ function createInlineListFieldValue(field, sample, runtime, look, display, layou
           let chip = previous.get(key);
           if (!chip) {
             chip = element6(isComma ? "span" : "li", `statblock-forge__inline-list-editor-item${isChips ? " is-chip" : ""}`);
-            const text5 = element6("span", "statblock-forge__inline-list-editor-item-text");
+            const text6 = element6("span", "statblock-forge__inline-list-editor-item-text");
             const remove2 = element6("button", "atlas-sb-pane-chip__remove statblock-forge__inline-list-remove", "\xD7");
             remove2.type = "button";
             remove2.dataset.noBlockEdit = "true";
-            chip.append(text5, remove2);
+            chip.append(text6, remove2);
           }
           chip.dataset.chipKey = key;
-          const text4 = chip.querySelector(".statblock-forge__inline-list-editor-item-text");
+          const text5 = chip.querySelector(".statblock-forge__inline-list-editor-item-text");
           const remove = chip.querySelector(".statblock-forge__inline-list-remove");
-          if (text4) text4.textContent = item;
+          if (text5) text5.textContent = item;
           if (remove) {
             remove.dataset.removeIndex = String(index);
             remove.setAttribute("aria-label", runtime.language === "pt-BR" ? `Remover ${item}` : `Remove ${item}`);
@@ -31671,9 +31720,9 @@ function renderEntries(block, field, sample, layout, interactiveCounters = false
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('button, input, textarea, select, a, [contenteditable="true"], .statblock-forge__dice-link, .atlas-dice-link')) return;
       const name = target?.closest('[data-entry-part="name"]');
-      const text4 = target?.closest('[data-entry-part="text"]');
+      const text5 = target?.closest('[data-entry-part="text"]');
       const extra = target?.closest("[data-entry-extra]");
-      const focus = name ? { kind: "name" } : text4 ? { kind: "text" } : extra ? { kind: "extra", key: extra.dataset.entryExtra } : { kind: "name" };
+      const focus = name ? { kind: "name" } : text5 ? { kind: "text" } : extra ? { kind: "extra", key: extra.dataset.entryExtra } : { kind: "name" };
       openRowEditor(row, Number(row.dataset.entryIndex ?? entryIndex), focus);
     });
     row.addEventListener("keydown", (event) => {
@@ -32830,9 +32879,9 @@ function renderGroupsDisplay(block, field, sample, fields, language = "en", canE
     wrapper.append(markForgeUiText(element6("span", "statblock-forge__hint", emptyText), emptyText));
     return wrapper;
   }
-  const appendGroupValue = (list2, text4, level) => {
-    const names = splitInlineListText(text4);
-    const visibleNames = names.length > 0 ? names : [text4];
+  const appendGroupValue = (list2, text5, level) => {
+    const names = splitInlineListText(text5);
+    const visibleNames = names.length > 0 ? names : [text5];
     for (const valueName of visibleNames) {
       const item = element6("li", "statblock-forge__preview-spell-item");
       item.dataset.rollName = valueName;
@@ -32915,13 +32964,13 @@ function renderGroups(block, field, sample, fields, layout, language = "en", run
   };
   const pt = language === "pt-BR";
   const defaultLevel = pt ? "Geral" : "General";
-  const buttonText = (node2, text4) => {
-    node2.textContent = text4;
+  const buttonText = (node2, text5) => {
+    node2.textContent = text5;
     node2.dataset.noBlockEdit = "true";
     node2.type = "button";
     return node2;
   };
-  const makeEditorLabel = (text4) => markForgeUiText(element6("span", "statblock-forge__spell-editor-label", text4), text4);
+  const makeEditorLabel = (text5) => markForgeUiText(element6("span", "statblock-forge__spell-editor-label", text5), text5);
   registerInlineSlotEditor(slot.slot, field.key, () => {
     if (!display.isConnected) return null;
     let groups = inlineSpellGroupsDraftValue(sample[field.key]);
@@ -34338,6 +34387,7 @@ function renderStatblock(options) {
     template,
     layout
   );
+  options.onNumericRuntimeReady?.(numericRuntime);
   const lookupData = createForgeLookupDataView(
     data,
     template.fields,
@@ -35759,14 +35809,14 @@ function renderTemplateCanvasToolbar(options) {
 }
 
 // src/views/jsonEditorSearch.ts
-function findJsonTextMatches(text4, query) {
+function findJsonTextMatches(text5, query) {
   const normalizedQuery = query.trim();
   if (!normalizedQuery) return [];
   const escapedQuery = normalizedQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const matcher = new RegExp(escapedQuery, "giu");
   const matches = [];
   let match;
-  while ((match = matcher.exec(text4)) !== null) {
+  while ((match = matcher.exec(text5)) !== null) {
     matches.push({ index: match.index, length: match[0].length });
     if (match[0].length === 0) matcher.lastIndex += 1;
   }
@@ -36144,8 +36194,8 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
     this.collapsedCanvasSectionIds.clear();
     this.collapsedRecoveryButtonIds.clear();
     if (file) {
-      const text4 = await this.app.vault.cachedRead(file);
-      const parsed = parseTemplateFileText(text4, file.extension);
+      const text5 = await this.app.vault.cachedRead(file);
+      const parsed = parseTemplateFileText(text5, file.extension);
       this.template = parsed.template;
       this.warnings = [...parsed.warnings];
       const duplicateTemplateIds = (await createTemplateVaultStorage(this.app).listTemplateIds()).filter((entry) => entry.id.toLowerCase() === parsed.template.id.toLowerCase() && entry.path !== file.path);
@@ -36154,7 +36204,7 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
       }
       this.canOverwriteCurrentFile = parsed.canOverwrite;
       this.displayName = file.basename;
-      this.originalText = text4;
+      this.originalText = text5;
       this.layout = parsed.layout ?? await this.loadLayout(parsed.template);
     } else {
       this.displayName = "New Template";
@@ -36546,7 +36596,130 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
           form.append(labeledControl(`${part.label} (${pt ? "m\xE1x." : "max"} ${max})`, input));
         } else {
           const value = entryDraft.parts[part.key] ?? "";
-          const input = part.type === "text" || part.type === "list" ? textareaInput(value, part.label, part.type === "list" ? 2 : 3) : inputText(value, part.label);
+          let input;
+          if (part.type === "choice" && Array.isArray(part.options) && part.options.some((option) => typeof option === "string" && option.trim())) {
+            const options = [];
+            const seenOptionKeys = /* @__PURE__ */ new Set();
+            for (const rawOption of part.options) {
+              if (typeof rawOption !== "string") continue;
+              const option = rawOption.trim();
+              const optionKey = option.toLocaleLowerCase();
+              if (!option || seenOptionKeys.has(optionKey)) continue;
+              seenOptionKeys.add(optionKey);
+              options.push(option);
+            }
+            if (part.several === true) {
+              const selectedValues2 = normalizeAbilityPartChoiceValues(value);
+              const selectedKeys2 = new Set(selectedValues2.map((item) => item.toLocaleLowerCase()));
+              const configuredKeys2 = new Set(options.map((option) => option.toLocaleLowerCase()));
+              const legacyValues2 = selectedValues2.filter((item) => !configuredKeys2.has(item.toLocaleLowerCase()));
+              const optionValues = [...legacyValues2, ...options];
+              const valueInput = el("input", "statblock-forge__compendium-choice-value");
+              valueInput.type = "hidden";
+              valueInput.value = serializeAbilityPartChoiceValues(selectedValues2);
+              input = valueInput;
+              const multiControl = el("div", "statblock-forge__compendium-choice-multi");
+              multiControl.setAttribute("role", "group");
+              multiControl.setAttribute("aria-label", part.label);
+              const toolbar = el("div", "statblock-forge__compendium-choice-toolbar");
+              const selectionCount = el("span", "statblock-forge__compendium-choice-count");
+              const clearButton = button(pt ? "Limpar" : "Clear", () => {
+                selectedValues2.splice(0, selectedValues2.length);
+                for (const checkbox of optionCheckboxes.values()) checkbox.checked = false;
+                syncChoiceSelection();
+              }, true);
+              clearButton.classList.add("statblock-forge__compendium-choice-clear");
+              toolbar.append(selectionCount, clearButton);
+              multiControl.append(toolbar);
+              const selectedOptions = el("div", "statblock-forge__compendium-choice-selected");
+              multiControl.append(selectedOptions);
+              const search = inputText("", pt ? "Filtrar op\xE7\xF5es..." : "Filter options...");
+              search.classList.add("statblock-forge__compendium-choice-search");
+              search.setAttribute("aria-label", pt ? `Filtrar ${part.label}` : `Filter ${part.label}`);
+              if (optionValues.length > 5) multiControl.append(search);
+              const optionList = el("div", "statblock-forge__compendium-choice-options");
+              optionList.setAttribute("role", "group");
+              const optionCheckboxes = /* @__PURE__ */ new Map();
+              const optionRows = [];
+              const syncChoiceSelection = () => {
+                valueInput.value = serializeAbilityPartChoiceValues(selectedValues2);
+                selectionCount.textContent = pt ? `${selectedValues2.length} ${selectedValues2.length === 1 ? "op\xE7\xE3o selecionada" : "op\xE7\xF5es selecionadas"}` : `${selectedValues2.length} ${selectedValues2.length === 1 ? "option selected" : "options selected"}`;
+                clearButton.disabled = selectedValues2.length === 0;
+                selectedOptions.replaceChildren();
+                if (selectedValues2.length === 0) {
+                  selectedOptions.append(el("span", "statblock-forge__compendium-choice-empty", pt ? "Nenhuma op\xE7\xE3o selecionada." : "No options selected."));
+                } else {
+                  for (const selectedValue of selectedValues2) {
+                    const chip = el("span", "statblock-forge__compendium-choice-chip");
+                    chip.append(el("span", "", selectedValue));
+                    const remove = button("\xD7", () => {
+                      const key = selectedValue.toLocaleLowerCase();
+                      const checkbox = optionCheckboxes.get(key);
+                      if (checkbox) checkbox.checked = false;
+                      const next = toggleAbilityPartChoiceValue(selectedValues2, selectedValue, false);
+                      selectedValues2.splice(0, selectedValues2.length, ...next);
+                      syncChoiceSelection();
+                    }, true);
+                    remove.classList.add("statblock-forge__compendium-choice-chip-remove");
+                    remove.setAttribute("aria-label", pt ? `Remover ${selectedValue}` : `Remove ${selectedValue}`);
+                    chip.append(remove);
+                    selectedOptions.append(chip);
+                  }
+                }
+              };
+              for (const optionValue of optionValues) {
+                const optionKey = optionValue.toLocaleLowerCase();
+                const row = el("label", "statblock-forge__compendium-choice-option");
+                const checkbox = checkboxInput(selectedKeys2.has(optionKey), (checked) => {
+                  const next = toggleAbilityPartChoiceValue(selectedValues2, optionValue, checked);
+                  selectedValues2.splice(0, selectedValues2.length, ...next);
+                  syncChoiceSelection();
+                });
+                checkbox.setAttribute("aria-label", optionValue);
+                const optionLabel = legacyValues2.some((legacy) => legacy.toLocaleLowerCase() === optionKey) ? `${optionValue} (${pt ? "valor atual" : "current value"})` : optionValue;
+                row.append(checkbox, el("span", "", optionLabel));
+                optionList.append(row);
+                optionCheckboxes.set(optionKey, checkbox);
+                optionRows.push({ element: row, value: optionValue });
+              }
+              search.addEventListener("input", () => {
+                const query = search.value.trim().toLocaleLowerCase();
+                for (const row of optionRows) row.element.hidden = !row.value.toLocaleLowerCase().includes(query);
+              });
+              multiControl.append(optionList);
+              syncChoiceSelection();
+              const control2 = el("div", "statblock-forge__control statblock-forge__compendium-multi-choice-control");
+              control2.append(el("span", "statblock-forge__control-label", part.label), multiControl, valueInput);
+              entryInputs.push({ key: part.key, input });
+              form.append(control2);
+              continue;
+            }
+            const selectedValues = splitAbilityPartListText(value);
+            const selected = selectedValues.slice(0, 1);
+            const selectedKeys = new Set(selected.map((item) => item.toLocaleLowerCase()));
+            const configuredKeys = new Set(options.map((option) => option.toLocaleLowerCase()));
+            const legacyValues = selected.filter((item) => !configuredKeys.has(item.toLocaleLowerCase()));
+            const select = el("select", "statblock-forge__select statblock-forge__compendium-choice-select");
+            select.setAttribute("aria-label", part.label);
+            const placeholder = el("option", "", pt ? "\u2014 Selecione \u2014" : "\u2014 Select \u2014");
+            placeholder.value = "";
+            select.append(placeholder);
+            for (const legacyValue of legacyValues) {
+              const option = el("option", "", pt ? `${legacyValue} (valor atual)` : `${legacyValue} (current value)`);
+              option.value = legacyValue;
+              option.selected = true;
+              select.append(option);
+            }
+            for (const optionValue of options) {
+              const option = el("option", "", optionValue);
+              option.value = optionValue;
+              option.selected = selectedKeys.has(optionValue.toLocaleLowerCase());
+              select.append(option);
+            }
+            input = select;
+          } else {
+            input = part.type === "text" || part.type === "list" ? textareaInput(value, part.label, part.type === "list" ? 2 : 3) : inputText(value, part.label);
+          }
           entryInputs.push({ key: part.key, input });
           const control = labeledControl(part.label, input);
           if (part.type === "tags") {
@@ -37464,9 +37637,9 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
     const stored = [];
     for (const path of files) {
       try {
-        const text4 = await this.app.vault.adapter.read(path);
-        if (text4.length > 64 * 1024) continue;
-        const option = readDiceSetOption(JSON.parse(text4), path);
+        const text5 = await this.app.vault.adapter.read(path);
+        if (text5.length > 64 * 1024) continue;
+        const option = readDiceSetOption(JSON.parse(text5), path);
         if (option) stored.push(option);
       } catch {
       }
@@ -37746,13 +37919,13 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
         const actionCard = el("div", "statblock-forge__recovery-action");
         const actionName = inputText(action.name, "Action name");
         actionName.addEventListener("change", () => updateChoice({ ...choice, actions: choice.actions.map((item) => item.id === action.id ? { ...item, name: actionName.value.trim() } : item) }));
-        const text4 = inputText(action.text ?? "", "Optional player-facing description");
-        text4.addEventListener("change", () => updateChoice({ ...choice, actions: choice.actions.map((item) => item.id === action.id ? { ...item, text: text4.value } : item) }));
+        const text5 = inputText(action.text ?? "", "Optional player-facing description");
+        text5.addEventListener("change", () => updateChoice({ ...choice, actions: choice.actions.map((item) => item.id === action.id ? { ...item, text: text5.value } : item) }));
         const actionHead = el("div", "statblock-forge__recovery-rule-head");
         const removeAction = button("Remove", () => this.confirmDelete(`action \u201C${action.name || `Action ${actionIndex + 1}`}\u201D`, () => updateChoice({ ...choice, actions: choice.actions.filter((item) => item.id !== action.id) })), true);
         removeAction.classList.add("is-danger", "statblock-forge__recovery-delete-button");
         actionHead.append(el("strong", "", `Action ${actionIndex + 1}`), removeAction);
-        actionCard.append(actionHead, labeledControl("Name", actionName), labeledControl("Description", text4));
+        actionCard.append(actionHead, labeledControl("Name", actionName), labeledControl("Description", text5));
         actionCard.append(toggleControl("May be taken for another character", action.forOthers === true, (checked) => {
           const next = { ...action };
           if (checked) next.forOthers = true;
@@ -39374,9 +39547,9 @@ var TemplateEditorView = class _TemplateEditorView extends import_obsidian13.Fil
 
 // src/views/StatblockCreationModal.ts
 var import_obsidian14 = require("obsidian");
-function element7(tag, text4) {
+function element7(tag, text5) {
   const node2 = document.createElement(tag);
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
 var StatblockCreationModal = class extends import_obsidian14.Modal {
@@ -39691,7 +39864,7 @@ function emptySnapshot(status) {
     invalidTokenCount: 0
   };
 }
-function readAtlasTokenState(atlasStore, tokenAssets = []) {
+function readAtlasTokenState(atlasStore, tokenAssets2 = []) {
   if (typeof readMember3(atlasStore, "getState") !== "function") {
     return emptySnapshot("store-unavailable");
   }
@@ -39714,7 +39887,7 @@ function readAtlasTokenState(atlasStore, tokenAssets = []) {
   const tokensById = /* @__PURE__ */ new Map();
   if (tokensAvailable) {
     for (const [id, rawToken] of Object.entries(rawTokens)) {
-      const token = readToken(id, rawToken, tokenAssets);
+      const token = readToken(id, rawToken, tokenAssets2);
       if (token === null) {
         invalidTokenCount += 1;
         continue;
@@ -39742,18 +39915,18 @@ function readAtlasTokenState(atlasStore, tokenAssets = []) {
   };
 }
 function readAtlasTokenStateFromContext(context) {
-  let tokenAssets = [];
+  let tokenAssets2 = [];
   const loadedTokenAssets = readMember3(context.assetService, "loadedTokenAssets");
   if (typeof loadedTokenAssets === "function") {
     try {
       const result = loadedTokenAssets.call(context.assetService);
       if (Array.isArray(result)) {
-        tokenAssets = result.filter((asset) => isRecord20(asset) && typeof readMember3(asset, "id") === "string" && (readMember3(asset, "type") === void 0 || readMember3(asset, "type") === "token"));
+        tokenAssets2 = result.filter((asset) => isRecord20(asset) && typeof readMember3(asset, "id") === "string" && (readMember3(asset, "type") === void 0 || readMember3(asset, "type") === "token"));
       }
     } catch {
     }
   }
-  return readAtlasTokenState(context.atlasStore, tokenAssets);
+  return readAtlasTokenState(context.atlasStore, tokenAssets2);
 }
 
 // src/atlas/atlasStatblockTokenImageModel.ts
@@ -40700,20 +40873,20 @@ function lookupValue(template, data, path) {
   }
   return nestedValue(data, path);
 }
-function referenceAt(text4, at) {
-  if (text4[at] === "{") {
-    const close = text4.indexOf("}", at + 1);
+function referenceAt(text5, at) {
+  if (text5[at] === "{") {
+    const close = text5.indexOf("}", at + 1);
     if (close < 0) return null;
-    const path = text4.slice(at + 1, close);
+    const path = text5.slice(at + 1, close);
     return /^[A-Za-z_](?:[\w-]*\w)?(?:\.\w(?:[\w-]*\w)?)*$/.test(path) ? { path, end: close + 1, explicit: true } : null;
   }
-  if (text4[at] !== "@") return null;
+  if (text5[at] !== "@") return null;
   REFERENCE2.lastIndex = at;
-  const match = REFERENCE2.exec(text4);
+  const match = REFERENCE2.exec(text5);
   return match?.[1] ? { path: match[1], end: REFERENCE2.lastIndex, explicit: false } : null;
 }
-function readReference(text4, at, lookup) {
-  const parsed = referenceAt(text4, at);
+function readReference(text5, at, lookup) {
+  const parsed = referenceAt(text5, at);
   if (parsed === null) return null;
   const { path, end, explicit } = parsed;
   const start = at + 1;
@@ -40724,7 +40897,7 @@ function readReference(text4, at, lookup) {
     const field = path.slice(0, split);
     if (field.endsWith(".") || field.endsWith("-")) continue;
     const after = path[split];
-    const boundary = after === "-" || (after === "d" || after === "D") && DICE_AFTER.test(text4.slice(start + split));
+    const boundary = after === "-" || (after === "d" || after === "D") && DICE_AFTER.test(text5.slice(start + split));
     if (!boundary) continue;
     const value = lookup(field);
     if (value !== void 0) return { field, value, end: start + split };
@@ -40732,20 +40905,20 @@ function readReference(text4, at, lookup) {
   return { missing: path, end };
 }
 function substitute(formula, lookup) {
-  let text4 = "";
+  let text5 = "";
   let cursor = 0;
   while (cursor < formula.length) {
     const character = formula[cursor];
     if (character === "[") {
       const close = formula.indexOf("]", cursor);
       const end = close < 0 ? formula.length : close + 1;
-      text4 += formula.slice(cursor, end);
+      text5 += formula.slice(cursor, end);
       cursor = end;
       continue;
     }
     const reference = readReference(formula, cursor, lookup);
     if (reference === null) {
-      text4 += character;
+      text5 += character;
       cursor += 1;
       continue;
     }
@@ -40757,17 +40930,17 @@ function substitute(formula, lookup) {
     if (count ? value < 0 || value > MAX_DICE_COUNT : Math.abs(value) > MAX_CONSTANT) {
       return { ok: false, problem: { kind: "limits" } };
     }
-    text4 += count ? String(value) : `(${value})`;
+    text5 += count ? String(value) : `(${value})`;
     cursor = reference.end + (count ? SPACES.exec(rest)[0].length : 0);
   }
-  return { ok: true, text: text4 };
+  return { ok: true, text: text5 };
 }
-function checkedFormula(text4) {
-  const parsed = parseFormula(text4);
+function checkedFormula(text5) {
+  const parsed = parseFormula(text5);
   if (!parsed.ok) {
     return { ok: false, problem: { kind: LIMIT_CODES.has(parsed.code) ? "limits" : "syntax" } };
   }
-  return { ok: true, formula: text4, parsed, dice: parsed.terms.some((term) => term.kind === "dice") };
+  return { ok: true, formula: text5, parsed, dice: parsed.terms.some((term) => term.kind === "dice") };
 }
 function fillRestFormula(formula, template, data) {
   const formulaData = { ...data };
@@ -40791,11 +40964,11 @@ function termTexts(formula) {
   }
   return texts;
 }
-function scaledTerm(term, text4, units) {
-  if (term.kind === "dice") return `${term.count * units}${text4.replace(/^\d*/, "")}`;
-  const label = text4.replace(/^\d+/, "");
+function scaledTerm(term, text5, units) {
+  if (term.kind === "dice") return `${term.count * units}${text5.replace(/^\d*/, "")}`;
+  const label = text5.replace(/^\d+/, "");
   const value = term.value * units;
-  return value <= MAX_CONSTANT ? `${value}${label}` : `${units}*${text4}`;
+  return value <= MAX_CONSTANT ? `${value}${label}` : `${units}*${text5}`;
 }
 function scaledSum(unit, units) {
   const { terms, linear } = unit.parsed;
@@ -41374,10 +41547,10 @@ function restChoicePicks(choices, draft, order) {
 }
 
 // src/views/ForgeRestChooser.ts
-function element8(tag, className, text4) {
+function element8(tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
 function openForgeRestChooser(anchor, rest, template, data, language, onConfirm, collectionResources = []) {
@@ -41417,9 +41590,9 @@ function openForgeRestChooser(anchor, rest, template, data, language, onConfirm,
     for (const option of options) {
       if (!spendValues.has(option.ref)) spendValues.set(option.ref, 0);
       const row = element8("div", "statblock-forge__rest-spend-row");
-      const text4 = element8("div", "statblock-forge__rest-spend-text");
-      text4.append(element8("strong", "", option.label));
-      text4.append(element8("small", "", label(`+${option.each} per unit`, `+${option.each} por unidade`)));
+      const text5 = element8("div", "statblock-forge__rest-spend-text");
+      text5.append(element8("strong", "", option.label));
+      text5.append(element8("small", "", label(`+${option.each} per unit`, `+${option.each} por unidade`)));
       const stepper = element8("div", "statblock-forge__rest-spend-stepper");
       const count = spendValues.get(option.ref) ?? 0;
       const minus = element8("button", "statblock-forge__rest-stepper-button", "\u2212");
@@ -41439,7 +41612,7 @@ function openForgeRestChooser(anchor, rest, template, data, language, onConfirm,
       minus.addEventListener("click", () => update(count - 1));
       plus.addEventListener("click", () => update(count + 1));
       stepper.append(minus, value, plus);
-      row.append(text4, stepper);
+      row.append(text5, stepper);
       spendsList.append(row);
     }
   };
@@ -41524,9 +41697,9 @@ function openForgeRestChooser(anchor, rest, template, data, language, onConfirm,
     const actions = element8("div", "statblock-forge__rest-choice-actions");
     for (const action of choice.actions) {
       const row = element8("div", "statblock-forge__rest-choice-action");
-      const text4 = element8("div", "statblock-forge__rest-choice-action-text");
-      text4.append(element8("strong", "", action.name));
-      if (action.text?.trim()) text4.append(element8("span", "", action.text));
+      const text5 = element8("div", "statblock-forge__rest-choice-action-text");
+      text5.append(element8("strong", "", action.name));
+      if (action.text?.trim()) text5.append(element8("span", "", action.text));
       let forSelect;
       if (action.forOthers === true) {
         const forLabel = element8("label", "statblock-forge__rest-choice-for-label");
@@ -41546,7 +41719,7 @@ function openForgeRestChooser(anchor, rest, template, data, language, onConfirm,
           renderSpends();
         });
         forLabel.append(forSelect);
-        text4.append(forLabel);
+        text5.append(forLabel);
       }
       const control = element8("div", "statblock-forge__rest-choice-action-control");
       if (choice.repeat === true) {
@@ -41575,7 +41748,7 @@ function openForgeRestChooser(anchor, rest, template, data, language, onConfirm,
         rows.push({ input, forSelect });
         controlsByChoice.set(choice.id, rows);
       }
-      row.append(text4, control);
+      row.append(text5, control);
       actions.append(row);
     }
     section2.append(actions);
@@ -41747,10 +41920,10 @@ async function runRestNotePersistenceWithAtlasRollback(persistNote, rollbackAtla
 
 // src/views/RestResultModal.ts
 var import_obsidian15 = require("obsidian");
-function element9(tag, className, text4) {
+function element9(tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
 var RestResultModal = class extends import_obsidian15.Modal {
@@ -42319,10 +42492,10 @@ function atlasTokenLinkInspectionMessage(inspection, language) {
       return void 0;
   }
 }
-function el2(tag, className, text4) {
+function el2(tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
 function stableValue2(value) {
@@ -44392,10 +44565,10 @@ var ForgeTemplateLinkMaintenance = class {
 };
 
 // src/views/TemplateDeletionModal.ts
-function element10(tag, className, text4) {
+function element10(tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
 var TemplateDeletionModal = class extends import_obsidian20.Modal {
@@ -44498,10 +44671,10 @@ var TemplateDeletionModal = class extends import_obsidian20.Modal {
 
 // src/views/TemplateBackupManagerModal.ts
 var import_obsidian21 = require("obsidian");
-function element11(tag, className, text4) {
+function element11(tag, className, text5) {
   const node2 = document.createElement(tag);
   if (className) node2.className = className;
-  if (text4 !== void 0) node2.textContent = text4;
+  if (text5 !== void 0) node2.textContent = text5;
   return node2;
 }
 var TemplateBackupManagerModal = class extends import_obsidian21.Modal {
@@ -44671,10 +44844,10 @@ function createInitialStatblockData(template, statblockName, useSampleValues = f
 }
 
 // src/templates/forgeLayoutSidecar.ts
-function inspectForgeLayoutSidecarText(text4, template) {
+function inspectForgeLayoutSidecarText(text5, template) {
   let parsed;
   try {
-    parsed = JSON.parse(text4);
+    parsed = JSON.parse(text5);
   } catch {
     return { status: "invalid-json", message: "O sidecar de layout n\xE3o cont\xE9m JSON v\xE1lido." };
   }
@@ -44693,7 +44866,7 @@ function inspectForgeLayoutSidecarText(text4, template) {
   if (!isRecord4(parsed.blocks)) {
     return { status: "invalid-block-map", message: "O sidecar n\xE3o cont\xE9m um mapa v\xE1lido de metadados dos blocos." };
   }
-  return { status: "valid", layout: parseForgeLayout(text4, template) };
+  return { status: "valid", layout: parseForgeLayout(text5, template) };
 }
 function resolveAtlasTemplateLayoutForForgeCopy(template, embeddedLayout, sidecarText) {
   if (embeddedLayout) return { layout: embeddedLayout, source: "embedded" };
@@ -44822,6 +44995,126 @@ async function openForgeStatblockNoteForEditing(app, file, opener) {
 
 // src/atlas/atlasForgePreviewRenderer.ts
 var import_obsidian22 = require("obsidian");
+
+// src/atlas/forgeDMScreenResourceModel.ts
+var FORGE_DMSCREEN_PRIVATE_RESOURCE_PREFIX = "__forge__:";
+function forgeDMScreenPrivateResourceKey(fieldKey) {
+  return `${FORGE_DMSCREEN_PRIVATE_RESOURCE_PREFIX}${encodeURIComponent(fieldKey)}`;
+}
+function isRecord22(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function finiteNumber3(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+function resourceValue(value) {
+  if (!isRecord22(value)) return null;
+  const current = finiteNumber3(value.current);
+  const max = finiteNumber3(value.max);
+  if (current === null || max === null || max < 0) return null;
+  return { current: Math.max(0, Math.min(max, current)), max };
+}
+function numericFieldValue2(template, data, field) {
+  const tableReferences = tableCellReferenceIndex(template.layout.blocks);
+  return calculateNumericFieldValue(field, data, (formula, sample, slotValue, selfFieldKey) => evaluatePreviewFormula(
+    formula,
+    sample,
+    slotValue,
+    template.fields,
+    tableReferences,
+    data,
+    selfFieldKey
+  ));
+}
+function initialCurrentValue(template, data, field, max, counts2, selfTracked) {
+  const value = selfTracked ? forgeTrackedResourceCurrent(data, field.key, max, counts2) : numericFieldValue2(template, data, field);
+  const fallback = counts2 === "down" ? max : 0;
+  return Math.max(0, Math.min(max, value ?? fallback));
+}
+function findAtlasResource(field, maxField, definitions, usedKeys) {
+  const available = definitions.filter((candidate) => !usedKeys.has(candidate.key));
+  return available.find((candidate) => candidate.key === maxField.key) ?? available.find((candidate) => atlasResourceReadsForgeField(candidate, maxField)) ?? available.find((candidate) => candidate.key === field.key) ?? available.find((candidate) => atlasResourceReadsForgeField(candidate, field));
+}
+function projectForgeDMScreenTokenResources(template, sourceData, definitions, tokenResources2) {
+  const tracked = forgeTrackedResourceDefinitions(template);
+  const usedResourceKeys = /* @__PURE__ */ new Set();
+  const data = { ...sourceData };
+  const currentValues = isRecord22(data[FORGE_RESOURCE_VALUES_KEY]) ? { ...data[FORGE_RESOURCE_VALUES_KEY] } : {};
+  const bindings = [];
+  const values = {};
+  for (const definition of tracked) {
+    const { field, maxField, counts: counts2 } = definition;
+    const selfTracked = maxField.key === field.key;
+    const atlasResource = findAtlasResource(field, maxField, definitions, usedResourceKeys);
+    if (atlasResource) usedResourceKeys.add(atlasResource.key);
+    const resourceKey = forgeDMScreenPrivateResourceKey(field.key);
+    const maxValue = numericFieldValue2(template, sourceData, maxField);
+    if (maxValue === null || maxValue < 0) continue;
+    const max = Math.max(0, maxValue);
+    const held = resourceValue(tokenResources2[resourceKey]) ?? (atlasResource ? resourceValue(tokenResources2[atlasResource.key]) : null);
+    const value = {
+      current: held ? Math.max(0, Math.min(max, held.current)) : initialCurrentValue(template, sourceData, field, max, counts2, selfTracked),
+      // The Template owns the maximum. A selected token may only override its
+      // current value; a shared max change clamps each token independently.
+      max
+    };
+    values[resourceKey] = value;
+    bindings.push({
+      fieldKey: field.key,
+      resourceKey,
+      ...atlasResource ? { atlasResourceKey: atlasResource.key } : {},
+      storage: selfTracked ? "resource-values" : "field-value"
+    });
+    if (selfTracked) currentValues[field.key] = value.current;
+    else {
+      delete currentValues[field.key];
+      data[field.key] = value.current;
+    }
+  }
+  if (Object.keys(currentValues).length > 0) data[FORGE_RESOURCE_VALUES_KEY] = currentValues;
+  else delete data[FORGE_RESOURCE_VALUES_KEY];
+  return { data, bindings, values };
+}
+function splitForgeDMScreenResourceChanges(changes, bindings, currentValues) {
+  const statblockValues = { ...changes };
+  const tokenValues = {};
+  const selfTracked = bindings.filter((binding) => binding.storage === "resource-values");
+  const rawResourceValues = changes[FORGE_RESOURCE_VALUES_KEY];
+  if (isRecord22(rawResourceValues)) {
+    const remaining = { ...rawResourceValues };
+    for (const binding of selfTracked) {
+      const current = remaining[binding.fieldKey];
+      const previous = currentValues[binding.resourceKey];
+      if (typeof current !== "number" || !Number.isFinite(current) || !previous) continue;
+      tokenValues[binding.resourceKey] = {
+        current: Math.max(0, Math.min(previous.max, current)),
+        max: previous.max
+      };
+      if (binding.atlasResourceKey) tokenValues[binding.atlasResourceKey] = tokenValues[binding.resourceKey];
+      delete remaining[binding.fieldKey];
+    }
+    if (Object.keys(remaining).length > 0) statblockValues[FORGE_RESOURCE_VALUES_KEY] = remaining;
+    else delete statblockValues[FORGE_RESOURCE_VALUES_KEY];
+  }
+  for (const binding of bindings) {
+    if (binding.storage !== "field-value" || !Object.prototype.hasOwnProperty.call(statblockValues, binding.fieldKey)) continue;
+    const current = statblockValues[binding.fieldKey];
+    const previous = currentValues[binding.resourceKey];
+    if (typeof current !== "number" || !Number.isFinite(current) || !previous) continue;
+    tokenValues[binding.resourceKey] = {
+      current: Math.max(0, Math.min(previous.max, current)),
+      max: previous.max
+    };
+    if (binding.atlasResourceKey) tokenValues[binding.atlasResourceKey] = tokenValues[binding.resourceKey];
+    delete statblockValues[binding.fieldKey];
+  }
+  return { tokenValues, statblockValues };
+}
 
 // src/atlas/forgeStatblockPickerModel.ts
 function normalizePickerText(value) {
@@ -44963,6 +45256,12 @@ function createForgePreviewRenderer(app, plugin) {
       let diceCleanup = null;
       let drawSequence = 0;
       let saveQueue = Promise.resolve();
+      let activeResolved = null;
+      let activeSharedData = null;
+      let activeData = null;
+      let activeResourceProjection = null;
+      let activeExternalRuntime = null;
+      let activeUsesTokenImageFallback = false;
       let activeContext = context;
       const clear = () => {
         diceCleanup?.();
@@ -44974,14 +45273,53 @@ function createForgePreviewRenderer(app, plugin) {
         activeContext.container.replaceChildren();
         delete activeContext.container.dataset.forgeSheetWidth;
         activeContext.container.style.removeProperty("--statblock-forge-sheet-width");
-        const previewWindow = activeContext.container.closest(".atlas-statblock-preview-window");
+        const previewWindow = activeContext.container.closest(".statblock-forge__atlas-preview-window");
         previewWindow?.classList.remove("statblock-forge__atlas-width-preview");
         previewWindow?.style.removeProperty("--statblock-forge-sheet-width");
+      };
+      const updateProjectionFromTokenResources = (values) => {
+        if (!activeResolved || !activeSharedData || !activeData || !activeExternalRuntime || !activeResourceProjection) return false;
+        const definitions = activeContext.tokenResources?.definitions ?? [];
+        const nextProjection = projectForgeDMScreenTokenResources(
+          activeResolved.template,
+          activeSharedData,
+          definitions,
+          values
+        );
+        const externalValues = {};
+        for (const binding of nextProjection.bindings) {
+          if (binding.storage === "resource-values") {
+            externalValues[FORGE_RESOURCE_VALUES_KEY] = nextProjection.data[FORGE_RESOURCE_VALUES_KEY] ?? {};
+          } else {
+            externalValues[binding.fieldKey] = nextProjection.data[binding.fieldKey];
+          }
+        }
+        activeExternalRuntime.setExternalValues(externalValues);
+        activeResourceProjection = { ...nextProjection, data: activeData };
+        return true;
+      };
+      const refreshDiceRollBinding = () => {
+        if (!renderedCard || !activeResolved) return;
+        diceCleanup?.();
+        diceCleanup = attachForgeStatblockDiceRolling(renderedCard, {
+          app,
+          template: activeResolved.template,
+          statblockPath: activeResolved.note.path,
+          statblockName: activeResolved.basename,
+          language: normalizeForgeLanguage(plugin.settings.language),
+          ...activeContext.atlasViewId ? { atlasRollContext: {
+            viewId: activeContext.atlasViewId,
+            ...activeContext.token ? { tokenId: activeContext.token.tokenId, tokenImagePath: activeContext.token.imagePath } : {},
+            ...activeContext.atlasOriginContext ? { originContext: activeContext.atlasOriginContext } : {}
+          } } : {}
+        });
       };
       const draw = async () => {
         const sequence = ++drawSequence;
         const renderContext = activeContext;
-        clear();
+        let nextMarkdownComponent = null;
+        let nextRenderedCard = null;
+        let nextDiceCleanup = null;
         renderContext.container.classList.toggle(
           "statblock-forge__atlas-preview-mount",
           renderContext.variant === "preview"
@@ -44990,12 +45328,20 @@ function createForgePreviewRenderer(app, plugin) {
         if (disposed || renderContext.signal.aborted || sequence !== drawSequence) return;
         if (!resolved) {
           const message = plugin.settings.language === "pt-BR" ? "N\xE3o foi poss\xEDvel carregar esta ficha do Statblock Forge." : "This Statblock Forge sheet could not be loaded.";
-          renderContext.container.textContent = message;
+          if (!renderedCard) renderContext.container.textContent = message;
           return;
         }
-        const data = { ...resolved.data };
+        const sharedData = { ...resolved.data };
+        const resourceProjection = renderContext.tokenResources ? projectForgeDMScreenTokenResources(
+          resolved.template,
+          sharedData,
+          renderContext.tokenResources.definitions,
+          renderContext.tokenResources.values
+        ) : null;
+        const data = resourceProjection?.data ?? { ...resolved.data };
         const imageField = headerFieldForPart(resolved.template.fields, "image");
-        if (imageField && renderContext.token?.imagePath && (renderContext.preferTokenImage === true || !data[imageField.key])) {
+        const usesTokenImageFallback = Boolean(imageField && renderContext.token?.imagePath && (renderContext.preferTokenImage === true || !data[imageField.key]));
+        if (imageField && renderContext.token?.imagePath && usesTokenImageFallback) {
           data[imageField.key] = renderContext.token.imagePath;
         }
         const enqueueSave = (operation) => {
@@ -45007,36 +45353,75 @@ function createForgePreviewRenderer(app, plugin) {
           const detail = error instanceof Error ? error.message : String(error);
           new import_obsidian22.Notice(plugin.settings.language === "pt-BR" ? `Falha ao salvar a ficha: ${detail}` : `Could not save the statblock: ${detail}`, 7e3);
         };
-        const persistFieldValues = (values) => enqueueSave(async () => {
-          const sourceFile = app.vault.getAbstractFileByPath(resolved.note.path);
-          if (!(sourceFile instanceof import_obsidian22.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
-          const projected = projectForgeStatblockDataForLegacyNote(
-            resolved.template,
-            { ...data, ...values }
-          ).data;
-          await app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
-            for (const [fieldKey, value] of Object.entries(values)) {
-              if (value === void 0) delete frontmatter[fieldKey];
-              else frontmatter[fieldKey] = projected[fieldKey];
+        const persistFieldValues = (values) => {
+          const projectionAtChange = activeResourceProjection ?? resourceProjection;
+          const persistTokenResourcesAtChange = activeContext.tokenResources?.onChange;
+          const withPreservedTokenNamesAtChange = activeContext.withPreservedTokenNames;
+          const tokenIdAtChange = activeContext.token?.tokenId ?? null;
+          const resourceChanges = projectionAtChange ? splitForgeDMScreenResourceChanges(values, projectionAtChange.bindings, projectionAtChange.values) : { tokenValues: {}, statblockValues: { ...values } };
+          const sharedValues = resourceChanges.statblockValues;
+          const sharedDataAtChange = activeSharedData ?? sharedData;
+          return enqueueSave(async () => {
+            if (Object.keys(resourceChanges.tokenValues).length > 0) {
+              if (!persistTokenResourcesAtChange) {
+                throw new Error("N\xE3o foi poss\xEDvel salvar os Resources individuais deste token.");
+              }
+              await persistTokenResourcesAtChange(resourceChanges.tokenValues);
+              if (tokenIdAtChange && activeContext.token?.tokenId === tokenIdAtChange && activeResourceProjection) {
+                activeResourceProjection = {
+                  ...activeResourceProjection,
+                  values: { ...activeResourceProjection.values, ...resourceChanges.tokenValues }
+                };
+              }
             }
+            if (Object.keys(sharedValues).length > 0) {
+              const sourceFile = app.vault.getAbstractFileByPath(resolved.note.path);
+              if (!(sourceFile instanceof import_obsidian22.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
+              const projected = projectForgeStatblockDataForLegacyNote(
+                resolved.template,
+                { ...sharedDataAtChange, ...sharedValues }
+              ).data;
+              plugin.markForgeDMScreenLocalSourceWrite(sourceFile.path);
+              const writeFrontmatter = async () => {
+                await app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
+                  for (const [fieldKey, value] of Object.entries(sharedValues)) {
+                    if (value === void 0) delete frontmatter[fieldKey];
+                    else frontmatter[fieldKey] = projected[fieldKey];
+                  }
+                });
+              };
+              if (withPreservedTokenNamesAtChange) await withPreservedTokenNamesAtChange(writeFrontmatter);
+              else await writeFrontmatter();
+              if (activeSharedData === sharedDataAtChange || sharedDataAtChange === sharedData) {
+                for (const [fieldKey, value] of Object.entries(sharedValues)) {
+                  if (value === void 0) delete sharedDataAtChange[fieldKey];
+                  else sharedDataAtChange[fieldKey] = projected[fieldKey];
+                }
+              }
+            }
+          }).catch((error) => {
+            showSaveError(error);
+            throw error;
           });
-          for (const [fieldKey, value] of Object.entries(values)) {
-            if (value === void 0) delete data[fieldKey];
-            else data[fieldKey] = value;
-          }
-        }).catch((error) => {
-          showSaveError(error);
-          throw error;
-        });
+        };
         const persistFieldValue = (fieldKey, value) => persistFieldValues({ [fieldKey]: value });
         let imageFrames = { ...resolved.imageFrames };
-        const persistImageFrames = (nextFrames) => enqueueSave(async () => {
-          const sourceFile = app.vault.getAbstractFileByPath(resolved.note.path);
-          if (!(sourceFile instanceof import_obsidian22.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
-          await app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
-            frontmatter[FORGE_STATBLOCK_IMAGE_FRAMES_KEY] = nextFrames;
+        let nextExternalRuntime = null;
+        const persistImageFrames = (nextFrames) => {
+          const withPreservedTokenNamesAtChange = activeContext.withPreservedTokenNames;
+          return enqueueSave(async () => {
+            const sourceFile = app.vault.getAbstractFileByPath(resolved.note.path);
+            if (!(sourceFile instanceof import_obsidian22.TFile)) throw new Error("A nota deste statblock n\xE3o est\xE1 dispon\xEDvel no Vault.");
+            plugin.markForgeDMScreenLocalSourceWrite(sourceFile.path);
+            const writeFrontmatter = async () => {
+              await app.fileManager.processFrontMatter(sourceFile, (frontmatter) => {
+                frontmatter[FORGE_STATBLOCK_IMAGE_FRAMES_KEY] = nextFrames;
+              });
+            };
+            if (withPreservedTokenNamesAtChange) await withPreservedTokenNamesAtChange(writeFrontmatter);
+            else await writeFrontmatter();
           });
-        });
+        };
         const redrawPreservingScroll = async () => {
           const oldBody = renderedCard?.querySelector(".statblock-forge__preview-body");
           const scrollTop = oldBody?.scrollTop ?? 0;
@@ -45083,11 +45468,11 @@ function createForgePreviewRenderer(app, plugin) {
             ...pinned !== null ? { hint: portuguese ? "Esta imagem \xE9 controlada pelo template e n\xE3o pode ser substitu\xEDda ou removida neste statblock." : "This image is controlled by the template and cannot be replaced or removed in this statblock." } : {}
           });
         };
-        markdownComponent = new import_obsidian22.Component();
-        markdownComponent.load();
-        renderedCard = renderStatblock({
+        nextMarkdownComponent = new import_obsidian22.Component();
+        nextMarkdownComponent.load();
+        nextRenderedCard = renderStatblock({
           app,
-          markdownComponent,
+          markdownComponent: nextMarkdownComponent,
           sourcePath: resolved.note.path,
           template: resolved.template,
           layout: resolved.layout,
@@ -45099,6 +45484,9 @@ function createForgePreviewRenderer(app, plugin) {
           onFieldValueChange: (fieldKey, value) => persistFieldValue(fieldKey, value),
           onFieldValuesChange: (values) => persistFieldValues(values),
           getLiveFieldData: () => data,
+          onNumericRuntimeReady: (runtime) => {
+            nextExternalRuntime = runtime;
+          },
           onAbilityCounterMaxChange: (fieldKey) => {
             void persistFieldValue(fieldKey, data[fieldKey]).catch(() => void 0);
           },
@@ -45110,23 +45498,23 @@ function createForgePreviewRenderer(app, plugin) {
           },
           resolveImage: (path) => resolveVaultImageResource(app, path, resolved.note.path)
         });
-        renderedCard.classList.add("statblock-forge__final-card");
-        renderedCard.dataset.forgeRenderTarget = "atlas-direct-preview";
-        renderedCard.setCssProps({ ["--statblock-forge-sheet-width"]: `${resolved.sheetWidth}px` });
+        nextRenderedCard.classList.add("statblock-forge__final-card");
+        nextRenderedCard.dataset.forgeRenderTarget = "atlas-direct-preview";
+        nextRenderedCard.setCssProps({ ["--statblock-forge-sheet-width"]: `${resolved.sheetWidth}px` });
         if (renderContext.variant === "preview") {
           const previewWidthCss = `${resolved.sheetWidth}px`;
           renderContext.container.dataset.forgeSheetWidth = String(resolved.sheetWidth);
           renderContext.container.style.setProperty("--statblock-forge-sheet-width", previewWidthCss);
-          const previewWindow = renderContext.container.closest(".atlas-statblock-preview-window");
+          const previewWindow = renderContext.container.closest(".statblock-forge__atlas-preview-window");
           previewWindow?.classList.add("statblock-forge__atlas-width-preview");
           previewWindow?.style.setProperty("--statblock-forge-sheet-width", previewWidthCss);
         }
         if (disposed || renderContext.signal.aborted || sequence !== drawSequence) {
-          if (sequence === drawSequence) clear();
+          nextRenderedCard.remove();
+          nextMarkdownComponent.unload();
           return;
         }
-        renderContext.container.replaceChildren(renderedCard);
-        diceCleanup = attachForgeStatblockDiceRolling(renderedCard, {
+        nextDiceCleanup = attachForgeStatblockDiceRolling(nextRenderedCard, {
           app,
           template: resolved.template,
           statblockPath: resolved.note.path,
@@ -45134,6 +45522,20 @@ function createForgePreviewRenderer(app, plugin) {
           language: normalizeForgeLanguage(plugin.settings.language),
           ...renderContext.atlasViewId ? { atlasRollContext: { viewId: renderContext.atlasViewId, ...renderContext.token ? { tokenId: renderContext.token.tokenId, tokenImagePath: renderContext.token.imagePath } : {}, ...renderContext.atlasOriginContext ? { originContext: renderContext.atlasOriginContext } : {} } } : {}
         });
+        const previousMarkdownComponent = markdownComponent;
+        const previousDiceCleanup = diceCleanup;
+        renderContext.container.replaceChildren(nextRenderedCard);
+        markdownComponent = nextMarkdownComponent;
+        renderedCard = nextRenderedCard;
+        diceCleanup = nextDiceCleanup;
+        activeResolved = resolved;
+        activeSharedData = sharedData;
+        activeData = data;
+        activeResourceProjection = resourceProjection ? { ...resourceProjection, data } : null;
+        activeExternalRuntime = nextExternalRuntime;
+        activeUsesTokenImageFallback = usesTokenImageFallback;
+        previousDiceCleanup?.();
+        previousMarkdownComponent?.unload();
       };
       await draw();
       return {
@@ -45141,6 +45543,23 @@ function createForgePreviewRenderer(app, plugin) {
           if (disposed || nextContext.signal.aborted) return;
           activeContext = nextContext;
           await draw();
+        },
+        updateTokenResources: async (values) => {
+          if (disposed) return;
+          activeContext = activeContext.tokenResources ? { ...activeContext, tokenResources: { ...activeContext.tokenResources, values } } : activeContext;
+          if (!updateProjectionFromTokenResources(values)) await draw();
+        },
+        updateTokenContext: async (nextContext) => {
+          if (disposed || nextContext.signal.aborted) return;
+          const previousTokenId = activeContext.token?.tokenId;
+          activeContext = nextContext;
+          const tokenChanged = previousTokenId !== nextContext.token?.tokenId;
+          if (tokenChanged && activeUsesTokenImageFallback) {
+            await draw();
+            return;
+          }
+          if (nextContext.tokenResources) updateProjectionFromTokenResources(nextContext.tokenResources.values);
+          refreshDiceRollBinding();
         },
         dispose: () => {
           if (disposed) return;
@@ -45164,6 +45583,8 @@ async function renderForgeStatblockPreview(app, plugin, options) {
     ...options.originContext ? { atlasOriginContext: options.originContext } : {},
     variant: options.variant ?? "preview",
     ...options.token ? { token: options.token } : {},
+    ...options.tokenResources ? { tokenResources: options.tokenResources } : {},
+    ...options.withPreservedTokenNames ? { withPreservedTokenNames: options.withPreservedTokenNames } : {},
     ...options.preferTokenImage ? { preferTokenImage: true } : {},
     signal: options.signal
   };
@@ -45173,17 +45594,47 @@ async function renderForgeStatblockPreview(app, plugin, options) {
     handle.dispose();
     return null;
   }
+  const updateContext = async (next) => {
+    if (options.signal.aborted || !handle.update) return;
+    activeContext = next;
+    await handle.update(activeContext);
+  };
   return {
     updateToken: async (token) => {
-      if (options.signal.aborted || !handle.update) return;
-      activeContext = {
+      const nextContext = { ...activeContext, ...token ? { token } : { token: void 0 } };
+      activeContext = nextContext;
+      if (handle.updateTokenContext) await handle.updateTokenContext(nextContext);
+      else await updateContext(nextContext);
+    },
+    updateTokenResources: async (values) => {
+      if (!activeContext.tokenResources) return;
+      const nextContext = {
         ...activeContext,
-        ...token ? { token } : { token: void 0 }
+        tokenResources: { ...activeContext.tokenResources, values }
       };
-      await handle.update(activeContext);
+      activeContext = nextContext;
+      if (handle.updateTokenResources) await handle.updateTokenResources(values);
+      else await updateContext(nextContext);
+    },
+    updateTokenContext: async (token, values, onChange, originContext) => {
+      const nextContext = {
+        ...activeContext,
+        token,
+        ...originContext ? { atlasOriginContext: originContext } : {},
+        ...activeContext.tokenResources ? { tokenResources: { ...activeContext.tokenResources, values, onChange } } : {}
+      };
+      activeContext = nextContext;
+      if (handle.updateTokenContext) await handle.updateTokenContext(nextContext);
+      else await updateContext(nextContext);
     },
     dispose: () => handle.dispose()
   };
+}
+function isForgeNativeV2Statblock(app, sourcePath) {
+  const file = app.vault.getAbstractFileByPath(sourcePath.split("#", 1)[0]);
+  if (!(file instanceof import_obsidian22.TFile)) return false;
+  const link = readForgeTemplateLink(app, file);
+  return link?.version === 2 && !link.atlasTemplateId;
 }
 async function isForgeNativeV2StatblockFromSource(app, sourcePath) {
   const file = app.vault.getAbstractFileByPath(sourcePath.split("#", 1)[0]);
@@ -45201,11 +45652,11 @@ var PREVIEW_PATH_HEADER_SELECTOR = ".atlas-statblock-link__preview-path";
 var BADGE_CLASS = "statblock-forge__atlas-picker-badge";
 var HIDDEN_NATIVE_CLASS = "statblock-forge__atlas-link-native-hidden";
 var PREVIEW_HOST_CLASS = "statblock-forge__atlas-link-preview";
-function isRecord22(value) {
+function isRecord23(value) {
   return typeof value === "object" && value !== null;
 }
 function callMember3(target, member) {
-  if (!isRecord22(target)) return void 0;
+  if (!isRecord23(target)) return void 0;
   const value = target[member];
   if (typeof value !== "function") return void 0;
   try {
@@ -45232,7 +45683,7 @@ function tokenAssetForDialog(app, dialog) {
     const assets = callMember3(context.assetService, "loadedTokenAssets");
     if (!Array.isArray(assets)) continue;
     for (const value of assets) {
-      if (!isRecord22(value)) continue;
+      if (!isRecord23(value)) continue;
       const asset2 = value;
       if (text(asset2.name).toLocaleLowerCase() !== wantedName || !text(asset2.imagePath)) continue;
       matches.set(text(asset2.imagePath), asset2);
@@ -45470,15 +45921,15 @@ var PREVIEW_OFFSET = 15;
 var PREVIEW_TOOLBAR_HEIGHT = 36;
 var PREVIEW_CLOSE_MS = 150;
 var TOKEN_CARD_HEADER = ".atlas-sb-header, .atlas-sb-heading-row";
-function isRecord23(value) {
+function isRecord24(value) {
   return typeof value === "object" && value !== null;
 }
 function tokenFromState(store, pin) {
   try {
     const state = store?.getState?.();
-    if (!isRecord23(state) || !isRecord23(state.objects) || !isRecord23(state.objects.tokens)) return null;
+    if (!isRecord24(state) || !isRecord24(state.objects) || !isRecord24(state.objects.tokens)) return null;
     const token = state.objects.tokens[pin.id];
-    if (!isRecord23(token) || token.offMap === true) return null;
+    if (!isRecord24(token) || token.offMap === true) return null;
     return {
       tokenId: pin.id,
       name: typeof token.name === "string" && token.name.trim() ? token.name : pin.name ?? "",
@@ -45564,7 +46015,7 @@ var ForgeStatblockPreviewWindow = class {
     if (!ownerWindow) throw new Error("The Atlas preview document has no active window.");
     this.ownerWindow = ownerWindow;
     const element12 = doc.createElement("div");
-    element12.className = "atlas-statblock-preview-window atlas-statblock-preview-window--movable";
+    element12.className = "atlas-statblock-preview-window atlas-statblock-preview-window--movable statblock-forge__atlas-preview-window";
     element12.tabIndex = -1;
     element12.setCssStyles({
       position: "fixed",
@@ -45578,7 +46029,7 @@ var ForgeStatblockPreviewWindow = class {
     doc.body.append(element12);
     this.element = element12;
     const controls = doc.createElement("div");
-    controls.className = "atlas-vtt-plugin atlas-statblock-preview-window__controls";
+    controls.className = "atlas-vtt-plugin atlas-statblock-preview-window__controls statblock-forge__atlas-preview-controls";
     controls.setCssStyles({
       position: "fixed",
       display: "flex",
@@ -45675,7 +46126,7 @@ var ForgeStatblockPreviewWindow = class {
     this.renderHost = renderHost;
     const resizeHandle = doc.createElement("button");
     resizeHandle.type = "button";
-    resizeHandle.className = "atlas-statblock-preview-window__resize";
+    resizeHandle.className = "atlas-statblock-preview-window__resize statblock-forge__atlas-preview-resize";
     resizeHandle.setAttribute("aria-label", this.plugin.settings.language === "pt-BR" ? "Redimensionar pr\xE9via" : "Resize preview");
     resizeHandle.setAttribute("title", this.plugin.settings.language === "pt-BR" ? "Redimensionar pr\xE9via" : "Resize preview");
     (0, import_obsidian23.setIcon)(resizeHandle, "arrow-down-right");
@@ -46252,8 +46703,11 @@ function startForgeAtlasPreviewBridge(app, plugin) {
   return cleanup;
 }
 
+// src/atlas/forgeDMScreenBridge.ts
+var import_obsidian24 = require("obsidian");
+
 // src/atlas/atlasResourceTokenSyncModel.ts
-function isRecord24(value) {
+function isRecord25(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function normalizedKey2(value) {
@@ -46286,7 +46740,7 @@ function readPath(root, path) {
       current = current[Number(part)];
       continue;
     }
-    if (!isRecord24(current)) return { exists: false, value: void 0 };
+    if (!isRecord25(current)) return { exists: false, value: void 0 };
     const matched = matchingPathKey(current, part);
     if (matched === void 0) return { exists: false, value: void 0 };
     current = current[matched];
@@ -46299,7 +46753,7 @@ function numeric(value) {
 }
 function parseAtlasResourceValue(value, direction) {
   const spent = direction === "fills";
-  if (isRecord24(value)) {
+  if (isRecord25(value)) {
     const max2 = numeric(value.max);
     const current = numeric(value.current ?? value.value ?? (spent ? 0 : max2));
     if (max2 === null || current === null) return null;
@@ -46392,18 +46846,34 @@ var CAMPAIGNS_FOLDER = "atlas-vtt/campaigns/";
 function isAtlasRulesRecordPath(path) {
   return path.startsWith(CAMPAIGNS_FOLDER) && /^atlas-vtt\/campaigns\/[^/]+\/campaign\.json$/i.test(path) || isAtlasSystemPresetPath(path);
 }
-function isRecord25(value) {
+function isRecord26(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isVaultFile(value) {
-  return isRecord25(value) && typeof value.path === "string" && typeof value.basename === "string" && typeof value.extension === "string";
+  return isRecord26(value) && typeof value.path === "string" && typeof value.basename === "string" && typeof value.extension === "string";
 }
 function assetServiceForMap(map) {
-  if (!isRecord25(map.assetService)) return null;
+  if (!isRecord26(map.assetService)) return null;
   return map.assetService;
 }
+async function atlasResourceDefinitionsForMap(app, mapPath, assets) {
+  const played = await loadAtlasPlayedCampaignSystem(app);
+  if (played) return effectiveAtlasCampaignResources(played.settings);
+  const collectionId = assets.getCollectionForMap?.(mapPath) ?? null;
+  if (collectionId) {
+    const settings = assets.getCollectionSettings?.(collectionId);
+    const usedInScenes = await atlasCollectionUsesLegacySecondaryResource(
+      app,
+      collectionId,
+      (path) => assets.getCollectionForMap?.(path)
+    );
+    return effectiveAtlasCollectionResources(settings, null, usedInScenes);
+  }
+  const isOutsideCollections = !mapPath || !/collections\/[^/]+\//i.test(mapPath);
+  return isOutsideCollections ? atlasWithLegacyResourceBars([{ key: "hp", name: "HP", field: "hp", direction: "drains", color: "#22c55e", defeatedWhenSpent: true, visibleToPlayers: false }], void 0, true) : effectiveAtlasCollectionResources({});
+}
 function storeForMap(map) {
-  return isRecord25(map.store) && typeof map.store.getState === "function" ? map.store : null;
+  return isRecord26(map.store) && typeof map.store.getState === "function" ? map.store : null;
 }
 function resourceSpecsForTemplate(template, resources) {
   const specs = [];
@@ -46651,28 +47121,1148 @@ var AtlasForgeResourceTokenSync = class {
     return null;
   }
   async resourceDefinitionsForMap(mapPath, assets) {
-    const played = await loadAtlasPlayedCampaignSystem(this.app);
-    if (played) return effectiveAtlasCampaignResources(played.settings);
-    const collectionId = assets.getCollectionForMap?.(mapPath) ?? null;
-    if (collectionId) {
-      const settings = assets.getCollectionSettings?.(collectionId);
-      const usedInScenes = await atlasCollectionUsesLegacySecondaryResource(
-        this.app,
-        collectionId,
-        (path) => assets.getCollectionForMap?.(path)
-      );
-      return effectiveAtlasCollectionResources(settings, null, usedInScenes);
-    }
-    const isOutsideCollections = !mapPath || !/collections\/[^/]+\//i.test(mapPath);
-    return isOutsideCollections ? atlasWithLegacyResourceBars([{ key: "hp", name: "HP", field: "hp", direction: "drains", color: "#22c55e", defeatedWhenSpent: true, visibleToPlayers: false }], void 0, true) : effectiveAtlasCollectionResources({});
+    return atlasResourceDefinitionsForMap(this.app, mapPath, assets);
   }
 };
+
+// src/atlas/forgeDMScreenModel.ts
+function isRecord27(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function readForgeDMScreenStoreState(store) {
+  if (typeof store !== "object" && typeof store !== "function" || store === null || Array.isArray(store)) return null;
+  let getter;
+  try {
+    getter = store.getState;
+  } catch {
+    return null;
+  }
+  if (typeof getter !== "function") return null;
+  try {
+    const state = getter.call(store);
+    return isRecord27(state) ? state : null;
+  } catch {
+    return null;
+  }
+}
+function text2(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+function levelIds(levels) {
+  if (!Array.isArray(levels)) return [];
+  return levels.flatMap((level) => {
+    if (!isRecord27(level)) return [];
+    const id = text2(level.id);
+    return id ? [id] : [];
+  });
+}
+function tokenIsOnLevel(token, levelId, knownLevelIds, firstLevelId) {
+  if (token.levels === "all") return true;
+  if (Array.isArray(token.levels)) {
+    const assigned = token.levels.filter((id) => typeof id === "string" && knownLevelIds.has(id));
+    if (assigned.length > 0) return assigned.includes(levelId);
+  }
+  const level = text2(token.level);
+  if (level && knownLevelIds.has(level)) return level === levelId;
+  return levelId === firstLevelId;
+}
+function forgeDMScreenInstanceNumbers(rawTokens, showInstanceBadges, levels, viewedLevel) {
+  const numbers = /* @__PURE__ */ new Map();
+  if (!showInstanceBadges || !isRecord27(rawTokens)) return numbers;
+  const ids = levelIds(levels);
+  const hasMultipleLevels = ids.length > 1;
+  const knownLevelIds = new Set(ids);
+  const firstLevelId = ids[0] ?? "";
+  const selectedLevel = hasMultipleLevels && typeof viewedLevel === "string" && knownLevelIds.has(viewedLevel) ? viewedLevel : firstLevelId;
+  const counts2 = /* @__PURE__ */ new Map();
+  for (const raw of Object.values(rawTokens)) {
+    if (!isRecord27(raw) || hasMultipleLevels && !tokenIsOnLevel(raw, selectedLevel, knownLevelIds, firstLevelId)) continue;
+    const imagePath = typeof raw.imagePath === "string" ? raw.imagePath : null;
+    if (imagePath === null) continue;
+    counts2.set(imagePath, (counts2.get(imagePath) ?? 0) + 1);
+  }
+  for (const [id, raw] of Object.entries(rawTokens)) {
+    if (!isRecord27(raw) || hasMultipleLevels && !tokenIsOnLevel(raw, selectedLevel, knownLevelIds, firstLevelId)) continue;
+    const imagePath = typeof raw.imagePath === "string" ? raw.imagePath : null;
+    if (imagePath === null || (counts2.get(imagePath) ?? 0) < 2) continue;
+    const instanceNumber = raw.instanceNumber;
+    numbers.set(id, typeof instanceNumber === "number" && Number.isFinite(instanceNumber) ? instanceNumber : 1);
+  }
+  return numbers;
+}
+function tokenResources(value) {
+  if (!isRecord27(value)) return {};
+  const resources = {};
+  for (const [key, candidate] of Object.entries(value)) {
+    if (!key || !isRecord27(candidate) || typeof candidate.current !== "number" || !Number.isFinite(candidate.current) || typeof candidate.max !== "number" || !Number.isFinite(candidate.max) || candidate.max < 0) continue;
+    resources[key] = {
+      current: Math.max(0, Math.min(candidate.max, candidate.current)),
+      max: candidate.max
+    };
+  }
+  return resources;
+}
+function groupForgeDMScreenTokens(rawTokens, canRenderPath, assets = [], instanceNumbers = /* @__PURE__ */ new Map()) {
+  if (!isRecord27(rawTokens)) return [];
+  const groups = /* @__PURE__ */ new Map();
+  for (const [id, raw] of Object.entries(rawTokens)) {
+    if (!isRecord27(raw) || raw.kind !== "character" && raw.kind !== "token") continue;
+    const assetId = text2(raw.assetId);
+    const imagePath = text2(raw.imagePath) ?? "";
+    const asset = assets.find((candidate) => assetId && candidate.id === assetId) ?? assets.find((candidate) => imagePath && candidate.imagePath === imagePath);
+    const rawPath = text2(raw.statblockPath) ?? text2(asset?.statblockPath);
+    if (!rawPath) continue;
+    const path = rawPath.split("#", 1)[0]?.trim() ?? "";
+    if (!path || !canRenderPath(path)) continue;
+    const tokens = groups.get(path) ?? [];
+    tokens.push({
+      id,
+      name: text2(raw.name) ?? text2(raw.statblockName) ?? text2(asset?.name) ?? id,
+      imagePath,
+      assetId,
+      instanceNumber: instanceNumbers.get(id) ?? null,
+      resources: tokenResources(raw.resources)
+    });
+    groups.set(path, tokens);
+  }
+  return [...groups].map(([path, tokens]) => ({ path, tokens }));
+}
+function normalizeFeedLabel(value) {
+  return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+}
+function comparableImagePath(value) {
+  let decoded = value.trim();
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch {
+  }
+  decoded = decoded.split(/[?#]/, 1)[0] ?? decoded;
+  decoded = decoded.replace(/\\/g, "/").toLocaleLowerCase();
+  return decoded.slice(decoded.lastIndexOf("/") + 1);
+}
+function feedCandidateSharesImage(candidate, images) {
+  const candidateImages = candidate.imagePaths.map(comparableImagePath).filter(Boolean);
+  return images.some((image) => {
+    const key = comparableImagePath(image);
+    return key !== "" && candidateImages.includes(key);
+  });
+}
+function matchForgeDMScreenFeedCandidate(names, images, candidates) {
+  const normalizedNames = new Set(names.map(normalizeFeedLabel).filter(Boolean));
+  const nameMatches = candidates.flatMap((candidate, index) => normalizedNames.has(normalizeFeedLabel(candidate.heading)) ? [index] : []);
+  if (nameMatches.length === 1) return nameMatches[0] ?? null;
+  const imageMatches = candidates.flatMap((candidate, index) => feedCandidateSharesImage(candidate, images) ? [index] : []);
+  if (nameMatches.length > 1) {
+    const disambiguated = nameMatches.filter((index) => imageMatches.includes(index));
+    return disambiguated.length === 1 ? disambiguated[0] ?? null : null;
+  }
+  return imageMatches.length === 1 ? imageMatches[0] ?? null : null;
+}
+function readForgeDMScreenScope(scopeRoot) {
+  const checked = scopeRoot?.querySelector('[role="radio"][aria-checked="true"]');
+  const label = checked?.textContent?.trim().toLocaleLowerCase() ?? "";
+  if (/\b(fight|combat|luta|combate)\b/.test(label)) return "fight";
+  if (/\b(players?|player characters?|personagens?|jogadores?)\b/.test(label)) return "players";
+  return "all";
+}
+function filterForgeDMScreenGroups(groups, scope, initiativeEntries, isPlayerToken) {
+  if (scope === "players") {
+    return groups.flatMap((group) => {
+      const tokens = group.tokens.filter(isPlayerToken);
+      return tokens.length ? [{ ...group, tokens }] : [];
+    });
+  }
+  if (scope !== "fight" || !Array.isArray(initiativeEntries)) return [...groups];
+  const orderedIds = initiativeEntries.filter(isRecord27).map((entry) => ({ tokenId: text2(entry.tokenId), order: typeof entry.order === "number" ? entry.order : Number.MAX_SAFE_INTEGER })).filter((entry) => entry.tokenId !== null).sort((a, b) => a.order - b.order).map((entry) => entry.tokenId);
+  const rank = new Map(orderedIds.map((id, index) => [id, index]));
+  return groups.flatMap((group) => {
+    const tokens = group.tokens.filter((token) => rank.has(token.id)).sort((a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+    return tokens.length ? [{ ...group, tokens }] : [];
+  }).sort((a, b) => {
+    const aRank = Math.min(...a.tokens.map((token) => rank.get(token.id) ?? Number.MAX_SAFE_INTEGER));
+    const bRank = Math.min(...b.tokens.map((token) => rank.get(token.id) ?? Number.MAX_SAFE_INTEGER));
+    return aRank - bRank;
+  });
+}
+
+// src/atlas/forgeDMScreenBridge.ts
+var DM_SCREEN_RESOURCES_LAYOUT_CLASS = "statblock-forge__dm-screen-content--resources-above-note";
+var DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS = "statblock-forge__dm-screen-content--with-atlas-statblocks";
+var DM_SCREEN_FORGE_ONLY_CLASS = "statblock-forge__dm-screen-content--forge-only";
+function isRecord28(value) {
+  return (typeof value === "object" || typeof value === "function") && value !== null && !Array.isArray(value);
+}
+function readMember6(value, key) {
+  if (!isRecord28(value)) return void 0;
+  try {
+    return value[key];
+  } catch {
+    return void 0;
+  }
+}
+function callMember4(value, method) {
+  const candidate = readMember6(value, method);
+  if (typeof candidate !== "function") return void 0;
+  try {
+    return candidate.call(value);
+  } catch {
+    return void 0;
+  }
+}
+function storeState(context) {
+  return readForgeDMScreenStoreState(context.store);
+}
+var tokenAssetIndexes = /* @__PURE__ */ new WeakMap();
+function tokenAssets(context, onLoaded) {
+  const service = context.assetService;
+  if (!isRecord28(service)) return null;
+  const cached = tokenAssetIndexes.get(service);
+  const loaded = callMember4(service, "loadedTokenAssets");
+  if (Array.isArray(loaded) && loaded.length > 0) {
+    const assets = loaded.filter((asset) => isRecord28(asset));
+    tokenAssetIndexes.set(service, { assets, loading: null });
+    return assets;
+  }
+  if (cached?.assets) return cached.assets;
+  let state = cached;
+  if (!state) {
+    state = { assets: null, loading: null };
+    tokenAssetIndexes.set(service, state);
+  }
+  if (!state.loading) {
+    const getTokenAssets = readMember6(service, "getTokenAssets");
+    if (typeof getTokenAssets === "function") {
+      state.loading = Promise.resolve().then(() => getTokenAssets.call(service)).then((result) => {
+        state.assets = Array.isArray(result) ? result.filter((asset) => isRecord28(asset)) : [];
+      }).catch((error) => {
+        console.error("[Statblock Forge] Could not load Atlas token assets for the DM Screen:", error);
+        state.assets = [];
+      }).finally(() => {
+        state.loading = null;
+        onLoaded();
+      });
+    }
+  }
+  return Array.isArray(loaded) ? loaded.filter((asset) => isRecord28(asset)) : null;
+}
+function playerTokenPredicate(rawTokens, assets) {
+  const tokenRecord = isRecord28(rawTokens) ? rawTokens : {};
+  return (token) => {
+    const raw = readMember6(tokenRecord, token.id);
+    if (readMember6(raw, "playerCharacter") === true || readMember6(raw, "isPlayerCharacter") === true) return true;
+    if (!assets) return true;
+    const asset = assets.find((candidate) => token.assetId && candidate.id === token.assetId || token.imagePath && candidate.imagePath === token.imagePath);
+    return asset ? asset.playerCharacter === true : true;
+  };
+}
+function tokenResourceValuesForInstance(plugin, mapPath, token) {
+  const stored = mapPath ? plugin.getForgeDMScreenTokenResources(mapPath, token.id) : {};
+  return { ...token.resources, ...stored };
+}
+function createCard(doc) {
+  const wrapper = doc.createElement("article");
+  wrapper.className = "statblock-forge__dm-screen-card";
+  const resourceSummary = doc.createElement("div");
+  resourceSummary.className = "statblock-forge__dm-screen-resources";
+  resourceSummary.hidden = true;
+  resourceSummary.setAttribute("role", "group");
+  wrapper.append(resourceSummary);
+  wrapper.hidden = true;
+  return {
+    wrapper,
+    resourceSummary,
+    resourceDefinitions: [],
+    tokenPanels: /* @__PURE__ */ new Map(),
+    tokenValues: /* @__PURE__ */ new Map(),
+    disposed: false,
+    mountTarget: null,
+    hiddenNativeFeedItem: null,
+    hiddenNativeFeedItemWasHidden: false
+  };
+}
+function restoreNativeFeedItem(card) {
+  const item = card.hiddenNativeFeedItem;
+  if (item) {
+    item.hidden = card.hiddenNativeFeedItemWasHidden;
+    delete item.dataset.forgeReplacedByForge;
+  }
+  card.hiddenNativeFeedItem = null;
+  card.hiddenNativeFeedItemWasHidden = false;
+}
+function attachCard(card, target, nativeItem) {
+  if (card.hiddenNativeFeedItem !== nativeItem) {
+    restoreNativeFeedItem(card);
+    if (nativeItem) {
+      card.hiddenNativeFeedItemWasHidden = nativeItem.hidden;
+      nativeItem.hidden = true;
+      nativeItem.dataset.forgeReplacedByForge = "true";
+      card.hiddenNativeFeedItem = nativeItem;
+    }
+  } else if (nativeItem && !nativeItem.hidden) {
+    nativeItem.hidden = true;
+    nativeItem.dataset.forgeReplacedByForge = "true";
+  }
+  card.mountTarget = target;
+  if (card.wrapper.parentElement !== target) target.append(card.wrapper);
+}
+function detachCard(card) {
+  card.wrapper.remove();
+  card.mountTarget = null;
+  restoreNativeFeedItem(card);
+}
+function disposeCard(card) {
+  card.disposed = true;
+  card.tokenPanels.clear();
+  card.tokenValues.clear();
+  detachCard(card);
+}
+function setTextIfChanged(element12, value) {
+  if (element12.textContent !== value) element12.textContent = value;
+}
+function setAttributeIfChanged(element12, name, value) {
+  if (element12.getAttribute(name) !== value) element12.setAttribute(name, value);
+}
+function setHiddenIfChanged(element12, hidden) {
+  if (element12.hidden !== hidden) element12.hidden = hidden;
+}
+function reconcileChildOrder(parent, desired) {
+  for (let index = 0; index < desired.length; index += 1) {
+    const element12 = desired[index];
+    const current = parent.children[index] ?? null;
+    if (current !== element12) parent.insertBefore(element12, current);
+  }
+}
+function forgeDMScreenTokenLabel(token) {
+  return token.instanceNumber === null ? token.name : `${token.name} (${token.instanceNumber})`;
+}
+function renderForgeDMScreenResourceRow(row) {
+  const { definition, value, language, tokenName } = row;
+  const currentLabel = language === "pt-BR" ? `Valor atual de ${definition.name} para ${tokenName}` : `Current ${definition.name} for ${tokenName}`;
+  const decreaseLabel = language === "pt-BR" ? `Diminuir ${definition.name} de ${tokenName}` : `Decrease ${definition.name} for ${tokenName}`;
+  const increaseLabel = language === "pt-BR" ? `Aumentar ${definition.name} de ${tokenName}` : `Increase ${definition.name} for ${tokenName}`;
+  setTextIfChanged(row.name, definition.name);
+  setTextIfChanged(row.maximum, `/ ${value.max}`);
+  setAttributeIfChanged(row.current, "aria-label", currentLabel);
+  setAttributeIfChanged(row.decrease, "aria-label", decreaseLabel);
+  setAttributeIfChanged(row.increase, "aria-label", increaseLabel);
+  if (row.current.max !== String(value.max)) row.current.max = String(value.max);
+  if (!row.isEditing && row.current.value !== String(value.current)) {
+    row.current.value = String(value.current);
+  }
+  const decreaseDisabled = value.current <= 0;
+  const increaseDisabled = value.current >= value.max;
+  if (row.decrease.disabled !== decreaseDisabled) row.decrease.disabled = decreaseDisabled;
+  if (row.increase.disabled !== increaseDisabled) row.increase.disabled = increaseDisabled;
+}
+function createForgeDMScreenResourceRow(doc, token, definition, value, language, onChange) {
+  const item = doc.createElement("div");
+  item.className = "statblock-forge__dm-screen-resource";
+  item.dataset.resourceKey = definition.key;
+  item.setCssProps({ ["--statblock-forge-resource-color"]: definition.color });
+  const name = doc.createElement("span");
+  name.className = "statblock-forge__dm-screen-resource-name";
+  const controls = doc.createElement("div");
+  controls.className = "statblock-forge__dm-screen-resource-controls";
+  const decrease = doc.createElement("button");
+  decrease.type = "button";
+  decrease.className = "statblock-forge__dm-screen-resource-step";
+  decrease.textContent = "\u2212";
+  const current = doc.createElement("input");
+  current.className = "statblock-forge__dm-screen-resource-current";
+  current.type = "number";
+  current.inputMode = "numeric";
+  current.min = "0";
+  current.step = "1";
+  const maximum = doc.createElement("span");
+  maximum.className = "statblock-forge__dm-screen-resource-max";
+  const increase = doc.createElement("button");
+  increase.type = "button";
+  increase.className = "statblock-forge__dm-screen-resource-step";
+  increase.textContent = "+";
+  const row = {
+    element: item,
+    name,
+    decrease,
+    current,
+    maximum,
+    increase,
+    definition,
+    value,
+    tokenName: forgeDMScreenTokenLabel(token),
+    language,
+    onChange,
+    isEditing: false
+  };
+  const commit = (nextValue) => {
+    const nextCurrent = Math.max(0, Math.min(row.value.max, Math.trunc(nextValue)));
+    if (!Number.isFinite(nextCurrent) || nextCurrent === row.value.current) {
+      renderForgeDMScreenResourceRow(row);
+      return;
+    }
+    const next = { current: nextCurrent, max: row.value.max };
+    row.value = next;
+    renderForgeDMScreenResourceRow(row);
+    const privateKey = forgeDMScreenPrivateResourceKey(row.definition.field);
+    void row.onChange({
+      [privateKey]: next,
+      [row.definition.key]: next
+    }).catch((error) => {
+      console.error("[Statblock Forge] Could not update a GM Screen Resource:", error);
+      renderForgeDMScreenResourceRow(row);
+    });
+  };
+  decrease.addEventListener("click", () => commit(row.value.current - 1));
+  increase.addEventListener("click", () => commit(row.value.current + 1));
+  current.addEventListener("focus", () => {
+    row.isEditing = true;
+  });
+  current.addEventListener("change", () => {
+    const raw = current.value.trim();
+    if (!raw) {
+      renderForgeDMScreenResourceRow(row);
+      return;
+    }
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) commit(parsed);
+    else renderForgeDMScreenResourceRow(row);
+  });
+  current.addEventListener("blur", () => {
+    row.isEditing = false;
+    renderForgeDMScreenResourceRow(row);
+  });
+  current.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    current.blur();
+  });
+  controls.append(decrease, current, maximum, increase);
+  item.append(name, controls);
+  renderForgeDMScreenResourceRow(row);
+  return row;
+}
+function updateForgeDMScreenResourceRow(row, token, definition, value, language, onChange) {
+  const presentationChanged = row.definition.name !== definition.name || row.value.current !== value.current || row.value.max !== value.max || row.tokenName !== forgeDMScreenTokenLabel(token) || row.language !== language;
+  if (row.definition.color !== definition.color) {
+    row.element.setCssProps({ ["--statblock-forge-resource-color"]: definition.color });
+  }
+  row.definition = definition;
+  row.value = value;
+  row.tokenName = forgeDMScreenTokenLabel(token);
+  row.language = language;
+  row.onChange = onChange;
+  if (presentationChanged) renderForgeDMScreenResourceRow(row);
+}
+function updateTokenResourceSummary(card, token, values, language, onChange) {
+  const entries = card.resourceDefinitions.flatMap((definition) => {
+    const privateKey = forgeDMScreenPrivateResourceKey(definition.field);
+    const value = values[privateKey] ?? values[definition.key];
+    return value ? [{ definition, value }] : [];
+  });
+  let panel = card.tokenPanels.get(token.id);
+  if (entries.length === 0) {
+    panel?.element.remove();
+    card.tokenPanels.delete(token.id);
+    setHiddenIfChanged(card.resourceSummary, card.tokenPanels.size === 0);
+    return;
+  }
+  const doc = card.resourceSummary.ownerDocument;
+  if (!panel) {
+    const element12 = doc.createElement("section");
+    element12.className = "statblock-forge__dm-screen-token-resources";
+    element12.dataset.tokenId = token.id;
+    const heading = doc.createElement("h4");
+    heading.className = "statblock-forge__dm-screen-token-heading";
+    const headingLabel = doc.createElement("span");
+    headingLabel.className = "statblock-forge__dm-screen-token-name";
+    const instanceBadge = doc.createElement("span");
+    instanceBadge.className = "statblock-forge__dm-screen-instance-number";
+    instanceBadge.hidden = true;
+    instanceBadge.setAttribute("aria-hidden", "true");
+    heading.append(headingLabel, instanceBadge);
+    const resources = doc.createElement("div");
+    resources.className = "statblock-forge__dm-screen-resource-list";
+    element12.append(heading, resources);
+    panel = { element: element12, heading, headingLabel, instanceBadge, resources, rows: /* @__PURE__ */ new Map() };
+    card.tokenPanels.set(token.id, panel);
+  }
+  setTextIfChanged(panel.headingLabel, token.name);
+  setHiddenIfChanged(panel.instanceBadge, token.instanceNumber === null);
+  setAttributeIfChanged(panel.instanceBadge, "aria-hidden", String(token.instanceNumber === null));
+  if (token.instanceNumber !== null) {
+    setTextIfChanged(panel.instanceBadge, String(token.instanceNumber));
+    const badgeLabel = language === "pt-BR" ? `N\xFAmero da inst\xE2ncia ${token.instanceNumber}` : `Instance number ${token.instanceNumber}`;
+    setAttributeIfChanged(panel.instanceBadge, "aria-label", badgeLabel);
+    setAttributeIfChanged(panel.instanceBadge, "title", badgeLabel);
+  }
+  const activeResourceKeys = /* @__PURE__ */ new Set();
+  const orderedRows = [];
+  for (const { definition, value } of entries) {
+    activeResourceKeys.add(definition.key);
+    let row = panel.rows.get(definition.key);
+    if (!row) {
+      row = createForgeDMScreenResourceRow(doc, token, definition, value, language, onChange);
+      panel.rows.set(definition.key, row);
+    } else {
+      updateForgeDMScreenResourceRow(row, token, definition, value, language, onChange);
+    }
+    orderedRows.push(row);
+  }
+  for (const [resourceKey, row] of panel.rows) {
+    if (activeResourceKeys.has(resourceKey)) continue;
+    row.element.remove();
+    panel.rows.delete(resourceKey);
+  }
+  reconcileChildOrder(panel.resources, orderedRows.map((row) => row.element));
+  if (panel.element.parentElement !== card.resourceSummary) card.resourceSummary.append(panel.element);
+  setHiddenIfChanged(card.resourceSummary, card.tokenPanels.size === 0);
+}
+function removeStaleTokenResourcePanels(card, activeTokenIds) {
+  for (const [tokenId, panel] of card.tokenPanels) {
+    if (activeTokenIds.has(tokenId)) continue;
+    panel.element.remove();
+    card.tokenPanels.delete(tokenId);
+    card.tokenValues.delete(tokenId);
+  }
+  setHiddenIfChanged(card.resourceSummary, card.tokenPanels.size === 0);
+}
+async function persistAtlasTokenResources(plugin, context, mapPath, tokenId, changes) {
+  const forgeOnlyChanges = {};
+  const atlasChanges = {};
+  for (const [key, value] of Object.entries(changes)) {
+    if (key.startsWith(FORGE_DMSCREEN_PRIVATE_RESOURCE_PREFIX)) forgeOnlyChanges[key] = value;
+    else atlasChanges[key] = value;
+  }
+  const state = storeState(context);
+  const accessState = state ? {
+    mapPath: readMapPath(state),
+    mapLoaded: readMember6(state, "mapLoaded") === true,
+    isMapLoading: readMember6(state, "isMapLoading") === true,
+    isPlayerView: readMember6(state, "isPlayerView") === true
+  } : null;
+  if (!state || !mapPath || !accessState || !atlasCanWriteTokenResources(accessState, mapPath)) {
+    throw new Error("O mapa do Atlas n\xE3o est\xE1 mais dispon\xEDvel para salvar os Resources deste token.");
+  }
+  const objects = readMember6(state, "objects");
+  const tokens = readMember6(objects, "tokens");
+  const token = readMember6(tokens, tokenId);
+  if (!isRecord28(token)) throw new Error("O token selecionado n\xE3o est\xE1 mais dispon\xEDvel no mapa.");
+  if (Object.keys(forgeOnlyChanges).length > 0) {
+    if (!mapPath) throw new Error("O mapa do Atlas n\xE3o est\xE1 mais dispon\xEDvel para salvar os Resources deste token.");
+    await plugin.updateForgeDMScreenTokenResources(mapPath, tokenId, forgeOnlyChanges);
+  }
+  if (Object.keys(atlasChanges).length === 0) return;
+  const existingResources = readMember6(token, "resources");
+  const nextResources = isRecord28(existingResources) ? Object.fromEntries(Object.entries(existingResources).flatMap(([key, value]) => isRecord28(value) && typeof value.current === "number" && Number.isFinite(value.current) && typeof value.max === "number" && Number.isFinite(value.max) ? [[key, { current: value.current, max: value.max }]] : [])) : {};
+  for (const [resourceKey, next] of Object.entries(atlasChanges)) {
+    if (!resourceKey || !Number.isFinite(next.current) || !Number.isFinite(next.max) || next.max < 0) continue;
+    const previous = nextResources[resourceKey];
+    const maximum = Number.isFinite(next.max) ? next.max : previous?.max ?? 0;
+    nextResources[resourceKey] = {
+      current: Math.max(0, Math.min(maximum, next.current)),
+      max: maximum
+    };
+  }
+  if (Object.keys(atlasChanges).length === 0) return;
+  const updateTokens = readMember6(state, "updateTokens");
+  if (typeof updateTokens !== "function") throw new Error("O Atlas n\xE3o disponibilizou updateTokens para salvar Resources.");
+  const tokenChanges = { resources: nextResources };
+  const update = () => {
+    updateTokens.call(state, [
+      { id: tokenId, changes: tokenChanges }
+    ]);
+  };
+  const temporal = readMember6(context.store, "temporal");
+  const history = callMember4(temporal, "getState");
+  const untracked = readMember6(history, "untracked");
+  if (typeof untracked === "function") {
+    untracked.call(history, update);
+  } else {
+    update();
+  }
+  return;
+}
+function tokenResourceChangeHandler(card, plugin, context, mapPath, token) {
+  return async (changes) => {
+    const previousValues = card.tokenValues.get(token.id) ?? tokenResourceValuesForInstance(plugin, mapPath, token);
+    const nextValues = { ...previousValues, ...changes };
+    card.tokenValues.set(token.id, nextValues);
+    updateTokenResourceSummary(
+      card,
+      token,
+      nextValues,
+      plugin.settings.language,
+      tokenResourceChangeHandler(card, plugin, context, mapPath, token)
+    );
+    try {
+      await persistAtlasTokenResources(plugin, context, mapPath, token.id, changes);
+    } catch (error) {
+      card.tokenValues.set(token.id, previousValues);
+      updateTokenResourceSummary(
+        card,
+        token,
+        previousValues,
+        plugin.settings.language,
+        tokenResourceChangeHandler(card, plugin, context, mapPath, token)
+      );
+      throw error;
+    }
+  };
+}
+function screenSectionFor(view) {
+  const container = readMember6(view, "containerEl");
+  if (!isHTMLElement2(container)) return null;
+  const section2 = container.querySelector(".atlas-dm-statblocks-section");
+  const grid = section2?.querySelector(".atlas-dm-statblocks-grid");
+  const feedHost = section2?.parentElement;
+  return section2 && grid && feedHost ? { grid, feedHost } : null;
+}
+function forgeFeedNames(app, path, group) {
+  const file = app.vault.getAbstractFileByPath(path);
+  const names = /* @__PURE__ */ new Set();
+  if (file instanceof import_obsidian24.TFile) {
+    const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+    const frontmatterName = frontmatter?.name;
+    if (typeof frontmatterName === "string" && frontmatterName.trim()) names.add(frontmatterName.trim());
+    names.add(file.basename);
+  }
+  for (const token of group.tokens) {
+    if (token.name.trim()) names.add(token.name.trim());
+  }
+  return [...names];
+}
+function readReactFiberPath(item, app) {
+  const fiberProperty = Object.getOwnPropertyNames(item).find((key) => key.startsWith("__reactFiber$") || key.startsWith("_reactInternals"));
+  if (!fiberProperty) return null;
+  let fiber = readMember6(item, fiberProperty);
+  const queue = [fiber];
+  const visited = /* @__PURE__ */ new Set();
+  let inspected = 0;
+  while (queue.length > 0 && inspected < 80) {
+    const current = queue.shift();
+    if (!isRecord28(current) || visited.has(current)) continue;
+    visited.add(current);
+    inspected += 1;
+    for (const propsKey of ["memoizedProps", "pendingProps"]) {
+      const props = readMember6(current, propsKey);
+      const path = readMember6(props, "path");
+      if (typeof path === "string" && path.trim()) {
+        const file = app.vault.getAbstractFileByPath(path.trim());
+        if (file instanceof import_obsidian24.TFile) return file.path;
+      }
+    }
+    const child = readMember6(current, "child");
+    const sibling = readMember6(current, "sibling");
+    if (child) queue.push(child);
+    if (sibling) queue.push(sibling);
+  }
+  return null;
+}
+function findNativeFeedMount(app, feeds, group, reservedItems) {
+  if (!feeds) return null;
+  const items = Array.from(feeds.children).filter((child) => isHTMLElement2(child) && child.classList.contains("atlas-dm-statblock-feed-item") && !reservedItems.has(child));
+  if (items.length === 0) return null;
+  const candidateData = items.map((item2) => ({
+    heading: item2.querySelector(".atlas-sb-header .atlas-sb-heading")?.textContent?.trim() ?? "",
+    imagePaths: Array.from(item2.querySelectorAll(".atlas-sb-header img")).flatMap((image) => [image.currentSrc, image.src].filter((value) => Boolean(value)))
+  }));
+  const imagePaths = group.tokens.map((token) => token.imagePath).filter(Boolean);
+  const exactPathMatch = items.findIndex((item2) => readReactFiberPath(item2, app) === group.path);
+  const match = exactPathMatch >= 0 ? exactPathMatch : matchForgeDMScreenFeedCandidate(forgeFeedNames(app, group.path, group), imagePaths, candidateData);
+  if (match === null) return null;
+  const item = items[match];
+  if (!item) return null;
+  const target = item.querySelector(":scope > .atlas-dm-statblock-menu") ?? item;
+  const nativeSheet = target.querySelector(".atlas-linked-statblock, .atlas-fantasy-statblock") ?? item.querySelector(".atlas-linked-statblock, .atlas-fantasy-statblock");
+  return { item, target, nativeSheet: nativeSheet ?? null };
+}
+function isHTMLElement2(value) {
+  return typeof value === "object" && value !== null && value.nodeType === 1 && typeof value.querySelector === "function";
+}
+function hasVisibleAtlasDMScreenStatblocks(nativeFeeds) {
+  if (!nativeFeeds) return false;
+  return Array.from(nativeFeeds.children).some((child) => isHTMLElement2(child) && child.classList.contains("atlas-dm-statblock-feed-item") && !child.hidden);
+}
+function clearDMScreenLayoutClasses(host) {
+  host?.classList.remove(
+    DM_SCREEN_RESOURCES_LAYOUT_CLASS,
+    DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS,
+    DM_SCREEN_FORGE_ONLY_CLASS
+  );
+}
+function ensureFeedRegion(host, language, existing) {
+  let root = existing?.root ?? host.querySelector(":scope > .statblock-forge__dm-screen-feed");
+  if (!root) {
+    const doc = host.ownerDocument;
+    root = doc.createElement("section");
+    root.className = "statblock-forge__dm-screen-feed";
+    root.dataset.forgeDmScreenFeed = "true";
+    root.hidden = true;
+    const heading2 = doc.createElement("h3");
+    heading2.className = "statblock-forge__dm-screen-heading";
+    const scopeHost2 = doc.createElement("div");
+    scopeHost2.className = "statblock-forge__dm-screen-scope-host";
+    setHiddenIfChanged(scopeHost2, true);
+    const cards2 = doc.createElement("div");
+    cards2.className = "statblock-forge__dm-screen-cards";
+    const empty2 = doc.createElement("p");
+    empty2.className = "statblock-forge__dm-screen-empty";
+    empty2.hidden = true;
+    root.append(heading2, scopeHost2, cards2, empty2);
+    host.append(root);
+  } else if (root.parentElement !== host) {
+    host.append(root);
+  }
+  const scopeHost = root.querySelector(".statblock-forge__dm-screen-scope-host");
+  const cards = root.querySelector(".statblock-forge__dm-screen-cards");
+  if (!scopeHost || !cards) throw new Error("The Forge DM Screen feed has incomplete controls.");
+  let empty = root.querySelector(".statblock-forge__dm-screen-empty");
+  if (!empty) {
+    empty = root.ownerDocument.createElement("p");
+    empty.className = "statblock-forge__dm-screen-empty";
+    empty.hidden = true;
+    root.append(empty);
+  }
+  const heading = root.querySelector(".statblock-forge__dm-screen-heading");
+  if (heading) {
+    let label = heading.querySelector(".statblock-forge__dm-screen-heading-label");
+    if (!label) {
+      label = root.ownerDocument.createElement("span");
+      label.className = "statblock-forge__dm-screen-heading-label";
+      heading.append(label);
+    }
+    setTextIfChanged(label, language === "pt-BR" ? "Resources dos Tokens" : "Token Resources");
+    let badge = heading.querySelector(".statblock-forge__dm-screen-brand");
+    if (!badge) {
+      badge = root.ownerDocument.createElement("span");
+      badge.className = "statblock-forge__dm-screen-brand";
+      heading.append(badge);
+    }
+    setTextIfChanged(badge, "FORGE");
+    reconcileChildOrder(heading, [label, badge]);
+  }
+  return { root, scopeHost, cards, empty };
+}
+function hideEmptyFeedRegion(feed, cardsByPath) {
+  for (const card of cardsByPath.values()) disposeCard(card);
+  cardsByPath.clear();
+  feed.cards.replaceChildren();
+  feed.scopeHost.hidden = true;
+  feed.empty.textContent = "";
+  feed.empty.hidden = true;
+  feed.root.hidden = true;
+  clearDMScreenLayoutClasses(feed.root.parentElement);
+}
+function updateFallbackScopeControl(host, options, selected, language, onChange) {
+  host.hidden = options.length < 2;
+  const labels = language === "pt-BR" ? { fight: "Esta luta", players: "Personagens jogadores", all: "Todos" } : { fight: "This fight", players: "Player characters", all: "All" };
+  const signature = options.join("|");
+  let control = host.querySelector(".atlas-segmented.atlas-dm-statblock-scope");
+  if (!control || host.dataset.scopeOptions !== signature) {
+    control?.remove();
+    control = host.ownerDocument.createElement("div");
+    control.className = "atlas-segmented atlas-dm-statblock-scope";
+    control.setAttribute("role", "radiogroup");
+    control.setAttribute("aria-label", language === "pt-BR" ? "Escopo dos tokens" : "Token scope");
+    for (const option of options) {
+      const button2 = host.ownerDocument.createElement("button");
+      button2.type = "button";
+      button2.className = "atlas-segmented__option";
+      button2.setAttribute("role", "radio");
+      button2.textContent = labels[option];
+      button2.addEventListener("click", () => onChange(option));
+      control.append(button2);
+    }
+    control.addEventListener("keydown", (event) => {
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+      const buttons2 = [...control.querySelectorAll('[role="radio"]')];
+      const current = buttons2.indexOf(event.target);
+      if (current < 0 || buttons2.length < 2) return;
+      event.preventDefault();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? buttons2.length - 1 : (current + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1) + buttons2.length) % buttons2.length;
+      buttons2[next]?.focus();
+      buttons2[next]?.click();
+    });
+    host.append(control);
+    host.dataset.scopeOptions = signature;
+  }
+  control.setAttribute("aria-label", language === "pt-BR" ? "Escopo dos tokens" : "Token scope");
+  const buttons = [...control.querySelectorAll('[role="radio"]')];
+  options.forEach((option, index) => {
+    const button2 = buttons[index];
+    if (!button2) return;
+    const active = option === selected;
+    button2.textContent = labels[option];
+    button2.classList.toggle("atlas-active", active);
+    button2.setAttribute("aria-checked", String(active));
+    button2.tabIndex = active ? 0 : -1;
+  });
+}
+function readMapPath(state) {
+  const path = readMember6(state, "mapPath");
+  return typeof path === "string" && path.trim() ? path : null;
+}
+function syncScreen(app, plugin, context, cardsByPath, feedRegionRef, fallbackScope, setFallbackScope, onTokenAssetsLoaded, getResourceDefinitions, schedule) {
+  const section2 = screenSectionFor(context.view);
+  if (!section2) {
+    for (const card of cardsByPath.values()) disposeCard(card);
+    cardsByPath.clear();
+    return;
+  }
+  const language = plugin.settings.language;
+  const feed = ensureFeedRegion(section2.feedHost, language, feedRegionRef.current);
+  feedRegionRef.current = feed;
+  const state = storeState(context);
+  const objects = state ? readMember6(state, "objects") : null;
+  const rawTokens = readMember6(objects, "tokens");
+  const assets = tokenAssets(context, onTokenAssetsLoaded);
+  const tokenSettings = readMember6(state, "tokenSettings");
+  const instanceNumbers = forgeDMScreenInstanceNumbers(
+    rawTokens,
+    readMember6(tokenSettings, "showInstanceBadges") !== false,
+    readMember6(state, "levels"),
+    readMember6(state, "viewedLevel")
+  );
+  const allGroups = groupForgeDMScreenTokens(
+    rawTokens,
+    (path) => isForgeNativeV2Statblock(app, path),
+    assets ?? [],
+    instanceNumbers
+  );
+  if (!state || allGroups.length === 0) {
+    hideEmptyFeedRegion(feed, cardsByPath);
+    return;
+  }
+  const nativeScope = section2.grid.querySelector(":scope > .atlas-dm-statblock-scope");
+  const initiative = readMember6(state, "initiative");
+  const initiativeEntries = isRecord28(initiative) ? readMember6(initiative, "entries") : void 0;
+  const isPlayerToken = playerTokenPredicate(rawTokens, assets);
+  const fightGroups = filterForgeDMScreenGroups(allGroups, "fight", initiativeEntries, isPlayerToken);
+  const playerGroups = filterForgeDMScreenGroups(allGroups, "players", initiativeEntries, isPlayerToken);
+  const fallbackOptions = [
+    ...fightGroups.length > 0 && fightGroups.length < allGroups.length ? ["fight"] : [],
+    ...playerGroups.length > 0 && playerGroups.length < allGroups.length ? ["players"] : [],
+    "all"
+  ];
+  const fallbackSelected = fallbackOptions.includes(fallbackScope) ? fallbackScope : fallbackOptions.includes("fight") ? "fight" : "all";
+  if (!nativeScope && fallbackSelected !== fallbackScope) setFallbackScope(fallbackSelected);
+  const scope = nativeScope ? readForgeDMScreenScope(nativeScope) : fallbackSelected;
+  const groups = filterForgeDMScreenGroups(allGroups, scope, initiativeEntries, isPlayerToken);
+  const visibleGroupsByPath = new Map(groups.map((group) => [group.path, group]));
+  const { scopeHost, cards, empty, root } = feed;
+  if (empty.textContent) empty.textContent = "";
+  if (!empty.hidden) empty.hidden = true;
+  if (nativeScope) setHiddenIfChanged(scopeHost, true);
+  else updateFallbackScopeControl(scopeHost, fallbackOptions, fallbackSelected, language, setFallbackScope);
+  const mapPath = readMapPath(state);
+  const resourceDefinitions = getResourceDefinitions(mapPath);
+  const nativeFeeds = section2.grid.querySelector(".atlas-dm-statblock-feeds");
+  const nextPaths = new Set(allGroups.map((group) => group.path));
+  let visibleCount = 0;
+  const reservedNativeItems = /* @__PURE__ */ new Set();
+  for (const [path, card] of cardsByPath) {
+    if (nextPaths.has(path)) continue;
+    disposeCard(card);
+    cardsByPath.delete(path);
+  }
+  for (const group of allGroups) {
+    let card = cardsByPath.get(group.path);
+    if (!card) {
+      card = createCard(section2.grid.ownerDocument);
+      cardsByPath.set(group.path, card);
+    }
+    card.wrapper.dataset.forgeStatblockPath = group.path;
+    card.resourceDefinitions = resourceDefinitions;
+    const nativeMount = findNativeFeedMount(app, nativeFeeds, group, reservedNativeItems);
+    if (nativeMount) reservedNativeItems.add(nativeMount.item);
+    attachCard(card, cards, nativeMount?.item ?? card.hiddenNativeFeedItem);
+    const visibleGroup = visibleGroupsByPath.get(group.path);
+    const visibleTokens = visibleGroup?.tokens ?? [];
+    const activeTokenIds = new Set(visibleTokens.map((token) => token.id));
+    for (const token of visibleTokens) {
+      const tokenValues = tokenResourceValuesForInstance(plugin, mapPath, token);
+      card.tokenValues.set(token.id, tokenValues);
+      updateTokenResourceSummary(
+        card,
+        token,
+        tokenValues,
+        language,
+        tokenResourceChangeHandler(card, plugin, context, mapPath, token)
+      );
+    }
+    const orderedPanels = visibleTokens.flatMap((token) => {
+      const panel = card.tokenPanels.get(token.id);
+      return panel ? [panel.element] : [];
+    });
+    reconcileChildOrder(card.resourceSummary, orderedPanels);
+    removeStaleTokenResourcePanels(card, activeTokenIds);
+    if (card.wrapper.hidden !== card.resourceSummary.hidden) card.wrapper.hidden = card.resourceSummary.hidden;
+    if (!card.wrapper.hidden) visibleCount += 1;
+  }
+  const hasAtlasStatblocks = hasVisibleAtlasDMScreenStatblocks(nativeFeeds);
+  const hasResources = visibleCount > 0;
+  if (root.hidden !== !hasResources) root.hidden = !hasResources;
+  const layoutHost = root.parentElement;
+  layoutHost?.classList.toggle(DM_SCREEN_RESOURCES_LAYOUT_CLASS, hasResources);
+  layoutHost?.classList.toggle(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS, hasResources && hasAtlasStatblocks);
+  layoutHost?.classList.toggle(DM_SCREEN_FORGE_ONLY_CLASS, hasResources && !hasAtlasStatblocks);
+  if (!hasResources) {
+    setHiddenIfChanged(scopeHost, true);
+  }
+}
+function installForMap(app, plugin, context) {
+  const cards = /* @__PURE__ */ new Map();
+  const feedRegionRef = { current: null };
+  const disposers = [];
+  const view = readMember6(context.view, "containerEl");
+  const doc = isHTMLElement2(view) ? view.ownerDocument : document;
+  const ownerWindow = doc.defaultView;
+  let disposed = false;
+  let frame = null;
+  let fallbackScope = "all";
+  let resourceDefinitionsMapPath = null;
+  let resourceDefinitions = [];
+  let loadingResourceDefinitionsMapPath = null;
+  let schedule = () => void 0;
+  const syncNow = () => {
+    if (disposed) return;
+    syncScreen(
+      app,
+      plugin,
+      context,
+      cards,
+      feedRegionRef,
+      fallbackScope,
+      (scope) => {
+        fallbackScope = scope;
+        schedule();
+      },
+      schedule,
+      getResourceDefinitions,
+      schedule
+    );
+  };
+  const getResourceDefinitions = (mapPath) => {
+    if (!mapPath) return [];
+    if (resourceDefinitionsMapPath === mapPath) return resourceDefinitions;
+    if (loadingResourceDefinitionsMapPath !== mapPath) {
+      loadingResourceDefinitionsMapPath = mapPath;
+      const assetService = isRecord28(context.assetService) ? context.assetService : {};
+      void atlasResourceDefinitionsForMap(app, mapPath, assetService).then((definitions) => {
+        if (disposed || loadingResourceDefinitionsMapPath !== mapPath) return;
+        resourceDefinitionsMapPath = mapPath;
+        resourceDefinitions = definitions;
+        loadingResourceDefinitionsMapPath = null;
+        schedule();
+      }).catch((error) => {
+        if (loadingResourceDefinitionsMapPath === mapPath) loadingResourceDefinitionsMapPath = null;
+        console.error("[Statblock Forge] Could not load Atlas Resource definitions for the GM Screen:", error);
+      });
+    }
+    return [];
+  };
+  schedule = () => {
+    if (disposed || frame !== null) return;
+    const raf = ownerWindow?.requestAnimationFrame?.bind(ownerWindow);
+    if (raf) {
+      frame = raf(() => {
+        frame = null;
+        syncNow();
+      });
+    } else {
+      syncNow();
+    }
+  };
+  const store = context.store;
+  if (typeof store?.subscribe === "function") {
+    try {
+      const unsubscribe = store.subscribe(schedule);
+      if (typeof unsubscribe === "function") disposers.push(unsubscribe);
+    } catch {
+    }
+  }
+  const viewContainer = isHTMLElement2(view) ? view : null;
+  const MutationObserverConstructor = ownerWindow?.MutationObserver;
+  if (viewContainer && MutationObserverConstructor) {
+    const observer = new MutationObserverConstructor((records) => {
+      const section2 = screenSectionFor(context.view);
+      const feedRoot = feedRegionRef.current?.root ?? null;
+      const feedDetachedOrMoved = Boolean(
+        feedRoot && section2 && (!feedRoot.isConnected || feedRoot.parentElement !== section2.feedHost)
+      );
+      if (feedDetachedOrMoved) {
+        if (frame !== null) ownerWindow?.cancelAnimationFrame?.(frame);
+        frame = null;
+        syncNow();
+        return;
+      }
+      const relevant = records.some((record2) => {
+        const target = record2.target.nodeType === 1 ? record2.target : record2.target.parentElement;
+        if (target?.closest(".statblock-forge__dm-screen-feed")) return false;
+        if (record2.type === "childList" && feedRoot) {
+          const changedNodes = [...record2.addedNodes, ...record2.removedNodes];
+          if (changedNodes.length > 0 && changedNodes.every((node2) => node2 === feedRoot)) return false;
+        }
+        if (record2.type === "attributes" && target?.classList.contains("atlas-dm-statblock-feed-item")) return false;
+        return true;
+      });
+      if (relevant) schedule();
+    });
+    observer.observe(viewContainer, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "aria-checked", "data-page"] });
+    disposers.push(() => observer.disconnect());
+  }
+  const refreshSources = () => {
+    if (disposed) return;
+    resourceDefinitionsMapPath = null;
+    resourceDefinitions = [];
+    loadingResourceDefinitionsMapPath = null;
+    schedule();
+  };
+  const cleanup = () => {
+    if (disposed) return;
+    disposed = true;
+    if (frame !== null) ownerWindow?.cancelAnimationFrame?.(frame);
+    frame = null;
+    for (const stop of disposers.splice(0)) stop();
+    for (const card of cards.values()) disposeCard(card);
+    cards.clear();
+    feedRegionRef.current?.root.remove();
+    feedRegionRef.current = null;
+    const section2 = screenSectionFor(context.view);
+    section2?.feedHost.querySelector(":scope > .statblock-forge__dm-screen-feed")?.remove();
+    clearDMScreenLayoutClasses(section2?.feedHost ?? null);
+  };
+  schedule();
+  return { refreshSources, cleanup };
+}
+function startForgeAtlasDMScreenBridge(app, plugin) {
+  let disposed = false;
+  const installed = /* @__PURE__ */ new Map();
+  const releaseRefs = [];
+  const reconcile = (refreshSources = false) => {
+    if (disposed) return;
+    try {
+      const runtime = inspectAtlasRuntime(app);
+      const contexts = runtime.runtimeSupported ? getAtlasMapViewContexts(app) : [];
+      const activeLeaves = new Set(contexts.map((context) => context.leaf));
+      for (const context of contexts) {
+        const previous = installed.get(context.leaf);
+        if (previous?.store === context.store) {
+          if (refreshSources) previous.refreshSources();
+          continue;
+        }
+        previous?.cleanup();
+        installed.set(context.leaf, { store: context.store, ...installForMap(app, plugin, context) });
+      }
+      for (const [leaf, entry] of installed) {
+        if (activeLeaves.has(leaf)) continue;
+        entry.cleanup();
+        installed.delete(leaf);
+      }
+    } catch (error) {
+      console.error("[Statblock Forge] Could not synchronize the Atlas DM Screen feed:", error);
+    }
+  };
+  const workspaceRefs = [
+    app.workspace.on("layout-change", reconcile),
+    app.workspace.on("active-leaf-change", reconcile),
+    app.workspace.on("file-open", reconcile)
+  ];
+  const metadataRef = app.metadataCache.on("changed", (file) => {
+    const path = readMember6(file, "path");
+    if (typeof path === "string" && plugin.consumeForgeDMScreenLocalSourceWrite(path, "metadata")) return;
+    reconcile(true);
+  });
+  const vaultRefs = [
+    app.vault.on("rename", () => reconcile(true)),
+    app.vault.on("delete", () => reconcile(true)),
+    app.vault.on("modify", (file) => {
+      const path = readMember6(file, "path");
+      if (typeof path === "string" && plugin.consumeForgeDMScreenLocalSourceWrite(path, "vault")) return;
+      reconcile(true);
+    }),
+    app.vault.on("create", () => reconcile(true))
+  ];
+  releaseRefs.push(() => {
+    for (const ref of workspaceRefs) app.workspace.offref(ref);
+  });
+  releaseRefs.push(() => app.metadataCache.offref(metadataRef));
+  releaseRefs.push(() => {
+    for (const ref of vaultRefs) app.vault.offref(ref);
+  });
+  app.workspace.onLayoutReady(reconcile);
+  reconcile();
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    for (const entry of installed.values()) entry.cleanup();
+    installed.clear();
+    for (const release of releaseRefs.splice(0)) release();
+  };
+}
+
+// src/atlas/forgeDMScreenTokenResourceStore.ts
+function emptyForgeDMScreenTokenResourceStore() {
+  return { version: 1, maps: {} };
+}
+function isRecord29(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function parseResource(value) {
+  if (!isRecord29(value) || typeof value.current !== "number" || !Number.isFinite(value.current) || typeof value.max !== "number" || !Number.isFinite(value.max) || value.max < 0) return null;
+  return {
+    current: Math.max(0, Math.min(value.max, value.current)),
+    max: value.max
+  };
+}
+function readForgeDMScreenTokenResourceStore(value) {
+  if (!isRecord29(value) || value.version !== 1 || !isRecord29(value.maps)) return emptyForgeDMScreenTokenResourceStore();
+  const maps = {};
+  for (const [mapPath, rawTokens] of Object.entries(value.maps)) {
+    if (!mapPath || !isRecord29(rawTokens)) continue;
+    const tokens = {};
+    for (const [tokenId, rawResources] of Object.entries(rawTokens)) {
+      if (!tokenId || !isRecord29(rawResources)) continue;
+      const resources = {};
+      for (const [key, rawResource] of Object.entries(rawResources)) {
+        if (!key.startsWith(FORGE_DMSCREEN_PRIVATE_RESOURCE_PREFIX)) continue;
+        const resource = parseResource(rawResource);
+        if (resource) resources[key] = resource;
+      }
+      if (Object.keys(resources).length > 0) tokens[tokenId] = resources;
+    }
+    if (Object.keys(tokens).length > 0) maps[mapPath] = tokens;
+  }
+  return { version: 1, maps };
+}
+function cloneForgeDMScreenTokenResourceStore(store) {
+  return readForgeDMScreenTokenResourceStore(store);
+}
+function readForgeDMScreenTokenResources(store, mapPath, tokenId) {
+  return { ...store.maps[mapPath]?.[tokenId] ?? {} };
+}
+function updateForgeDMScreenTokenResources(store, mapPath, tokenId, changes) {
+  if (!mapPath || !tokenId) return store;
+  const next = cloneForgeDMScreenTokenResourceStore(store);
+  const maps = next.maps;
+  const tokens = { ...maps[mapPath] ?? {} };
+  const resources = { ...tokens[tokenId] ?? {} };
+  for (const [key, value] of Object.entries(changes)) {
+    if (!key.startsWith(FORGE_DMSCREEN_PRIVATE_RESOURCE_PREFIX)) continue;
+    const parsed = parseResource(value);
+    if (parsed) resources[key] = parsed;
+  }
+  if (Object.keys(resources).length > 0) tokens[tokenId] = resources;
+  else delete tokens[tokenId];
+  if (Object.keys(tokens).length > 0) maps[mapPath] = tokens;
+  else delete maps[mapPath];
+  return { version: 1, maps };
+}
 
 // src/documentation/documentationPackage.en.ts
 var FORGE_DOCUMENTATION_FILES_EN = [
   {
     "name": "00 - Index.md",
-    "content": "---\ntitle: Statblock Forge \u2014 Documentation\naliases:\n  - Statblock Forge Docs\n  - Statblock Forge Manual\ntags:\n  - statblock-forge\n  - documentation\n  - index\nstatus: expanded review\nforge-version: 0.9.7\n---\n\n# Statblock Forge documentation\n\nThis manual explains how to create reusable Templates, arrange statblocks in the Canvas, configure Fields, build formulas, and use advanced features in **Statblock Forge for Atlas VTT**. The notes are designed for an Obsidian Vault and use Markdown, YAML frontmatter, wikilinks, and callouts.\n\n> [!info] Scope of this edition\n> This edition follows Forge codebase **0.9.7**. It also exposes the versioned Dice Roll Together API for local Forge character snapshots, numeric Field resolution, Dice Field formula preparation, and recoverable Rest commits. It includes inspector actions **Copy appearance** and **Paste appearance**, which copy only the appearance mode and visual settings between blocks during the active plugin session without changing content or layout. It also includes Dice Field validation using the roll parser, full-expression recognition in text, Atlas-integrated roll history, and dynamic formulas in `dice` Fields based on Number/Rating Values. The package delivered by **Download documentation** contains 37 notes in the selected language: this index and 36 topic notes, grouped into six parts. [[35 - Post-Roll Rules]] documents Dice Field result processing; [[36 - Compendium]] documents reusable libraries for Collections Fields.\n\n## Recommended reading path\n\nFor a first-time user, read the notes in order. If you already know the editor, use the subject index below.\n\n### Part 1 \u2014 Fundamentals\n\n1. [[01 - Overview]] \u2014 purpose, architecture, and Forge boundaries.\n2. [[02 - Installation and Setup]] \u2014 requirements, installation, folders, language, and preferences.\n3. [[03 - Core Concepts]] \u2014 Templates, Fields, blocks, containers, statblocks, and notes.\n4. [[04 - Creating and Editing Templates]] \u2014 creation, Field/block relationships, saving, and recovery.\n5. [[05 - Fields]] \u2014 Field types, value formats, and uses.\n6. [[06 - Creating and Filling Statblocks]] \u2014 instances, Samples, and Value editing.\n\n### Part 2 \u2014 Canvas and layout\n\n7. [[07 - Canvas and Layout]] \u2014 visual editor overview.\n8. [[08 - 12-Column Grid]] \u2014 configurable Grid, cells, placement, and height.\n9. [[09 - Resizing Blocks]] \u2014 width, height, and space allocation.\n10. [[10 - Containers Overview]] \u2014 structure and nesting rules.\n11. [[11 - Section]] \u2014 grouping blocks in an internal Grid.\n12. [[12 - Row]] \u2014 horizontal distribution.\n13. [[13 - Tabs]] \u2014 tabbed content.\n14. [[14 - Dense Layout]] \u2014 compact placement and manual positions.\n15. [[15 - Moving and Reordering Blocks]] \u2014 dragging, insertion, and structural order.\n\n### Part 3 \u2014 Appearance\n\n16. [[16 - Appearance Overview]] \u2014 visual customization layers.\n17. [[17 - Built-in Themes]] \u2014 included presets.\n18. [[18 - Creating and Customizing Themes]] \u2014 palettes and reusable themes.\n19. [[19 - Outer Frame]] \u2014 statblock outline.\n20. [[20 - Token Art Frame]] \u2014 decorative frame around header artwork.\n21. [[21 - Per-Block Appearance]] \u2014 surfaces, text, borders, and indicators.\n22. [[22 - Image Fields and Framing]] \u2014 Vault images and Template framing.\n23. [[23 - Framing Images in the Statblock]] \u2014 zoom and repositioning while using a sheet.\n24. [[24 - .forgestyle Style Library]] \u2014 importing and exporting themes and frames.\n\n### Part 4 \u2014 Formulas and advanced features\n\n25. [[25 - Formulas in Number and Rating]] \u2014 numeric expressions, dependencies, and references.\n26. [[26 - Checkboxes and Boolean References]] \u2014 boolean options as formula inputs.\n27. [[27 - Dice Fields and Set Dice]] \u2014 dice expressions, Value interpolation, and roll sets.\n28. [[28 - Counters]] \u2014 rows, uses, recovery, and Rest assignment.\n29. [[29 - Conditions]] \u2014 Atlas-native Conditions, per-collection catalog, and per-Token state.\n30. [[30 - Rest Setup and Flow]] \u2014 buttons, choices, and Rest execution.\n31. [[31 - Rest Rules and Formulas]] \u2014 targets, operations, formulas, and spending.\n32. [[32 - Rest Choices and Actions]] \u2014 steps, actions, and ally choices.\n33. [[33 - Player Permissions]] \u2014 `edit`, `read`, `hidden`, and `Total Hidden` access.\n34. [[34 - Table Formulas]] \u2014 Row Formula, Column Formula, references, and cell aggregates.\n\n### Part 5 \u2014 Rolls and Post-Roll Processing\n\n35. [[35 - Post-Roll Rules]] \u2014 ordered rule pipeline, groups, safe expressions, outcomes, modifiers, visual classifications, limits, and diagnostics.\n\n### Part 6 \u2014 Collections and Compendium\n\n36. [[36 - Compendium]] \u2014 per-Field libraries, categories, compatible types, sharing, copy insertion, and troubleshooting.\n\n## Formula quick reference\n\nForge has different formula families. They are not interchangeable:\n\n| Family | Where it is used | Syntax and example |\n|---|---|---|\n| **Number/Rating Formula** | Calculates the numeric Value of a Number/Rating Field. | [[25 - Formulas in Number and Rating]]; accepts bare keys, `@key`, and `{key}`. Example: `floor(@strength / 2)`. |\n| **Dice Formula** | Configured on a `dice` Field; builds a roll from statblock Values. | [[27 - Dice Fields and Set Dice]]; uses the Number/Rating reference resolver for Checkboxes, Selection, Counter rows, aggregates, percentages, full/empty states, calculated Fields, structured values, and Table cells, while keeping dice-roll syntax and integer limits. Example: `({cb_strength}*{strength})d{strength}kh{strength}`. |\n| **Rest formula** | Recovery, per-unit spending, and `regain` rules. | [[31 - Rest Rules and Formulas]]; accepts `@field_key` and `{field_key}`. Example: `@level d4` or `{level}d4`. |\n| **Scores column formula** | Calculates a derived cell in a Scores table. | [[05 - Fields]]; uses `value` for the current row cell and the column's documented syntax. |\n| **Table formulas** | Calculates each Table row and its column summary. | [[34 - Table Formulas]]; includes **Row Formula** and **Column Formula**, with displayed cell values and shared numeric references. |\n| **Metric formula** | Calculates the value of a Metric slot. | [[05 - Fields]] and [[25 - Formulas in Number and Rating]]; it is slot configuration, not the Field's own formula. |\n| **Post-Roll expression** | Defines per-die group membership or calculates numeric inputs after a roll. | [[35 - Post-Roll Rules]]; includes `die.*`, `fieldValue()`, `ruleResult()`, group helpers, and safe arithmetic/logic. |\n\n> [!warning] Do not mix formula syntaxes\n> `@key` and `{key}` are alternative Field-reference forms in Number/Rating formulas, Dice Formula, and Rest formulas. Number/Rating formulas also retain bare-key references. `value` belongs to the Number/Rating, Scores, or Metric formula context. Check the relevant note before copying an expression.\n> In **Table formulas**, bare `value` refers to the current cell/context input; `{value}` and `@value` explicitly reference a Field whose key is `value`. This distinction prevents confusing the current row value with a Field named `value`.\n\n## Reading the examples\n\n- `@proficiency` and `{proficiency}` are alternative references to the same Field and can be mixed in Dice and Rest formulas.\n- Number/Rating formulas also accept the bare key, such as `strength`, alongside `@strength` and `{strength}`.\n- `value` represents the value in the formula's current context; check the matching note.\n- An expression shown as `2d8+3` may be the resolved result of a stored configuration such as `{proficiency}d{might}+{level}`.\n- A block controls presentation. A Field defines data. The layout must connect them.\n\n## Quick glossary\n\n| Term | Meaning |\n|---|---|\n| **Template** | Reusable model defining Fields and layout. |\n| **Field** | Data definition with a `key`, `label`, `type`, and type-specific options. |\n| **Value** | A Field's content in one statblock instance. |\n| **Block** | Layout element that presents a Field or static content. |\n| **Container** | Canvas structure. Section, Row, and Tabs are structural Containers; Metric and Table are data Containers that group child Fields. |\n| **Statblock** | Filled instance of a Template. |\n| **Sample** | Example Values stored in a Template for preview and optional copying when creating a sheet. |\n| **Resource** | A tracked value that can be spent and restored by Rest rules or Atlas. |\n| **Counter** | A set of rows with maximum, spent uses, and recovery rules. |\n| **Atlas Condition** | A collection-defined state stored on the Token and managed by Atlas, not Forge. |\n\n## Scope, version, and language\n\n- Based on Statblock Forge **v0.5.13**.\n- Minimum Obsidian version declared in the manifest: **1.8.7**.\n- The plugin is marked desktop-only.\n- UI control names remain in English when that is the application's label; Brazilian Portuguese is also available in settings.\n- Forge is an independent plugin. Atlas integration uses compatibility contracts and workflows; it does not make Forge Atlas's native editor.\n\n## Downloading the documentation into your Vault\n\n1. Open **Settings \u2192 Community plugins \u2192 Statblock Forge**.\n2. Check **Language**.\n3. Set **Documentation folder** if you want another destination.\n4. Click **Download documentation**.\n5. Open `00 - Index.md` in the created folder.\n\n> [!important] How documentation updates work\n> The command creates files only when they do not already exist. It preserves existing Vault notes and **does not overwrite them**. To receive a revised edition, choose a new destination or back up and move/rename the old notes before downloading again. This avoids replacing personal annotations without confirmation.\n\n## Supplemental technical references\n\nThe source repository also contains engineering notes under `docs/atlas-integration/` about integration contracts, off-scene rolls, Resource resolution, serialization, and tests. They are source-code technical references and are not part of the 35 notes delivered by **Download documentation**.\n\n## Conventions and recommendations\n\n- Keep the note collection in a dedicated folder so its wikilinks resolve without adjustment.\n- When adapting examples, keep the `key` of Fields referenced by formulas, blocks, Rest rules, and Resources stable.\n- Before renaming or removing Fields used by formulas or rules, review their dependencies.\n- Keep backups of Templates and statblock notes before migrations or bulk changes.\n"
+    "content": "---\ntitle: Statblock Forge \u2014 Documentation\naliases:\n  - Statblock Forge Docs\n  - Statblock Forge Manual\ntags:\n  - statblock-forge\n  - documentation\n  - index\nstatus: expanded review\nforge-version: 0.9.8\n---\n\n# Statblock Forge documentation\n\nThis manual explains how to create reusable Templates, arrange statblocks in the Canvas, configure Fields, build formulas, and use advanced features in **Statblock Forge for Atlas VTT**. The notes are designed for an Obsidian Vault and use Markdown, YAML frontmatter, wikilinks, and callouts.\n\n> [!info] Scope of this edition\n> This edition follows Forge codebase **0.9.8**. It also exposes the versioned Dice Roll Together API for local Forge character snapshots, numeric Field resolution, Dice Field formula preparation, and recoverable Rest commits. It includes inspector actions **Copy appearance** and **Paste appearance**, which copy only the appearance mode and visual settings between blocks during the active plugin session without changing content or layout. It also includes Dice Field validation using the roll parser, full-expression recognition in text, Atlas-integrated roll history, and dynamic formulas in `dice` Fields based on Number/Rating Values. The package delivered by **Download documentation** contains 37 notes in the selected language: this index and 36 topic notes, grouped into six parts. [[35 - Post-Roll Rules]] documents Dice Field result processing; [[36 - Compendium]] documents reusable libraries for Collections Fields.\n\n## Recommended reading path\n\nFor a first-time user, read the notes in order. If you already know the editor, use the subject index below.\n\n### Part 1 \u2014 Fundamentals\n\n1. [[01 - Overview]] \u2014 purpose, architecture, and Forge boundaries.\n2. [[02 - Installation and Setup]] \u2014 requirements, installation, folders, language, and preferences.\n3. [[03 - Core Concepts]] \u2014 Templates, Fields, blocks, containers, statblocks, and notes.\n4. [[04 - Creating and Editing Templates]] \u2014 creation, Field/block relationships, saving, and recovery.\n5. [[05 - Fields]] \u2014 Field types, value formats, and uses.\n6. [[06 - Creating and Filling Statblocks]] \u2014 instances, Samples, and Value editing.\n\n### Part 2 \u2014 Canvas and layout\n\n7. [[07 - Canvas and Layout]] \u2014 visual editor overview.\n8. [[08 - 12-Column Grid]] \u2014 configurable Grid, cells, placement, and height.\n9. [[09 - Resizing Blocks]] \u2014 width, height, and space allocation.\n10. [[10 - Containers Overview]] \u2014 structure and nesting rules.\n11. [[11 - Section]] \u2014 grouping blocks in an internal Grid.\n12. [[12 - Row]] \u2014 horizontal distribution.\n13. [[13 - Tabs]] \u2014 tabbed content.\n14. [[14 - Dense Layout]] \u2014 compact placement and manual positions.\n15. [[15 - Moving and Reordering Blocks]] \u2014 dragging, insertion, and structural order.\n\n### Part 3 \u2014 Appearance\n\n16. [[16 - Appearance Overview]] \u2014 visual customization layers.\n17. [[17 - Built-in Themes]] \u2014 included presets.\n18. [[18 - Creating and Customizing Themes]] \u2014 palettes and reusable themes.\n19. [[19 - Outer Frame]] \u2014 statblock outline.\n20. [[20 - Token Art Frame]] \u2014 decorative frame around header artwork.\n21. [[21 - Per-Block Appearance]] \u2014 surfaces, text, borders, and indicators.\n22. [[22 - Image Fields and Framing]] \u2014 Vault images and Template framing.\n23. [[23 - Framing Images in the Statblock]] \u2014 zoom and repositioning while using a sheet.\n24. [[24 - .forgestyle Style Library]] \u2014 importing and exporting themes and frames.\n\n### Part 4 \u2014 Formulas and advanced features\n\n25. [[25 - Formulas in Number and Rating]] \u2014 numeric expressions, dependencies, and references.\n26. [[26 - Checkboxes and Boolean References]] \u2014 boolean options as formula inputs.\n27. [[27 - Dice Fields and Set Dice]] \u2014 dice expressions, Value interpolation, and roll sets.\n28. [[28 - Counters]] \u2014 rows, uses, recovery, and Rest assignment.\n29. [[29 - Conditions]] \u2014 Atlas-native Conditions, per-collection catalog, and per-Token state.\n30. [[30 - Rest Setup and Flow]] \u2014 buttons, choices, and Rest execution.\n31. [[31 - Rest Rules and Formulas]] \u2014 targets, operations, formulas, and spending.\n32. [[32 - Rest Choices and Actions]] \u2014 steps, actions, and ally choices.\n33. [[33 - Player Permissions]] \u2014 `edit`, `read`, `hidden`, and `Total Hidden` access.\n34. [[34 - Table Formulas]] \u2014 Row Formula, Column Formula, references, and cell aggregates.\n\n### Part 5 \u2014 Rolls and Post-Roll Processing\n\n35. [[35 - Post-Roll Rules]] \u2014 ordered rule pipeline, groups, safe expressions, outcomes, modifiers, visual classifications, limits, and diagnostics.\n\n### Part 6 \u2014 Collections and Compendium\n\n36. [[36 - Compendium]] \u2014 per-Field libraries, categories, compatible types, sharing, copy insertion, and troubleshooting.\n\n## Formula quick reference\n\nForge has different formula families. They are not interchangeable:\n\n| Family | Where it is used | Syntax and example |\n|---|---|---|\n| **Number/Rating Formula** | Calculates the numeric Value of a Number/Rating Field. | [[25 - Formulas in Number and Rating]]; accepts bare keys, `@key`, and `{key}`. Example: `floor(@strength / 2)`. |\n| **Dice Formula** | Configured on a `dice` Field; builds a roll from statblock Values. | [[27 - Dice Fields and Set Dice]]; uses the Number/Rating reference resolver for Checkboxes, Selection, Counter rows, aggregates, percentages, full/empty states, calculated Fields, structured values, and Table cells, while keeping dice-roll syntax and integer limits. Example: `({cb_strength}*{strength})d{strength}kh{strength}`. |\n| **Rest formula** | Recovery, per-unit spending, and `regain` rules. | [[31 - Rest Rules and Formulas]]; accepts `@field_key` and `{field_key}`. Example: `@level d4` or `{level}d4`. |\n| **Scores column formula** | Calculates a derived cell in a Scores table. | [[05 - Fields]]; uses `value` for the current row cell and the column's documented syntax. |\n| **Table formulas** | Calculates each Table row and its column summary. | [[34 - Table Formulas]]; includes **Row Formula** and **Column Formula**, with displayed cell values and shared numeric references. |\n| **Metric formula** | Calculates the value of a Metric slot. | [[05 - Fields]] and [[25 - Formulas in Number and Rating]]; it is slot configuration, not the Field's own formula. |\n| **Post-Roll expression** | Defines per-die group membership or calculates numeric inputs after a roll. | [[35 - Post-Roll Rules]]; includes `die.*`, `fieldValue()`, `ruleResult()`, group helpers, and safe arithmetic/logic. |\n\n> [!warning] Do not mix formula syntaxes\n> `@key` and `{key}` are alternative Field-reference forms in Number/Rating formulas, Dice Formula, and Rest formulas. Number/Rating formulas also retain bare-key references. `value` belongs to the Number/Rating, Scores, or Metric formula context. Check the relevant note before copying an expression.\n> In **Table formulas**, bare `value` refers to the current cell/context input; `{value}` and `@value` explicitly reference a Field whose key is `value`. This distinction prevents confusing the current row value with a Field named `value`.\n\n## Reading the examples\n\n- `@proficiency` and `{proficiency}` are alternative references to the same Field and can be mixed in Dice and Rest formulas.\n- Number/Rating formulas also accept the bare key, such as `strength`, alongside `@strength` and `{strength}`.\n- `value` represents the value in the formula's current context; check the matching note.\n- An expression shown as `2d8+3` may be the resolved result of a stored configuration such as `{proficiency}d{might}+{level}`.\n- A block controls presentation. A Field defines data. The layout must connect them.\n\n## Quick glossary\n\n| Term | Meaning |\n|---|---|\n| **Template** | Reusable model defining Fields and layout. |\n| **Field** | Data definition with a `key`, `label`, `type`, and type-specific options. |\n| **Value** | A Field's content in one statblock instance. |\n| **Block** | Layout element that presents a Field or static content. |\n| **Container** | Canvas structure. Section, Row, and Tabs are structural Containers; Metric and Table are data Containers that group child Fields. |\n| **Statblock** | Filled instance of a Template. |\n| **Sample** | Example Values stored in a Template for preview and optional copying when creating a sheet. |\n| **Resource** | A tracked value that can be spent and restored by Rest rules or Atlas. |\n| **Counter** | A set of rows with maximum, spent uses, and recovery rules. |\n| **Atlas Condition** | A collection-defined state stored on the Token and managed by Atlas, not Forge. |\n\n## Scope, version, and language\n\n- Based on Statblock Forge **v0.9.8**.\n- Minimum Obsidian version declared in the manifest: **1.8.7**.\n- The plugin is marked desktop-only.\n- UI control names remain in English when that is the application's label; Brazilian Portuguese is also available in settings.\n- Forge is an independent plugin. Atlas integration uses compatibility contracts and workflows; it does not make Forge Atlas's native editor.\n\n## Downloading the documentation into your Vault\n\n1. Open **Settings \u2192 Community plugins \u2192 Statblock Forge**.\n2. Check **Language**.\n3. Set **Documentation folder** if you want another destination.\n4. Click **Download documentation**.\n5. Open `00 - Index.md` in the created folder.\n\n> [!important] How documentation updates work\n> The command creates files only when they do not already exist. It preserves existing Vault notes and **does not overwrite them**. To receive a revised edition, choose a new destination or back up and move/rename the old notes before downloading again. This avoids replacing personal annotations without confirmation.\n\n## Supplemental technical references\n\nThe source repository also contains engineering notes under `docs/atlas-integration/` about integration contracts, off-scene rolls, Resource resolution, serialization, and tests. They are source-code technical references and are not part of the 35 notes delivered by **Download documentation**.\n\n## Conventions and recommendations\n\n- Keep the note collection in a dedicated folder so its wikilinks resolve without adjustment.\n- When adapting examples, keep the `key` of Fields referenced by formulas, blocks, Rest rules, and Resources stable.\n- Before renaming or removing Fields used by formulas or rules, review their dependencies.\n- Keep backups of Templates and statblock notes before migrations or bulk changes.\n"
   },
   {
     "name": "01 - Overview.md",
@@ -46812,11 +48402,11 @@ var FORGE_DOCUMENTATION_FILES_EN = [
   },
   {
     "name": "35 - Post-Roll Rules.md",
-    "content": '---\ntitle: Statblock Forge \u2014 Post-Roll Rules\naliases:\n  - Post-Roll Rules\n  - Dice Post-Roll\n  - Post-Roll Processing\ntags:\n  - statblock-forge\n  - documentation/rolls\n  - documentation/advanced-features\npart: 5\nforge-version: 0.9.7\n---\n\n# Post-Roll Rules\n\n**Post-Roll Rules** are a processing pipeline attached to a **Dice** Field. They run after the Dice Formula has been resolved and rolled. They can count successes, cancel successes with failures, find matching sets and sum combinations, detect sequences, classify individual dice, modify earlier rule results, and build reusable named subsets of a roll.\n\nThe system is intentionally **agnostic to any particular RPG**. It does not assume a d20, Storyteller, successes on 6+, criticals on 10, Hunger dice, or any specific terminology. The Template author defines thresholds, weights, labels, colors, and membership logic.\n\n> [!important] What Post-Roll does not do\n> Post-Roll does not rewrite the original Dice Formula, roll dice again, or automatically modify ordinary character Field Values. It interprets an already completed roll. Its results belong to that roll; editing and saving Post-Roll configuration changes the Template, not the character\'s normal Field Values.\n\n## 1. Where to configure it\n\n1. Open a Template in the Statblock Forge editor.\n2. Open the definition of the **Dice** Field whose result you want to process.\n3. Find **Post-Roll Rules**.\n4. Add rules, configure their parameters, and create named groups when needed.\n5. Save the Template and test a roll on a statblock created from it.\n\nRules belong to the **Dice Field**, not to the visual block that displays it. Two Dice Fields in the same Template can have different Post-Roll configurations. A roll originating from another Dice Field does not inherit these rules.\n\nRules and groups are stored on the Field definition:\n\n```json\n{\n  "key": "attack_roll",\n  "label": "Attack",\n  "type": "dice",\n  "diceFormula": "2d10",\n  "postRollGroups": [],\n  "postRollRules": []\n}\n```\n\n`key` identifies the Field within the Template; `label` is display text. Rule IDs and group IDs are separate stable identifiers used by references and expressions.\n\n## 2. Mental model: an ordered pipeline\n\nRules are evaluated from top to bottom. Each rule receives the dice still available at that point, calculates its output, and makes that output available to later rules.\n\n```text\nDice Field formula\n        \u2193\nOriginal roll result\n        \u2193\nRemove ineligible dice\n        \u2193\nRule 1 \u2500\u2500 result, selection, groups, trace\n        \u2193       \u2514\u2500\u2500 may consume dice\nRule 2 \u2500\u2500 may read Rule 1\n        \u2193       \u2514\u2500\u2500 may consume dice\nRule 3 \u2500\u2500 may read Rules 1 and 2\n        \u2193\nModifiers applied to earlier rule results\n        \u2193\nNet result and presentation\n```\n\n### 2.1 Eligible dice\n\nBefore Rule 1, Forge includes dice that:\n\n- have a finite numeric value;\n- are not marked `rerolled`;\n- are not marked `dropped`;\n- are not negative dice (`negative`).\n\nIneligible dice do not enter the normal Post-Roll pipeline. Internal indexes still refer to positions in the original complete roll, so indexes can contain gaps when dice were dropped or rerolled.\n\n### 2.2 Rule order and dependencies\n\nThe order of the `postRollRules` array matters:\n\n- A rule may reference only rules that appear **before it**.\n- It cannot reference a later rule or itself.\n- A `result-modifier` may target only an earlier rule that is not another `result-modifier`.\n- References use the **rule ID**, never the display name or visual list position.\n\nUse the editor\'s Copy ID controls to insert the correct reference. Renaming a group\'s display name does not break expressions that refer to its ID. Changing the ID requires updating every reference to it.\n\n### 2.3 Consume dice\n\nWhen **Consume dice** is enabled, dice selected by that rule are removed from the available pool before the next rule runs.\n\n- Off: the rule calculates its result, but selected dice remain available.\n- On: selected dice are removed from the pipeline and cannot be selected by later rules.\n\nConsumption is global to the pipeline, not local to one group. A consumed die is unavailable to every later rule/group, even if it belonged to several groups.\n\n> [!warning] Consumption changes what later rules can see\n> If an early success rule consumes every die above a threshold, a later critical, pair, or sequence rule cannot inspect those dice. For analysis-only or visual rules, leave **Consume dice** off unless the removal is intentional.\n\n### 2.4 Final result\n\nEach rule produces a numeric `successes` value. Counting and grouping rules generally add positive values; cancellation and outcome rules can add penalties. The pipeline accumulates a signed total and clamps final successes to zero:\n\n```text\nnetSuccesses = sum of signed rule outputs\nsuccesses    = max(0, netSuccesses)\n```\n\nThe signed net total can be negative, but final successes cannot be below zero. A `result-modifier` changes its target rule\'s result; the difference between the old and new result is recorded on the modifier step.\n\n## 3. Common rule controls\n\nNot every rule type exposes every control, but these controls are shared where applicable.\n\n| Control | Meaning |\n|---|---|\n| **Rule ID** | Technical identifier, unique within the Dice Field, used by formulas, groups, and modifiers. Not the display name. |\n| **Rule type** | Mechanic to execute: count, cancel, group, combine, total, extreme, sequence, outcomes, or modifier. |\n| **Consume dice** | Removes selected dice from the pool available to subsequent rules. |\n| **Dice group** | Restricts the rule to members of a named group. When omitted, the rule sees the entire available pool. |\n| **Die filter** | Adds local filters. When a group is also selected, filters are intersected. |\n| **Visual classification** | Assigns a custom label and color to dice selected by the rule. It does not change the numeric result. |\n\nEach Dice Field supports up to **12 rules** and **8 named groups**. Rule/group IDs are 1\u201340 characters using letters, numbers, `_`, and `-`. IDs must be unique within their collection.\n\n### 3.1 Die filters\n\nFilters restrict dice by identity or rolled value:\n\n| Property | Effect |\n|---|---|\n| **Minimum value** | Includes results greater than or equal to the minimum. |\n| **Maximum value** | Includes results less than or equal to the maximum. |\n| **Die sides** | Includes dice whose face count (`RolledDie.max`) is in the list, e.g. `6`, `8`, `10`, `20`, `100`. |\n| **Die names** | Includes dice whose name or notation matches exactly, case-insensitively, e.g. `d10`. |\n| **Die labels** | Includes dice whose label matches exactly, case-insensitively. Labels are useful for pools with different die categories. |\n\nValue bounds are integers from `-100000` to `100000`; minimum cannot exceed maximum. Each sides/name/label list supports up to 16 unique entries. Names and labels are limited to 40 characters per entry.\n\nGroup filters and rule filters are cumulative. If a group contains dice labelled `fire` and `ice`, and the rule\'s **Die labels** filter is `fire`, only `fire` dice from that group are evaluated.\n\n## 4. Rule types\n\n### 4.1 Count successes (`success-count`)\n\nTests each die against one condition and adds a configured amount for every matching die.\n\n| Property | Description |\n|---|---|\n| **When** | Condition applied to each die\'s rolled value. |\n| **Successes per die** | Amount added for each matching die. Accepts `1`\u2013`1000` or a dynamic numeric input. |\n\nExample: on a d10 pool, each result of 7 or higher is one success:\n\n```json\n{\n  "id": "successes",\n  "type": "success-count",\n  "consumeDice": false,\n  "when": { "operator": ">=", "value": 7 },\n  "successesPerDie": 1\n}\n```\n\nIf three dice meet the condition, the rule returns `3`. Its `selectedDiceIndices` contains those dice, and `dieTrace` marks each die `matched` or `not-matched`.\n\n### 4.2 Successes and failures (`cancel-successes`)\n\nCounts successes and failures independently, then calculates a net result:\n\n```text\n(success dice \xD7 successesPerSuccess)\n\u2212 (failure dice \xD7 cancelsPerFailure)\n```\n\n| Property | Description |\n|---|---|\n| **Success when** | Condition for a die to count as a success. |\n| **Failure when** | Condition for a die to cancel successes. |\n| **Successes per success** | Weight of each success die. |\n| **Cancels per failure** | Amount cancelled by each failure die. |\n\nBoth conditions are evaluated independently. A die may match both and count on both sides. Its trace becomes `success-and-failure`. The physical die is selected once and, when `consumeDice` is on, consumed once.\n\nExample: each result `>= 6` adds one; each `1` cancels one:\n\n```json\n{\n  "id": "success-cancel",\n  "type": "cancel-successes",\n  "consumeDice": false,\n  "successWhen": { "operator": ">=", "value": 6 },\n  "failureWhen": { "operator": "=", "value": 1 },\n  "successesPerSuccess": 1,\n  "cancelsPerFailure": 1\n}\n```\n\n### 4.3 Matching sets (`matching-sets`)\n\nGroups dice that show exactly the same value. This is the rule for pairs, triples, and larger matching sets.\n\n| Property | Description |\n|---|---|\n| **Dice per set (`matchSize`)** | Number of equal dice required for a set. Integer `2`\u2013`20`. |\n| **Matching face (`face`)** | A specific rolled value to match. `null` means any repeated value. |\n| **Successes per set** | Amount added for each complete set. |\n| **Selection** | Chooses the first or last dice in original roll order when equal values are duplicated. |\n| **Maximum groups** | Limits how many complete sets score. Omitted means all sets. |\n| **Group order** | Determines which complete sets are preferred when capped. |\n\nExample: pairs of any value:\n\n```json\n{\n  "id": "pairs",\n  "type": "matching-sets",\n  "consumeDice": false,\n  "matchSize": 2,\n  "face": null,\n  "successesPerSet": 1,\n  "selection": "first-rolled"\n}\n```\n\nFor results `4, 4, 4, 9, 9`, the rule finds one pair of `4` and one pair of `9`; the third `4` remains unpaired. Sets are disjoint: one die cannot belong to two sets produced by this rule.\n\n`face: 10` limits matching to dice showing `10`. `face: null` groups any equal face values, even across dice with different face counts; use **Die sides** if you need to separate d6 from d10.\n\n`selection` chooses which copies of a duplicate value are used: `first-rolled` (default) or `last-rolled`. `groupOrder` orders complete sets: `first-rolled`, `last-rolled`, `highest-value`, or `lowest-value`. If `maxGroups` is lower than the number found, only the first sets in that order are selected and scored.\n\n### 4.4 Dice combinations by sum (`sum-combination`)\n\nFinds **non-overlapping** subsets whose values add up to an exact target. Use this when a group is defined by a sum rather than equal faces or a sequence.\n\n| Property | Description |\n|---|---|\n| **Target sum** | Exact sum required for each combination. `1`\u2013`100000`. |\n| **Successes per group** | Amount granted for each combination found. |\n| **Selection** | Optimization objective: `max-groups`, `fewest-dice`, `most-dice`, `highest-values`, or `lowest-values`. |\n| **Maximum groups** | Caps the number of scored combinations. |\n| **Group order** | Orders found groups before applying the cap. |\n| **Search budget** | Maximum search nodes. `100`\u2013`500000`; default `50000`. |\n\nOnly positive dice whose values are less than or equal to the target can participate. Zero, negative, or above-target values are ignored by this rule even if eligible for other rule types.\n\n`max-groups` maximizes the number of combinations. The other options break ties when the group count is equal: use fewer dice, use more dice, prefer larger values, or prefer smaller values. Selected groups do not overlap.\n\nThe search has a budget to prevent large pools from blocking the interface. If the budget is reached before the solution is proven optimal, Forge returns the best solution found so far and sets `searchStats.optimal` to `false`. The Roll Log can indicate that the search was not optimal. A larger budget may improve the result but increases processing cost.\n\n### 4.5 Total sum / raises (`total-threshold`)\n\nAdds all dice that pass the filters and awards points for an initial threshold and additional steps:\n\n```text\nif total < target:\n    result = 0\nelse:\n    steps = 1 + floor((total - target) / step)\n    result = steps \xD7 successesPerStep\n```\n\n| Property | Description |\n|---|---|\n| **Initial threshold (`target`)** | Minimum total required for the first step. `0`\u2013`100000`. |\n| **Raise step (`step`)** | Interval for each additional step; must be greater than zero. |\n| **Successes per step** | Points awarded for each complete step. |\n\nExample: `target = 10`, `step = 4`, `successesPerStep = 1`:\n\n| Dice total | Result |\n|---:|---:|\n| 9 | 0 |\n| 10 | 1 |\n| 13 | 1 |\n| 14 | 2 |\n| 18 | 3 |\n\nEvery considered die contributes to the sum. The rule\'s logical group contains those dice even if the threshold is not reached; however, `selectedDiceIndices` contains dice only when at least one step is reached. Contributing to a total and being selected as a success are different concepts.\n\n### 4.6 Highest or lowest die (`highest-lowest`)\n\nPicks one die\u2014the highest or lowest among the dice available after filters\u2014and tests its value against a condition.\n\n| Property | Description |\n|---|---|\n| **Pick** | `highest` or `lowest`. |\n| **When** | Condition applied only to the chosen die. |\n| **Successes** | Amount awarded if the chosen die matches. |\n\nOn a tie, the first die in original roll order wins because the comparison is strict. If the condition fails, no die is selected and the rule returns zero. If it passes, only the selected extreme die is selected.\n\n### 4.7 Number sequences (`sequence`)\n\nFinds disjoint groups of consecutive numeric results, in ascending or descending order.\n\n| Property | Description |\n|---|---|\n| **Sequence length** | Number of consecutive values required. Integer `2`\u2013`20`. |\n| **Direction** | `ascending` or `descending`. |\n| **Successes per sequence** | Points awarded for each complete sequence. |\n| **Selection** | Chooses the first or last rolled occurrence of a duplicated value. |\n| **Maximum groups** | Limits how many sequences score. |\n| **Group order** | Orders sequences before applying the cap. |\n\nAn ascending sequence of length `3` requires `n`, `n+1`, and `n+2`. A die must exist for each required value; a suitable sum or distance between endpoints is not enough. A sequence uses at most one die for each required value, and selected sequences do not overlap.\n\n`selection` decides which die is used when one value is duplicated. `groupOrder` orders the resulting sequences before `maxGroups` is applied.\n\n### 4.8 Critical successes and failures (`critical-outcomes`)\n\nClassifies each die into one of four outcomes or neutral:\n\n- `critical-success`\n- `success`\n- `failure`\n- `critical-failure`\n- `neutral` (when no condition matches)\n\nEach category has a condition and a weight:\n\n| Field | Meaning |\n|---|---|\n| **Critical success when** | Condition for critical success. |\n| **Success when** | Condition for normal success. |\n| **Failure when** | Condition for normal failure. |\n| **Critical failure when** | Condition for critical failure. |\n| **Critical successes per die** | Points added per critical-success die. |\n| **Successes per die** | Points added per normal-success die. |\n| **Failure penalty per die** | Penalty subtracted per failure die. |\n| **Critical failure penalty per die** | Penalty subtracted per critical-failure die. |\n| **Outcome priority** | Precedence when multiple conditions match one die. |\n\nWeights accept `0`\u2013`1000`. A zero weight does **not** disable classification: the die still receives an outcome in the trace, can be used by groups, and can receive a visual classification; it simply adds or subtracts no points.\n\nDefault outcome order is `critical-success`, `critical-failure`, `success`, `failure`. If more than one condition matches a die, the first category in the priority list wins. Each die receives at most one category from this rule. Priority is an ordered list of categories, not a number.\n\nExample of a simple d10 scale:\n\n```json\n{\n  "id": "outcomes",\n  "type": "critical-outcomes",\n  "consumeDice": false,\n  "criticalSuccessWhen": { "operator": "=", "value": 10 },\n  "successWhen": { "operator": ">=", "value": 7 },\n  "failureWhen": { "operator": "<=", "value": 3 },\n  "criticalFailureWhen": { "operator": "=", "value": 1 },\n  "criticalSuccessesPerDie": 2,\n  "successesPerDie": 1,\n  "failurePenaltyPerDie": 1,\n  "criticalFailurePenaltyPerDie": 2\n}\n```\n\nHere, a `1` also matches `failureWhen`, but `critical-failure` wins under the default priority. Changing the priority list changes which category wins when conditions overlap.\n\n### 4.9 Result modifier (`result-modifier`)\n\nA `result-modifier` does not evaluate an independent dice pool. It targets an earlier rule and modifies that rule\'s numeric result or die classifications. It cannot have **Consume dice**, a group, a local die filter, or its own **Visual classification**.\n\nThe target must be an earlier rule that is not another result modifier.\n\n#### Numeric modifiers\n\n| Operation | Effect |\n|---|---|\n| `add` | Adds the operand to the current result. |\n| `subtract` | Subtracts the operand. |\n| `multiply` | Multiplies the result by the operand. |\n| `divide` | Divides by the operand; division by zero is rejected. |\n| `set` | Replaces the result with the operand. |\n| `minimum` | Enforces a floor: final result = greater of current value and operand. |\n| `maximum` | Enforces a cap: final result = lesser of current value and operand. |\n| `cancel-result` | Sets the target result to zero and prevents later modifications to that target. |\n\nThe operand can be fixed, read from an earlier rule result, or calculated as a numeric expression. An optional `when` condition tests the target\'s current result before applying the modification. If it does not match, the modifier is skipped.\n\nExample: enforce at least one success when a `success-count` rule already has a positive result:\n\n```json\n{\n  "id": "minimum-success",\n  "type": "result-modifier",\n  "targetRuleId": "successes",\n  "operation": "minimum",\n  "value": 1,\n  "when": { "operator": ">", "value": 0 }\n}\n```\n\nThe result detail records the previous value, new value, and modifying rule. The difference between the old and new values enters the pipeline net total, so the original result is not counted twice. After this modifier, `ruleResult("successes")` returns the updated result. A modified result is bounded to an absolute value of `10,000,000` and rounded to six decimal places.\n\n#### Outcome modifiers\n\n`convert-outcomes`, `replace-outcomes`, and `protect-outcomes` require a `critical-outcomes` target.\n\n**Convert outcomes** converts a configured number of dice from one category to another. It requires different `fromOutcome` and `toOutcome` categories and an integer `count` from `1` to `500`. Optional `when` tests the target\'s aggregate result; `dieWhen` filters by rolled value; `selection` orders candidates (first/last rolled, highest value, lowest value); `priority` ranges from `-100` to `100`.\n\n**Replace outcomes** works like `convert-outcomes`, but `count` is optional. When omitted, it attempts to replace every eligible die that matches the source category.\n\n**Protect outcomes** marks selected categories as protected against later conversions/replacements. It can filter dice using `dieWhen` and test the target\'s aggregate result using `when`. It requires one or more of `critical-success`, `success`, `failure`, and `critical-failure`.\n\nProtected classifications cannot be changed by later modifiers. For unprotected conversions, a higher priority can override an earlier classification. On a tie, the earlier conversion is preserved; for the same source category, equal priority is allowed, but changing a die already converted from a different source requires a strictly higher priority.\n\n> [!note] Three different properties named \u201Cpriority\u201D\n> 1. `critical-outcomes.priority`: **category order** when initially classifying a die.\n> 2. `result-modifier.priority`: numeric priority for outcome conversion/replacement.\n> 3. `visualClassification.priority`: numeric priority for choosing the **visual label/color** when multiple classifications target one die.\n>\n> They are separate and do not change one another.\n\n## 5. Named groups\n\nA **named group** is a reusable subset of the dice in a roll. A rule can be limited to a group, and expressions can query its count, sum, average, median, minimum, maximum, and intersections with other groups.\n\nEach Dice Field supports up to **8 groups**. A group has:\n\n| Property | Description |\n|---|---|\n| **ID** | Technical identifier used by expressions. |\n| **Name** | Display name, up to 40 characters and unique case-insensitively. |\n| **Filter** | Static dice filter. |\n| **Result condition** | Dynamic condition evaluated for each rolled value. |\n| **Source** | Membership derived from an earlier rule or another group. |\n| **Expression** | Boolean expression evaluated individually for each die. |\n\nAt least one of `filter`, `resultCondition`, `source`, or `expression` must constrain the group. An empty filter (`{}`) is valid when another dynamic property is configured.\n\n### 5.1 How group criteria combine\n\nWhen multiple properties are configured, all must pass. The overall logic is **AND**:\n\n```text\ncurrently available dice\n  \u2192 Filter\n  \u2192 Source\n  \u2192 Result condition\n  \u2192 Expression\n  = group members\n```\n\nA rule using `groupId` receives only dice that pass every group criterion, plus the rule\'s own local `dieFilter`. Groups are evaluated against dice available at the moment the rule runs. A die consumed by an earlier rule will not reappear in a group used by a later rule.\n\n### 5.2 Result condition\n\n`resultCondition` is a comparison or a group of comparisons against each die\'s rolled value. Operators are `=`, `<`, `<=`, `>`, and `>=`. Combine 2\u20138 comparisons using `all` (every comparison must be true) or `any` (at least one must be true).\n\nExample: include results from 5 through 8:\n\n```json\n{\n  "join": "all",\n  "conditions": [\n    { "operator": ">=", "value": 5 },\n    { "operator": "<=", "value": 8 }\n  ]\n}\n```\n\n### 5.3 Source: groups derived from rules and groups\n\n`source` can be one clause, a group reference, or a tree of `all`/`any` clauses.\n\n| Clause mode | Include a die when\u2026 |\n|---|---|\n| `selected` | The earlier rule selected that die. |\n| `not-selected` | The die was inside the earlier rule\'s scope but was not selected. |\n| `die-outcome` | The earlier rule\'s trace assigned one of the listed outcomes to that die. |\n| `rule-result` | The die was in the rule\'s scope and the rule\'s aggregate result satisfies the condition. |\n\nExample: select dice classified as failure by an earlier outcomes rule:\n\n```json\n{\n  "ruleId": "outcomes",\n  "mode": "die-outcome",\n  "outcomes": ["failure", "critical-failure"]\n}\n```\n\nExample: combine two sources using AND:\n\n```json\n{\n  "join": "all",\n  "clauses": [\n    { "ruleId": "successes", "mode": "selected" },\n    { "groupId": "red-dice" }\n  ]\n}\n```\n\nThis includes dice selected by `successes` **and** belonging to `red-dice`. Use `any` to include dice matching either source. Source trees can nest, subject to limits: maximum depth `4`, up to `32` nodes, and 2\u20138 clauses in each composite node. Cycles between groups are rejected.\n\n### 5.4 Expression: per-die membership\n\nA group expression is evaluated once for each candidate die. It must return `true` or `false`.\n\nExample: group all results of 10 labelled `hunger`:\n\n```text\ndie.value == 10 && die.label == "hunger"\n```\n\nExample: dice selected by an earlier rule that also belong to another group:\n\n```text\nruleSelected("successes") && groupContains("special-dice")\n```\n\nGroup membership expressions cannot use `groupOutcomeCount` or `groupOutcomeScore`; those helpers are intended for aggregate numeric inputs. Rule references must point to earlier rules.\n\n### 5.5 Groups can overlap\n\nA die may belong to multiple groups. This is allowed and useful for composite classification. Consumption is not independent per group: consuming a die in one rule removes it from the entire pipeline.\n\n## 6. Post-Roll expression language\n\nForge uses its own arithmetic/boolean interpreter with an explicit function allowlist. It is not JavaScript and does not execute arbitrary code. There is no `window` access, global object access, assignment, loops, arbitrary calls, or unrestricted property navigation.\n\nThere are two important contexts:\n\n1. **Group membership expression:** evaluated for each die, so it has access to `die.*`, `ruleSelected`, `ruleOutcome`, `ruleGroupCount`, and `groupContains`.\n2. **Dynamic numeric input:** calculated once as an aggregate number, without a current die. It can query rule results, numeric Fields, and group statistics, but cannot use per-die variables/helpers.\n\nExpressions accept up to **500 characters** and **256 tokens**. Intermediate values must be finite and their absolute value cannot exceed `1,000,000,000`. The final numeric input must also satisfy its parameter\'s required range.\n\n### 6.1 Literals and operators\n\n| Category | Syntax |\n|---|---|\n| Numbers | `10`, `2.5`, `.5` |\n| Booleans | `true`, `false` |\n| Strings | `"hunger"` or `\'hunger\'` |\n| Parentheses | `(a + b) * 2` |\n| Unary | `+a`, `-a`, `!a` |\n| Arithmetic | `+`, `-`, `*`, `/`, `%` |\n| Comparison | `>`, `>=`, `<`, `<=` |\n| Strict equality | `==`, `!=` |\n| Logic | `&&`, `||` |\n| Conditional | `condition ? whenTrue : whenFalse` |\n\nOrdering comparisons require two numbers. `==` and `!=` require matching types and compare strictly; therefore `10 == "10"` is false. For logical tests, `true` and non-zero numbers are truthy; `false` and `0` are false. Strings are not truthy, so use an explicit comparison such as `die.label == "hunger"`. Function names are case-insensitive, but IDs and Field keys passed as arguments are looked up exactly as written. The interpreter evaluates both sides of `&&`/`||` and both branches of a ternary before choosing the result; do not use these operators to hide an invalid reference in an unused branch.\n\nDivision or remainder by zero invalidates the expression. Non-finite results, unresolved references, incompatible types, or an out-of-range intermediate make the expression unavailable. The expression is not partially evaluated.\n\n### 6.2 `die.*` variables (per-die only)\n\nThese variables exist only in group membership expressions:\n\n| Variable | Value |\n|---|---|\n| `die.value` | Numeric rolled value. |\n| `die.index` | Zero-based index in the original complete roll result. |\n| `die.sides` | Number of sides (`die.max`). |\n| `die.max` | Die maximum (`RolledDie.max`). |\n| `die.min` | Die minimum; defaults to `1` when no explicit minimum exists. |\n| `die.label` | Die label; empty string when absent. |\n| `die.name` | Die name; falls back to its notation (such as `d10`). |\n\nExamples:\n\n```text\ndie.value >= 8\n```\n\n```text\ndie.sides == 20 && die.value == die.max\n```\n\n```text\ndie.label == "fire" || die.label == "ice"\n```\n\nString equality in expressions is case-sensitive. Die-name/label filters and `ruleGroupCount` compare case-insensitively.\n\n### 6.3 `fieldValue("field-key")`\n\nReads the displayed numeric value of a Number/Rating Field from the statblock, using the Field\'s **exact key**:\n\n```text\nfieldValue("difficulty")\n```\n\nDo not use its display label or aliases. Matching is exact. The value is captured when the roll is requested; it is not a live read that changes while the pipeline runs.\n\nIf the Field is empty, non-numeric, or cannot be resolved, `fieldValue` is unavailable (`null`). In this version, an active numeric **WhenEmpty** fallback is also considered when it applies unambiguously to the Number/Rating Field. The fallback is a calculation input only and is not persisted as the Field value. A real populated value always takes precedence.\n\n### 6.4 Helpers for earlier rules\n\nAll these functions use the exact rule ID. They can only reference earlier rules.\n\n| Function | Context | Return |\n|---|---|---|\n| `ruleResult("id")` | Both | Aggregate numeric result, including earlier modifiers applied to it. |\n| `ruleSelected("id")` | Per die | `true` if the current die is in the earlier rule\'s selected indexes. |\n| `ruleConsumed("id")` | Per die | `true` if the current die was consumed by that rule. |\n| `ruleSelectedCount("id")` | Both | Number of dice selected. |\n| `ruleConsumedCount("id")` | Both | Number of dice consumed. |\n| `ruleRemainingCount("id")` | Both | Dice remaining after the rule. |\n| `ruleInputCount("id")` | Both | Dice available before the rule. |\n| `ruleOutcome("id", "outcome")` | Per die | `true` if the rule\'s trace assigned that outcome to the current die. |\n| `ruleGroupCount("id", "label")` | Per die | Count of dice with that label in the same `matching-sets` set containing the current die. |\n\n`ruleGroupCount` requires an earlier `matching-sets` rule. If the current die is not in a set from that rule, it returns `0`. The label comparison is case-insensitive.\n\nAllowed `ruleOutcome` values:\n\n`filtered-out`, `neutral`, `matched`, `not-matched`, `success`, `failure`, `success-and-failure`, `grouped`, `not-grouped`, `not-selected`, `selected`, `below-threshold`, `critical-success`, `critical-failure`, `group-excluded`, `group-condition-excluded`, `group-source-excluded`, and `group-expression-excluded`.\n\nExample: the current die was selected by an earlier success rule and was not consumed:\n\n```text\nruleSelected("successes") && !ruleConsumed("successes")\n```\n\nExample: the current die belongs to a pair whose set contains at least one die labelled `hunger`:\n\n```text\nruleSelected("matching-pairs") && ruleGroupCount("matching-pairs", "hunger") > 0\n```\n\n`ruleGroupCount` checks only the exact set containing the current die; it does not count labels across all pairs in the roll.\n\n### 6.5 Group helpers\n\nThese functions query group members by ID. They use dice available at the current pipeline stage.\n\n| Function | Return |\n|---|---|\n| `groupCount("id")` | Number of dice in the group. |\n| `groupSum("id")` | Sum of their values. |\n| `groupAvg("id")` / `groupAverage("id")` | Arithmetic average. |\n| `groupMedian("id")` | Median; average of the two middle values for an even count. |\n| `groupMin("id")` | Lowest value. |\n| `groupMax("id")` | Highest value. |\n| `groupContains("id")` | Per die: `true` if the current die belongs to the group. |\n\nFor an empty group, count and sum return `0`; average, median, minimum, and maximum are unavailable (`null`). `groupContains` is false when the current die is not a member.\n\nExample: the group must contain at least two dice and have a sum of at least 15:\n\n```text\ngroupCount("special") >= 2 && groupSum("special") >= 15\n```\n\n### 6.6 Set operations between groups\n\nThese helpers use original die indexes. A die present in both groups is counted once in the union.\n\n| Function | Meaning |\n|---|---|\n| `groupIntersectionCount("A", "B")` | Number of dice in both A and B. |\n| `groupUnionCount("A", "B")` | Number in A or B, without duplicates. |\n| `groupDifferenceCount("A", "B")` | Number in A but not B. |\n| `groupSymmetricDifferenceCount("A", "B")` | Number in exactly one group. |\n| `groupIntersectionSum("A", "B")` | Sum of values in the intersection. |\n| `groupUnionSum("A", "B")` | Sum of values in the union without duplicates. |\n| `groupDifferenceSum("A", "B")` | Sum of values in A but not B. |\n\nExample: detect at least one die belonging to both `red` and `successes`:\n\n```text\ngroupIntersectionCount("red", "successes") > 0\n```\n\nThere is no symmetric-difference sum helper. Use available counts or create intermediate groups for the desired set.\n\n### 6.7 Group outcome aggregates\n\nThese helpers are intended for **dynamic numeric inputs** (parameters that accept **Formula**). They query a group and an earlier `critical-outcomes` rule:\n\n| Function | Return |\n|---|---|\n| `groupOutcomeCount("group-id", "outcome-rule-id", "success")` | Number of group members with the specified outcome. |\n| `groupOutcomeScore("group-id", "outcome-rule-id")` | Sum of outcome weights for group members. |\n\nAllowed outcomes: `critical-success`, `critical-failure`, `success`, `failure`. The second ID must refer to an earlier `critical-outcomes` rule with `outcomeValues`.\n\nExample numeric input awarding two per success in a group:\n\n```text\ngroupOutcomeCount("targets", "outcomes", "success") * 2\n```\n\nThese helpers are not accepted inside group membership expressions; use them in a dynamic numeric input.\n\n### 6.8 Math functions\n\n`floor(x)`, `ceil(x)`, `round(x)`, `abs(x)`, `min(a, b, ...)`, and `max(a, b, ...)` are supported. `floor`, `ceil`, `round`, and `abs` take exactly one number; `min` and `max` take one or more numbers.\n\nExample:\n\n```text\nmax(0, groupSum("pool") - fieldValue("penalty"))\n```\n\n## 7. Dynamic numeric inputs\n\nMany Post-Roll parameters accept more than a fixed number. A numeric input has one of these forms:\n\n```json\n5\n```\n\n```json\n{ "ruleResult": "successes" }\n```\n\n```json\n{ "expression": "groupCount(\\"special\\") + 1" }\n```\n\n- Fixed number: literal value within the parameter\'s required range and type.\n- Rule result: reads `successes` from an earlier rule.\n- Expression: calculates a number using aggregate rule/group helpers and `fieldValue()`.\n\nA dynamic numeric input has no current `die`. Therefore `die.value`, `ruleSelected`, `ruleConsumed`, `ruleOutcome`, `ruleGroupCount`, and `groupContains` are unavailable. These helpers require per-die context. The editor validates dependencies and rejects rule IDs that have not been declared earlier.\n\nSome parameters require integers (for example dice per set, matching face, group limits, and sequence length). Others allow decimals. The range also depends on the parameter; see the relevant rule type.\n\n## 8. Custom visual classification\n\nA rule that selects dice can define a **Visual classification**: a free label and a hexadecimal color. This separates visual presentation from game-specific terminology.\n\n```json\n"visualClassification": {\n  "label": "Special result",\n  "color": "#09DB06",\n  "priority": 20\n}\n```\n\n| Property | Limits and behavior |\n|---|---|\n| `label` | Non-empty text, 1\u201340 characters. |\n| `color` | Hex color `#RRGGBB`. |\n| `priority` | Integer `-100` to `100`; default `0`. |\n| `outcomes` | Optional; one or more of `critical-success`, `critical-failure`, `success`, `failure`. |\n\nWhen `outcomes` is omitted, the color applies to dice selected by the rule (`selectedDiceIndices`). When present, classification uses matching outcomes in that rule\'s trace. For matching sets or sequences, normally omit `outcomes`, because those rules record `grouped` rather than a universal outcome category.\n\nWhen multiple rules classify the same die, the highest numeric priority wins. On a tie, the first rule in `postRollRules` wins. The default is `0` when omitted. This priority affects only the visual label/color; it does not change successes, consumption, or numeric outcomes. `result-modifier.priority` is separate.\n\nThe legacy `visualOutcome` property (`messy`, `clean`, `bestial`) remains readable for older Templates. Use `visualClassification` for new Templates.\n\n## 9. Reusable presets\n\nThe editor includes generic starter presets:\n\n- **Success Pool:** counts dice above a threshold.\n- **Successes with Failure Cancellation:** counts successes and subtracts failures.\n- **Critical Outcome Bands:** classifies criticals, successes, and failures.\n- **Matching Pairs / Matching Triples:** finds repeated results.\n- **Sum-to-Target Groups:** finds combinations that add up to a target.\n- **Threshold Steps:** calculates a total and steps.\n- **Highest Result / Lowest Result:** checks only the highest or lowest die.\n- **Ascending Sequence / Descending Sequence:** finds consecutive sequences.\n- **Two-stage Success Pool:** consumes dice in one stage, then evaluates the remaining pool in a second stage.\n\nYou can save a Field\'s current setup as a custom preset and reuse it on another Dice Field. A Template can store up to **30 presets**. A saved preset contains its rules and groups.\n\n> [!warning] Applying a preset replaces the current configuration\n> Applying a preset replaces `postRollRules` and `postRollGroups` on the selected Dice Field. Save the current setup as a preset first if you need to keep it.\n\n## 10. JSON reference example\n\nA reduced example with success counting, pair grouping, and a dynamic group:\n\n```json\n{\n  "key": "test_roll",\n  "label": "Test Roll",\n  "type": "dice",\n  "diceFormula": "4d10",\n  "postRollRules": [\n    {\n      "id": "successes",\n      "type": "success-count",\n      "consumeDice": false,\n      "when": { "operator": ">=", "value": 6 },\n      "successesPerDie": 1\n    },\n    {\n      "id": "pairs",\n      "type": "matching-sets",\n      "consumeDice": false,\n      "matchSize": 2,\n      "face": null,\n      "successesPerSet": 2,\n      "visualClassification": {\n        "label": "Matching pair",\n        "color": "#2563EB",\n        "priority": 0\n      }\n    }\n  ],\n  "postRollGroups": [\n    {\n      "id": "high-pairs",\n      "name": "High pairs",\n      "filter": {},\n      "expression": "die.value >= 8 && ruleSelected(\\"pairs\\")"\n    }\n  ]\n}\n```\n\nThe `pairs` rule uses `face: null` and `matchSize: 2`, so it groups any two dice with the same value. The `high-pairs` group contains dice valued `8` or higher that were also selected by the pair rule. The rule ID is `pairs`, and the group ID is `high-pairs`; expressions must use these exact IDs.\n\n### 10.1 Classifying pairs by composition\n\nSuppose dice have labels `normal` and `hunger`. After defining an earlier `matching-pairs` rule, two expressions can separate dice in a pair depending on whether that same pair contains a `hunger` die:\n\n**Pair containing at least one `hunger` die:**\n\n```text\ndie.value == 10 &&\nruleSelected("matching-pairs") &&\nruleGroupCount("matching-pairs", "hunger") > 0\n```\n\n**Pair containing no `hunger` dice:**\n\n```text\ndie.value == 10 &&\nruleSelected("matching-pairs") &&\nruleGroupCount("matching-pairs", "hunger") == 0\n```\n\nBoth expressions classify both dice in the pair, not just the die labelled `hunger`. They do not decide whether the pair is a successful critical; add a comparison with `ruleResult()` and `fieldValue()` when the game rules require a minimum total.\n\n## 11. Roll Log and diagnostics\n\nEach rule produces a trace containing its ID and type, short detail, numeric output (`successes`), input and considered dice counts, selected and consumed dice, remaining dice, logical groups, per-die trace, and (where applicable) outcome counts/weights/modifications or combinatorial search statistics.\n\nThe `dieTrace` records one outcome per die for that rule, plus a short reason:\n\n| Trace | General meaning |\n|---|---|\n| `filtered-out` | Excluded by the rule\'s local filter. |\n| `neutral` | Did not receive a success/failure outcome in the rule. |\n| `matched` / `not-matched` | Did or did not meet a `success-count` condition. |\n| `success` / `failure` | Met the success or failure condition. |\n| `success-and-failure` | Met both conditions in `cancel-successes`. |\n| `grouped` / `not-grouped` | Was or was not placed in a selected set, combination, or sequence. |\n| `not-selected` | Was in scope but was not selected. |\n| `selected` | Was selected by an aggregate/extreme rule. |\n| `below-threshold` | Contributed to a total that did not reach its threshold. |\n| `critical-success` / `critical-failure` | Outcome assigned by `critical-outcomes`. |\n| `group-excluded` | Did not pass the group\'s filter. |\n| `group-source-excluded` | Did not pass the group\'s membership source. |\n| `group-condition-excluded` | Did not pass the group\'s `resultCondition`. |\n| `group-expression-excluded` | Did not pass the group\'s expression. |\n\nTrace is relative to one rule; the same die may be `grouped` in one rule and `critical-success` in another.\n\n### Common problems\n\n| Symptom | Checks |\n|---|---|\n| A rule returns zero | Check its condition, filter, selected group, and whether earlier rules consumed candidates. |\n| An expression cannot read a rule | Confirm the referenced rule appears earlier and use its ID, not its name. |\n| `fieldValue()` does not work | Use the exact key of a numeric Number/Rating Field; an empty Field without a resolvable numeric WhenEmpty fallback does not become zero. |\n| `ruleSelected()` is false | It checks whether the current die was selected by that earlier rule; it does not merely mean the rule had a positive result. |\n| `ruleGroupCount()` returns zero | The current die must belong to a set from the `matching-sets` rule; only that exact set is checked. |\n| Pairs appear but the color does not | Check that the pair rule selects those dice and has a visual classification, or that a later rule also selects them. Check priority and `outcomes`. |\n| A die disappears from later rules | Check `consumeDice` on earlier rules. |\n| A group is empty | Review Filter, Source, Result condition, and Expression; all are ANDed. |\n| A rule is skipped | Check numeric inputs, integer requirements, division by zero, references to later rules, and unmet `when` conditions. |\n| Sum search misses the best combination | Check `searchStats.optimal`; `false` means the search budget was reached before optimality was proven. |\n| An outcome modifier does not change a die | Confirm the target is `critical-outcomes`, the die matches the source outcome, it is not protected, and priority allows the change. |\n\n## 12. Limits and validation\n\n| Feature | Limit |\n|---|---:|\n| Rules per Dice Field | 12 |\n| Named groups per Dice Field | 8 |\n| Presets per Template | 30 |\n| Rule/group ID | 1\u201340 characters; letters, numbers, `_`, `-` |\n| Group name | 1\u201340 characters; unique case-insensitively |\n| Conditions in an `all`/`any` group | 2\u20138 |\n| Clauses in a composite `source` node | 2\u20138 |\n| Maximum `source` depth | 4 |\n| Maximum `source` nodes | 32 |\n| Post-Roll expression | 500 characters |\n| Tokens per expression | 256 |\n| Intermediate expression absolute value | Up to 1,000,000,000 |\n| Matching-set size | 2\u201320 dice |\n| Sequence length | 2\u201320 values |\n| Maximum scored groups per rule | 1\u2013500 |\n| Sum search budget | 100\u2013500,000 nodes; default 50,000 |\n| Visual priority | Integer -100 to 100; default 0 |\n| Success/penalty weight | 0\u20131000 |\n\nForge validates configuration before execution. Invalid configurations include duplicate IDs, missing groups, circular group references, a rule referencing a future rule, an outcome helper referencing a non-`critical-outcomes` rule, an operation incompatible with its target, malformed filters, or numeric inputs outside the supported range.\n\nOlder Templates without `postRollRules` or `postRollGroups` continue to work without those features; both properties are optional. Legacy `visualOutcome` remains readable for compatibility, but new Templates should use `visualClassification`.\n\n## 13. Design recommendations\n\n- Start with one rule per responsibility: counting, grouping, outcomes, and modifiers.\n- Use short semantic IDs: `successes`, `matching-pairs`, `outcomes`, `difficulty-adjustment`.\n- Do not use a group\'s display name in expressions; use its ID from the editor.\n- Keep `consumeDice` off until you are certain later rules do not need those dice.\n- Use named groups to centralize shared criteria instead of copying long expressions into many rules.\n- Use group expressions for per-die logic; use dynamic numeric inputs for aggregate calculations.\n- Separate mechanical classification (`critical-outcomes`) from presentation (`visualClassification`) whenever possible.\n- Use different visual priorities only when classifications can genuinely target the same die.\n- Save reusable setups as presets before applying them to multiple Dice Fields.\n- Test with small predictable rolls before testing large pools and complex formulas.\n\n## Related references\n\n- [[25 - Formulas in Number and Rating]] \u2014 Field formulas and numeric references.\n- [[26 - Checkboxes and Boolean References]] \u2014 Checkboxes as formula inputs.\n- [[27 - Dice Fields and Set Dice]] \u2014 Dice Formula construction and dice sources.\n- [[28 - Counters]] \u2014 dynamic resource and usage values.\n- [[34 - Table Formulas]] \u2014 calculations in Table cells and aggregates.'
+    "content": '---\ntitle: Statblock Forge \u2014 Post-Roll Rules\naliases:\n  - Post-Roll Rules\n  - Dice Post-Roll\n  - Post-Roll Processing\ntags:\n  - statblock-forge\n  - documentation/rolls\n  - documentation/advanced-features\npart: 5\nforge-version: 0.9.8\n---\n\n# Post-Roll Rules\n\n**Post-Roll Rules** are a processing pipeline attached to a **Dice** Field. They run after the Dice Formula has been resolved and rolled. They can count successes, cancel successes with failures, find matching sets and sum combinations, detect sequences, classify individual dice, modify earlier rule results, and build reusable named subsets of a roll.\n\nThe system is intentionally **agnostic to any particular RPG**. It does not assume a d20, Storyteller, successes on 6+, criticals on 10, Hunger dice, or any specific terminology. The Template author defines thresholds, weights, labels, colors, and membership logic.\n\n> [!important] What Post-Roll does not do\n> Post-Roll does not rewrite the original Dice Formula, roll dice again, or automatically modify ordinary character Field Values. It interprets an already completed roll. Its results belong to that roll; editing and saving Post-Roll configuration changes the Template, not the character\'s normal Field Values.\n\n## 1. Where to configure it\n\n1. Open a Template in the Statblock Forge editor.\n2. Open the definition of the **Dice** Field whose result you want to process.\n3. Find **Post-Roll Rules**.\n4. Add rules, configure their parameters, and create named groups when needed.\n5. Save the Template and test a roll on a statblock created from it.\n\nRules belong to the **Dice Field**, not to the visual block that displays it. Two Dice Fields in the same Template can have different Post-Roll configurations. A roll originating from another Dice Field does not inherit these rules.\n\nRules and groups are stored on the Field definition:\n\n```json\n{\n  "key": "attack_roll",\n  "label": "Attack",\n  "type": "dice",\n  "diceFormula": "2d10",\n  "postRollGroups": [],\n  "postRollRules": []\n}\n```\n\n`key` identifies the Field within the Template; `label` is display text. Rule IDs and group IDs are separate stable identifiers used by references and expressions.\n\n## 2. Mental model: an ordered pipeline\n\nRules are evaluated from top to bottom. Each rule receives the dice still available at that point, calculates its output, and makes that output available to later rules.\n\n```text\nDice Field formula\n        \u2193\nOriginal roll result\n        \u2193\nRemove ineligible dice\n        \u2193\nRule 1 \u2500\u2500 result, selection, groups, trace\n        \u2193       \u2514\u2500\u2500 may consume dice\nRule 2 \u2500\u2500 may read Rule 1\n        \u2193       \u2514\u2500\u2500 may consume dice\nRule 3 \u2500\u2500 may read Rules 1 and 2\n        \u2193\nModifiers applied to earlier rule results\n        \u2193\nNet result and presentation\n```\n\n### 2.1 Eligible dice\n\nBefore Rule 1, Forge includes dice that:\n\n- have a finite numeric value;\n- are not marked `rerolled`;\n- are not marked `dropped`;\n- are not negative dice (`negative`).\n\nIneligible dice do not enter the normal Post-Roll pipeline. Internal indexes still refer to positions in the original complete roll, so indexes can contain gaps when dice were dropped or rerolled.\n\n### 2.2 Rule order and dependencies\n\nThe order of the `postRollRules` array matters:\n\n- A rule may reference only rules that appear **before it**.\n- It cannot reference a later rule or itself.\n- A `result-modifier` may target only an earlier rule that is not another `result-modifier`.\n- References use the **rule ID**, never the display name or visual list position.\n\nUse the editor\'s Copy ID controls to insert the correct reference. Renaming a group\'s display name does not break expressions that refer to its ID. Changing the ID requires updating every reference to it.\n\n### 2.3 Consume dice\n\nWhen **Consume dice** is enabled, dice selected by that rule are removed from the available pool before the next rule runs.\n\n- Off: the rule calculates its result, but selected dice remain available.\n- On: selected dice are removed from the pipeline and cannot be selected by later rules.\n\nConsumption is global to the pipeline, not local to one group. A consumed die is unavailable to every later rule/group, even if it belonged to several groups.\n\n> [!warning] Consumption changes what later rules can see\n> If an early success rule consumes every die above a threshold, a later critical, pair, or sequence rule cannot inspect those dice. For analysis-only or visual rules, leave **Consume dice** off unless the removal is intentional.\n\n### 2.4 Final result\n\nEach rule produces a numeric `successes` value. Counting and grouping rules generally add positive values; cancellation and outcome rules can add penalties. The pipeline accumulates a signed total and clamps final successes to zero:\n\n```text\nnetSuccesses = sum of signed rule outputs\nsuccesses    = max(0, netSuccesses)\n```\n\nThe signed net total can be negative, but final successes cannot be below zero. A `result-modifier` changes its target rule\'s result; the difference between the old and new result is recorded on the modifier step.\n\n## 3. Common rule controls\n\nNot every rule type exposes every control, but these controls are shared where applicable.\n\n| Control | Meaning |\n|---|---|\n| **Rule ID** | Technical identifier, unique within the Dice Field, used by formulas, groups, and modifiers. Not the display name. |\n| **Rule type** | Mechanic to execute: count, cancel, group, combine, total, extreme, sequence, outcomes, or modifier. |\n| **Consume dice** | Removes selected dice from the pool available to subsequent rules. |\n| **Dice group** | Restricts the rule to members of a named group. When omitted, the rule sees the entire available pool. |\n| **Die filter** | Adds local filters. When a group is also selected, filters are intersected. |\n| **Visual classification** | Assigns a custom label and color to dice selected by the rule. It does not change the numeric result. |\n\nEach Dice Field supports up to **12 rules** and **8 named groups**. Rule/group IDs are 1\u201340 characters using letters, numbers, `_`, and `-`. IDs must be unique within their collection.\n\n### 3.1 Die filters\n\nFilters restrict dice by identity or rolled value:\n\n| Property | Effect |\n|---|---|\n| **Minimum value** | Includes results greater than or equal to the minimum. |\n| **Maximum value** | Includes results less than or equal to the maximum. |\n| **Die sides** | Includes dice whose face count (`RolledDie.max`) is in the list, e.g. `6`, `8`, `10`, `20`, `100`. |\n| **Die names** | Includes dice whose name or notation matches exactly, case-insensitively, e.g. `d10`. |\n| **Die labels** | Includes dice whose label matches exactly, case-insensitively. Labels are useful for pools with different die categories. |\n\nValue bounds are integers from `-100000` to `100000`; minimum cannot exceed maximum. Each sides/name/label list supports up to 16 unique entries. Names and labels are limited to 40 characters per entry.\n\nGroup filters and rule filters are cumulative. If a group contains dice labelled `fire` and `ice`, and the rule\'s **Die labels** filter is `fire`, only `fire` dice from that group are evaluated.\n\n## 4. Rule types\n\n### 4.1 Count successes (`success-count`)\n\nTests each die against one condition and adds a configured amount for every matching die.\n\n| Property | Description |\n|---|---|\n| **When** | Condition applied to each die\'s rolled value. |\n| **Successes per die** | Amount added for each matching die. Accepts `1`\u2013`1000` or a dynamic numeric input. |\n\nExample: on a d10 pool, each result of 7 or higher is one success:\n\n```json\n{\n  "id": "successes",\n  "type": "success-count",\n  "consumeDice": false,\n  "when": { "operator": ">=", "value": 7 },\n  "successesPerDie": 1\n}\n```\n\nIf three dice meet the condition, the rule returns `3`. Its `selectedDiceIndices` contains those dice, and `dieTrace` marks each die `matched` or `not-matched`.\n\n### 4.2 Successes and failures (`cancel-successes`)\n\nCounts successes and failures independently, then calculates a net result:\n\n```text\n(success dice \xD7 successesPerSuccess)\n\u2212 (failure dice \xD7 cancelsPerFailure)\n```\n\n| Property | Description |\n|---|---|\n| **Success when** | Condition for a die to count as a success. |\n| **Failure when** | Condition for a die to cancel successes. |\n| **Successes per success** | Weight of each success die. |\n| **Cancels per failure** | Amount cancelled by each failure die. |\n\nBoth conditions are evaluated independently. A die may match both and count on both sides. Its trace becomes `success-and-failure`. The physical die is selected once and, when `consumeDice` is on, consumed once.\n\nExample: each result `>= 6` adds one; each `1` cancels one:\n\n```json\n{\n  "id": "success-cancel",\n  "type": "cancel-successes",\n  "consumeDice": false,\n  "successWhen": { "operator": ">=", "value": 6 },\n  "failureWhen": { "operator": "=", "value": 1 },\n  "successesPerSuccess": 1,\n  "cancelsPerFailure": 1\n}\n```\n\n### 4.3 Matching sets (`matching-sets`)\n\nGroups dice that show exactly the same value. This is the rule for pairs, triples, and larger matching sets.\n\n| Property | Description |\n|---|---|\n| **Dice per set (`matchSize`)** | Number of equal dice required for a set. Integer `2`\u2013`20`. |\n| **Matching face (`face`)** | A specific rolled value to match. `null` means any repeated value. |\n| **Successes per set** | Amount added for each complete set. |\n| **Selection** | Chooses the first or last dice in original roll order when equal values are duplicated. |\n| **Maximum groups** | Limits how many complete sets score. Omitted means all sets. |\n| **Group order** | Determines which complete sets are preferred when capped. |\n\nExample: pairs of any value:\n\n```json\n{\n  "id": "pairs",\n  "type": "matching-sets",\n  "consumeDice": false,\n  "matchSize": 2,\n  "face": null,\n  "successesPerSet": 1,\n  "selection": "first-rolled"\n}\n```\n\nFor results `4, 4, 4, 9, 9`, the rule finds one pair of `4` and one pair of `9`; the third `4` remains unpaired. Sets are disjoint: one die cannot belong to two sets produced by this rule.\n\n`face: 10` limits matching to dice showing `10`. `face: null` groups any equal face values, even across dice with different face counts; use **Die sides** if you need to separate d6 from d10.\n\n`selection` chooses which copies of a duplicate value are used: `first-rolled` (default) or `last-rolled`. `groupOrder` orders complete sets: `first-rolled`, `last-rolled`, `highest-value`, or `lowest-value`. If `maxGroups` is lower than the number found, only the first sets in that order are selected and scored.\n\n### 4.4 Dice combinations by sum (`sum-combination`)\n\nFinds **non-overlapping** subsets whose values add up to an exact target. Use this when a group is defined by a sum rather than equal faces or a sequence.\n\n| Property | Description |\n|---|---|\n| **Target sum** | Exact sum required for each combination. `1`\u2013`100000`. |\n| **Successes per group** | Amount granted for each combination found. |\n| **Selection** | Optimization objective: `max-groups`, `fewest-dice`, `most-dice`, `highest-values`, or `lowest-values`. |\n| **Maximum groups** | Caps the number of scored combinations. |\n| **Group order** | Orders found groups before applying the cap. |\n| **Search budget** | Maximum search nodes. `100`\u2013`500000`; default `50000`. |\n\nOnly positive dice whose values are less than or equal to the target can participate. Zero, negative, or above-target values are ignored by this rule even if eligible for other rule types.\n\n`max-groups` maximizes the number of combinations. The other options break ties when the group count is equal: use fewer dice, use more dice, prefer larger values, or prefer smaller values. Selected groups do not overlap.\n\nThe search has a budget to prevent large pools from blocking the interface. If the budget is reached before the solution is proven optimal, Forge returns the best solution found so far and sets `searchStats.optimal` to `false`. The Roll Log can indicate that the search was not optimal. A larger budget may improve the result but increases processing cost.\n\n### 4.5 Total sum / raises (`total-threshold`)\n\nAdds all dice that pass the filters and awards points for an initial threshold and additional steps:\n\n```text\nif total < target:\n    result = 0\nelse:\n    steps = 1 + floor((total - target) / step)\n    result = steps \xD7 successesPerStep\n```\n\n| Property | Description |\n|---|---|\n| **Initial threshold (`target`)** | Minimum total required for the first step. `0`\u2013`100000`. |\n| **Raise step (`step`)** | Interval for each additional step; must be greater than zero. |\n| **Successes per step** | Points awarded for each complete step. |\n\nExample: `target = 10`, `step = 4`, `successesPerStep = 1`:\n\n| Dice total | Result |\n|---:|---:|\n| 9 | 0 |\n| 10 | 1 |\n| 13 | 1 |\n| 14 | 2 |\n| 18 | 3 |\n\nEvery considered die contributes to the sum. The rule\'s logical group contains those dice even if the threshold is not reached; however, `selectedDiceIndices` contains dice only when at least one step is reached. Contributing to a total and being selected as a success are different concepts.\n\n### 4.6 Highest or lowest die (`highest-lowest`)\n\nPicks one die\u2014the highest or lowest among the dice available after filters\u2014and tests its value against a condition.\n\n| Property | Description |\n|---|---|\n| **Pick** | `highest` or `lowest`. |\n| **When** | Condition applied only to the chosen die. |\n| **Successes** | Amount awarded if the chosen die matches. |\n\nOn a tie, the first die in original roll order wins because the comparison is strict. If the condition fails, no die is selected and the rule returns zero. If it passes, only the selected extreme die is selected.\n\n### 4.7 Number sequences (`sequence`)\n\nFinds disjoint groups of consecutive numeric results, in ascending or descending order.\n\n| Property | Description |\n|---|---|\n| **Sequence length** | Number of consecutive values required. Integer `2`\u2013`20`. |\n| **Direction** | `ascending` or `descending`. |\n| **Successes per sequence** | Points awarded for each complete sequence. |\n| **Selection** | Chooses the first or last rolled occurrence of a duplicated value. |\n| **Maximum groups** | Limits how many sequences score. |\n| **Group order** | Orders sequences before applying the cap. |\n\nAn ascending sequence of length `3` requires `n`, `n+1`, and `n+2`. A die must exist for each required value; a suitable sum or distance between endpoints is not enough. A sequence uses at most one die for each required value, and selected sequences do not overlap.\n\n`selection` decides which die is used when one value is duplicated. `groupOrder` orders the resulting sequences before `maxGroups` is applied.\n\n### 4.8 Critical successes and failures (`critical-outcomes`)\n\nClassifies each die into one of four outcomes or neutral:\n\n- `critical-success`\n- `success`\n- `failure`\n- `critical-failure`\n- `neutral` (when no condition matches)\n\nEach category has a condition and a weight:\n\n| Field | Meaning |\n|---|---|\n| **Critical success when** | Condition for critical success. |\n| **Success when** | Condition for normal success. |\n| **Failure when** | Condition for normal failure. |\n| **Critical failure when** | Condition for critical failure. |\n| **Critical successes per die** | Points added per critical-success die. |\n| **Successes per die** | Points added per normal-success die. |\n| **Failure penalty per die** | Penalty subtracted per failure die. |\n| **Critical failure penalty per die** | Penalty subtracted per critical-failure die. |\n| **Outcome priority** | Precedence when multiple conditions match one die. |\n\nWeights accept `0`\u2013`1000`. A zero weight does **not** disable classification: the die still receives an outcome in the trace, can be used by groups, and can receive a visual classification; it simply adds or subtracts no points.\n\nDefault outcome order is `critical-success`, `critical-failure`, `success`, `failure`. If more than one condition matches a die, the first category in the priority list wins. Each die receives at most one category from this rule. Priority is an ordered list of categories, not a number.\n\nExample of a simple d10 scale:\n\n```json\n{\n  "id": "outcomes",\n  "type": "critical-outcomes",\n  "consumeDice": false,\n  "criticalSuccessWhen": { "operator": "=", "value": 10 },\n  "successWhen": { "operator": ">=", "value": 7 },\n  "failureWhen": { "operator": "<=", "value": 3 },\n  "criticalFailureWhen": { "operator": "=", "value": 1 },\n  "criticalSuccessesPerDie": 2,\n  "successesPerDie": 1,\n  "failurePenaltyPerDie": 1,\n  "criticalFailurePenaltyPerDie": 2\n}\n```\n\nHere, a `1` also matches `failureWhen`, but `critical-failure` wins under the default priority. Changing the priority list changes which category wins when conditions overlap.\n\n### 4.9 Result modifier (`result-modifier`)\n\nA `result-modifier` does not evaluate an independent dice pool. It targets an earlier rule and modifies that rule\'s numeric result or die classifications. It cannot have **Consume dice**, a group, a local die filter, or its own **Visual classification**.\n\nThe target must be an earlier rule that is not another result modifier.\n\n#### Numeric modifiers\n\n| Operation | Effect |\n|---|---|\n| `add` | Adds the operand to the current result. |\n| `subtract` | Subtracts the operand. |\n| `multiply` | Multiplies the result by the operand. |\n| `divide` | Divides by the operand; division by zero is rejected. |\n| `set` | Replaces the result with the operand. |\n| `minimum` | Enforces a floor: final result = greater of current value and operand. |\n| `maximum` | Enforces a cap: final result = lesser of current value and operand. |\n| `cancel-result` | Sets the target result to zero and prevents later modifications to that target. |\n\nThe operand can be fixed, read from an earlier rule result, or calculated as a numeric expression. An optional `when` condition tests the target\'s current result before applying the modification. If it does not match, the modifier is skipped.\n\nExample: enforce at least one success when a `success-count` rule already has a positive result:\n\n```json\n{\n  "id": "minimum-success",\n  "type": "result-modifier",\n  "targetRuleId": "successes",\n  "operation": "minimum",\n  "value": 1,\n  "when": { "operator": ">", "value": 0 }\n}\n```\n\nThe result detail records the previous value, new value, and modifying rule. The difference between the old and new values enters the pipeline net total, so the original result is not counted twice. After this modifier, `ruleResult("successes")` returns the updated result. A modified result is bounded to an absolute value of `10,000,000` and rounded to six decimal places.\n\n#### Outcome modifiers\n\n`convert-outcomes`, `replace-outcomes`, and `protect-outcomes` require a `critical-outcomes` target.\n\n**Convert outcomes** converts a configured number of dice from one category to another. It requires different `fromOutcome` and `toOutcome` categories and an integer `count` from `1` to `500`. Optional `when` tests the target\'s aggregate result; `dieWhen` filters by rolled value; `selection` orders candidates (first/last rolled, highest value, lowest value); `priority` ranges from `-100` to `100`.\n\n**Replace outcomes** works like `convert-outcomes`, but `count` is optional. When omitted, it attempts to replace every eligible die that matches the source category.\n\n**Protect outcomes** marks selected categories as protected against later conversions/replacements. It can filter dice using `dieWhen` and test the target\'s aggregate result using `when`. It requires one or more of `critical-success`, `success`, `failure`, and `critical-failure`.\n\nProtected classifications cannot be changed by later modifiers. For unprotected conversions, a higher priority can override an earlier classification. On a tie, the earlier conversion is preserved; for the same source category, equal priority is allowed, but changing a die already converted from a different source requires a strictly higher priority.\n\n> [!note] Three different properties named \u201Cpriority\u201D\n> 1. `critical-outcomes.priority`: **category order** when initially classifying a die.\n> 2. `result-modifier.priority`: numeric priority for outcome conversion/replacement.\n> 3. `visualClassification.priority`: numeric priority for choosing the **visual label/color** when multiple classifications target one die.\n>\n> They are separate and do not change one another.\n\n## 5. Named groups\n\nA **named group** is a reusable subset of the dice in a roll. A rule can be limited to a group, and expressions can query its count, sum, average, median, minimum, maximum, and intersections with other groups.\n\nEach Dice Field supports up to **8 groups**. A group has:\n\n| Property | Description |\n|---|---|\n| **ID** | Technical identifier used by expressions. |\n| **Name** | Display name, up to 40 characters and unique case-insensitively. |\n| **Filter** | Static dice filter. |\n| **Result condition** | Dynamic condition evaluated for each rolled value. |\n| **Source** | Membership derived from an earlier rule or another group. |\n| **Expression** | Boolean expression evaluated individually for each die. |\n\nAt least one of `filter`, `resultCondition`, `source`, or `expression` must constrain the group. An empty filter (`{}`) is valid when another dynamic property is configured.\n\n### 5.1 How group criteria combine\n\nWhen multiple properties are configured, all must pass. The overall logic is **AND**:\n\n```text\ncurrently available dice\n  \u2192 Filter\n  \u2192 Source\n  \u2192 Result condition\n  \u2192 Expression\n  = group members\n```\n\nA rule using `groupId` receives only dice that pass every group criterion, plus the rule\'s own local `dieFilter`. Groups are evaluated against dice available at the moment the rule runs. A die consumed by an earlier rule will not reappear in a group used by a later rule.\n\n### 5.2 Result condition\n\n`resultCondition` is a comparison or a group of comparisons against each die\'s rolled value. Operators are `=`, `<`, `<=`, `>`, and `>=`. Combine 2\u20138 comparisons using `all` (every comparison must be true) or `any` (at least one must be true).\n\nExample: include results from 5 through 8:\n\n```json\n{\n  "join": "all",\n  "conditions": [\n    { "operator": ">=", "value": 5 },\n    { "operator": "<=", "value": 8 }\n  ]\n}\n```\n\n### 5.3 Source: groups derived from rules and groups\n\n`source` can be one clause, a group reference, or a tree of `all`/`any` clauses.\n\n| Clause mode | Include a die when\u2026 |\n|---|---|\n| `selected` | The earlier rule selected that die. |\n| `not-selected` | The die was inside the earlier rule\'s scope but was not selected. |\n| `die-outcome` | The earlier rule\'s trace assigned one of the listed outcomes to that die. |\n| `rule-result` | The die was in the rule\'s scope and the rule\'s aggregate result satisfies the condition. |\n\nExample: select dice classified as failure by an earlier outcomes rule:\n\n```json\n{\n  "ruleId": "outcomes",\n  "mode": "die-outcome",\n  "outcomes": ["failure", "critical-failure"]\n}\n```\n\nExample: combine two sources using AND:\n\n```json\n{\n  "join": "all",\n  "clauses": [\n    { "ruleId": "successes", "mode": "selected" },\n    { "groupId": "red-dice" }\n  ]\n}\n```\n\nThis includes dice selected by `successes` **and** belonging to `red-dice`. Use `any` to include dice matching either source. Source trees can nest, subject to limits: maximum depth `4`, up to `32` nodes, and 2\u20138 clauses in each composite node. Cycles between groups are rejected.\n\n### 5.4 Expression: per-die membership\n\nA group expression is evaluated once for each candidate die. It must return `true` or `false`.\n\nExample: group all results of 10 labelled `hunger`:\n\n```text\ndie.value == 10 && die.label == "hunger"\n```\n\nExample: dice selected by an earlier rule that also belong to another group:\n\n```text\nruleSelected("successes") && groupContains("special-dice")\n```\n\nGroup membership expressions cannot use `groupOutcomeCount` or `groupOutcomeScore`; those helpers are intended for aggregate numeric inputs. Rule references must point to earlier rules.\n\n### 5.5 Groups can overlap\n\nA die may belong to multiple groups. This is allowed and useful for composite classification. Consumption is not independent per group: consuming a die in one rule removes it from the entire pipeline.\n\n## 6. Post-Roll expression language\n\nForge uses its own arithmetic/boolean interpreter with an explicit function allowlist. It is not JavaScript and does not execute arbitrary code. There is no `window` access, global object access, assignment, loops, arbitrary calls, or unrestricted property navigation.\n\nThere are two important contexts:\n\n1. **Group membership expression:** evaluated for each die, so it has access to `die.*`, `ruleSelected`, `ruleOutcome`, `ruleGroupCount`, and `groupContains`.\n2. **Dynamic numeric input:** calculated once as an aggregate number, without a current die. It can query rule results, numeric Fields, and group statistics, but cannot use per-die variables/helpers.\n\nExpressions accept up to **500 characters** and **256 tokens**. Intermediate values must be finite and their absolute value cannot exceed `1,000,000,000`. The final numeric input must also satisfy its parameter\'s required range.\n\n### 6.1 Literals and operators\n\n| Category | Syntax |\n|---|---|\n| Numbers | `10`, `2.5`, `.5` |\n| Booleans | `true`, `false` |\n| Strings | `"hunger"` or `\'hunger\'` |\n| Parentheses | `(a + b) * 2` |\n| Unary | `+a`, `-a`, `!a` |\n| Arithmetic | `+`, `-`, `*`, `/`, `%` |\n| Comparison | `>`, `>=`, `<`, `<=` |\n| Strict equality | `==`, `!=` |\n| Logic | `&&`, `||` |\n| Conditional | `condition ? whenTrue : whenFalse` |\n\nOrdering comparisons require two numbers. `==` and `!=` require matching types and compare strictly; therefore `10 == "10"` is false. For logical tests, `true` and non-zero numbers are truthy; `false` and `0` are false. Strings are not truthy, so use an explicit comparison such as `die.label == "hunger"`. Function names are case-insensitive, but IDs and Field keys passed as arguments are looked up exactly as written. The interpreter evaluates both sides of `&&`/`||` and both branches of a ternary before choosing the result; do not use these operators to hide an invalid reference in an unused branch.\n\nDivision or remainder by zero invalidates the expression. Non-finite results, unresolved references, incompatible types, or an out-of-range intermediate make the expression unavailable. The expression is not partially evaluated.\n\n### 6.2 `die.*` variables (per-die only)\n\nThese variables exist only in group membership expressions:\n\n| Variable | Value |\n|---|---|\n| `die.value` | Numeric rolled value. |\n| `die.index` | Zero-based index in the original complete roll result. |\n| `die.sides` | Number of sides (`die.max`). |\n| `die.max` | Die maximum (`RolledDie.max`). |\n| `die.min` | Die minimum; defaults to `1` when no explicit minimum exists. |\n| `die.label` | Die label; empty string when absent. |\n| `die.name` | Die name; falls back to its notation (such as `d10`). |\n\nExamples:\n\n```text\ndie.value >= 8\n```\n\n```text\ndie.sides == 20 && die.value == die.max\n```\n\n```text\ndie.label == "fire" || die.label == "ice"\n```\n\nString equality in expressions is case-sensitive. Die-name/label filters and `ruleGroupCount` compare case-insensitively.\n\n### 6.3 `fieldValue("field-key")`\n\nReads the displayed numeric value of a Number/Rating Field from the statblock, using the Field\'s **exact key**:\n\n```text\nfieldValue("difficulty")\n```\n\nDo not use its display label or aliases. Matching is exact. The value is captured when the roll is requested; it is not a live read that changes while the pipeline runs.\n\nIf the Field is empty, non-numeric, or cannot be resolved, `fieldValue` is unavailable (`null`). In this version, an active numeric **WhenEmpty** fallback is also considered when it applies unambiguously to the Number/Rating Field. The fallback is a calculation input only and is not persisted as the Field value. A real populated value always takes precedence.\n\n### 6.4 Helpers for earlier rules\n\nAll these functions use the exact rule ID. They can only reference earlier rules.\n\n| Function | Context | Return |\n|---|---|---|\n| `ruleResult("id")` | Both | Aggregate numeric result, including earlier modifiers applied to it. |\n| `ruleSelected("id")` | Per die | `true` if the current die is in the earlier rule\'s selected indexes. |\n| `ruleConsumed("id")` | Per die | `true` if the current die was consumed by that rule. |\n| `ruleSelectedCount("id")` | Both | Number of dice selected. |\n| `ruleConsumedCount("id")` | Both | Number of dice consumed. |\n| `ruleRemainingCount("id")` | Both | Dice remaining after the rule. |\n| `ruleInputCount("id")` | Both | Dice available before the rule. |\n| `ruleOutcome("id", "outcome")` | Per die | `true` if the rule\'s trace assigned that outcome to the current die. |\n| `ruleGroupCount("id", "label")` | Per die | Count of dice with that label in the same `matching-sets` set containing the current die. |\n\n`ruleGroupCount` requires an earlier `matching-sets` rule. If the current die is not in a set from that rule, it returns `0`. The label comparison is case-insensitive.\n\nAllowed `ruleOutcome` values:\n\n`filtered-out`, `neutral`, `matched`, `not-matched`, `success`, `failure`, `success-and-failure`, `grouped`, `not-grouped`, `not-selected`, `selected`, `below-threshold`, `critical-success`, `critical-failure`, `group-excluded`, `group-condition-excluded`, `group-source-excluded`, and `group-expression-excluded`.\n\nExample: the current die was selected by an earlier success rule and was not consumed:\n\n```text\nruleSelected("successes") && !ruleConsumed("successes")\n```\n\nExample: the current die belongs to a pair whose set contains at least one die labelled `hunger`:\n\n```text\nruleSelected("matching-pairs") && ruleGroupCount("matching-pairs", "hunger") > 0\n```\n\n`ruleGroupCount` checks only the exact set containing the current die; it does not count labels across all pairs in the roll.\n\n### 6.5 Group helpers\n\nThese functions query group members by ID. They use dice available at the current pipeline stage.\n\n| Function | Return |\n|---|---|\n| `groupCount("id")` | Number of dice in the group. |\n| `groupSum("id")` | Sum of their values. |\n| `groupAvg("id")` / `groupAverage("id")` | Arithmetic average. |\n| `groupMedian("id")` | Median; average of the two middle values for an even count. |\n| `groupMin("id")` | Lowest value. |\n| `groupMax("id")` | Highest value. |\n| `groupContains("id")` | Per die: `true` if the current die belongs to the group. |\n\nFor an empty group, count and sum return `0`; average, median, minimum, and maximum are unavailable (`null`). `groupContains` is false when the current die is not a member.\n\nExample: the group must contain at least two dice and have a sum of at least 15:\n\n```text\ngroupCount("special") >= 2 && groupSum("special") >= 15\n```\n\n### 6.6 Set operations between groups\n\nThese helpers use original die indexes. A die present in both groups is counted once in the union.\n\n| Function | Meaning |\n|---|---|\n| `groupIntersectionCount("A", "B")` | Number of dice in both A and B. |\n| `groupUnionCount("A", "B")` | Number in A or B, without duplicates. |\n| `groupDifferenceCount("A", "B")` | Number in A but not B. |\n| `groupSymmetricDifferenceCount("A", "B")` | Number in exactly one group. |\n| `groupIntersectionSum("A", "B")` | Sum of values in the intersection. |\n| `groupUnionSum("A", "B")` | Sum of values in the union without duplicates. |\n| `groupDifferenceSum("A", "B")` | Sum of values in A but not B. |\n\nExample: detect at least one die belonging to both `red` and `successes`:\n\n```text\ngroupIntersectionCount("red", "successes") > 0\n```\n\nThere is no symmetric-difference sum helper. Use available counts or create intermediate groups for the desired set.\n\n### 6.7 Group outcome aggregates\n\nThese helpers are intended for **dynamic numeric inputs** (parameters that accept **Formula**). They query a group and an earlier `critical-outcomes` rule:\n\n| Function | Return |\n|---|---|\n| `groupOutcomeCount("group-id", "outcome-rule-id", "success")` | Number of group members with the specified outcome. |\n| `groupOutcomeScore("group-id", "outcome-rule-id")` | Sum of outcome weights for group members. |\n\nAllowed outcomes: `critical-success`, `critical-failure`, `success`, `failure`. The second ID must refer to an earlier `critical-outcomes` rule with `outcomeValues`.\n\nExample numeric input awarding two per success in a group:\n\n```text\ngroupOutcomeCount("targets", "outcomes", "success") * 2\n```\n\nThese helpers are not accepted inside group membership expressions; use them in a dynamic numeric input.\n\n### 6.8 Math functions\n\n`floor(x)`, `ceil(x)`, `round(x)`, `abs(x)`, `min(a, b, ...)`, and `max(a, b, ...)` are supported. `floor`, `ceil`, `round`, and `abs` take exactly one number; `min` and `max` take one or more numbers.\n\nExample:\n\n```text\nmax(0, groupSum("pool") - fieldValue("penalty"))\n```\n\n## 7. Dynamic numeric inputs\n\nMany Post-Roll parameters accept more than a fixed number. A numeric input has one of these forms:\n\n```json\n5\n```\n\n```json\n{ "ruleResult": "successes" }\n```\n\n```json\n{ "expression": "groupCount(\\"special\\") + 1" }\n```\n\n- Fixed number: literal value within the parameter\'s required range and type.\n- Rule result: reads `successes` from an earlier rule.\n- Expression: calculates a number using aggregate rule/group helpers and `fieldValue()`.\n\nA dynamic numeric input has no current `die`. Therefore `die.value`, `ruleSelected`, `ruleConsumed`, `ruleOutcome`, `ruleGroupCount`, and `groupContains` are unavailable. These helpers require per-die context. The editor validates dependencies and rejects rule IDs that have not been declared earlier.\n\nSome parameters require integers (for example dice per set, matching face, group limits, and sequence length). Others allow decimals. The range also depends on the parameter; see the relevant rule type.\n\n## 8. Custom visual classification\n\nA rule that selects dice can define a **Visual classification**: a free label and a hexadecimal color. This separates visual presentation from game-specific terminology.\n\n```json\n"visualClassification": {\n  "label": "Special result",\n  "color": "#09DB06",\n  "priority": 20\n}\n```\n\n| Property | Limits and behavior |\n|---|---|\n| `label` | Non-empty text, 1\u201340 characters. |\n| `color` | Hex color `#RRGGBB`. |\n| `priority` | Integer `-100` to `100`; default `0`. |\n| `outcomes` | Optional; one or more of `critical-success`, `critical-failure`, `success`, `failure`. |\n\nWhen `outcomes` is omitted, the color applies to dice selected by the rule (`selectedDiceIndices`). When present, classification uses matching outcomes in that rule\'s trace. For matching sets or sequences, normally omit `outcomes`, because those rules record `grouped` rather than a universal outcome category.\n\nWhen multiple rules classify the same die, the highest numeric priority wins. On a tie, the first rule in `postRollRules` wins. The default is `0` when omitted. This priority affects only the visual label/color; it does not change successes, consumption, or numeric outcomes. `result-modifier.priority` is separate.\n\nThe legacy `visualOutcome` property (`messy`, `clean`, `bestial`) remains readable for older Templates. Use `visualClassification` for new Templates.\n\n## 9. Reusable presets\n\nThe editor includes generic starter presets:\n\n- **Success Pool:** counts dice above a threshold.\n- **Successes with Failure Cancellation:** counts successes and subtracts failures.\n- **Critical Outcome Bands:** classifies criticals, successes, and failures.\n- **Matching Pairs / Matching Triples:** finds repeated results.\n- **Sum-to-Target Groups:** finds combinations that add up to a target.\n- **Threshold Steps:** calculates a total and steps.\n- **Highest Result / Lowest Result:** checks only the highest or lowest die.\n- **Ascending Sequence / Descending Sequence:** finds consecutive sequences.\n- **Two-stage Success Pool:** consumes dice in one stage, then evaluates the remaining pool in a second stage.\n\nYou can save a Field\'s current setup as a custom preset and reuse it on another Dice Field. A Template can store up to **30 presets**. A saved preset contains its rules and groups.\n\n> [!warning] Applying a preset replaces the current configuration\n> Applying a preset replaces `postRollRules` and `postRollGroups` on the selected Dice Field. Save the current setup as a preset first if you need to keep it.\n\n## 10. JSON reference example\n\nA reduced example with success counting, pair grouping, and a dynamic group:\n\n```json\n{\n  "key": "test_roll",\n  "label": "Test Roll",\n  "type": "dice",\n  "diceFormula": "4d10",\n  "postRollRules": [\n    {\n      "id": "successes",\n      "type": "success-count",\n      "consumeDice": false,\n      "when": { "operator": ">=", "value": 6 },\n      "successesPerDie": 1\n    },\n    {\n      "id": "pairs",\n      "type": "matching-sets",\n      "consumeDice": false,\n      "matchSize": 2,\n      "face": null,\n      "successesPerSet": 2,\n      "visualClassification": {\n        "label": "Matching pair",\n        "color": "#2563EB",\n        "priority": 0\n      }\n    }\n  ],\n  "postRollGroups": [\n    {\n      "id": "high-pairs",\n      "name": "High pairs",\n      "filter": {},\n      "expression": "die.value >= 8 && ruleSelected(\\"pairs\\")"\n    }\n  ]\n}\n```\n\nThe `pairs` rule uses `face: null` and `matchSize: 2`, so it groups any two dice with the same value. The `high-pairs` group contains dice valued `8` or higher that were also selected by the pair rule. The rule ID is `pairs`, and the group ID is `high-pairs`; expressions must use these exact IDs.\n\n### 10.1 Classifying pairs by composition\n\nSuppose dice have labels `normal` and `hunger`. After defining an earlier `matching-pairs` rule, two expressions can separate dice in a pair depending on whether that same pair contains a `hunger` die:\n\n**Pair containing at least one `hunger` die:**\n\n```text\ndie.value == 10 &&\nruleSelected("matching-pairs") &&\nruleGroupCount("matching-pairs", "hunger") > 0\n```\n\n**Pair containing no `hunger` dice:**\n\n```text\ndie.value == 10 &&\nruleSelected("matching-pairs") &&\nruleGroupCount("matching-pairs", "hunger") == 0\n```\n\nBoth expressions classify both dice in the pair, not just the die labelled `hunger`. They do not decide whether the pair is a successful critical; add a comparison with `ruleResult()` and `fieldValue()` when the game rules require a minimum total.\n\n## 11. Roll Log and diagnostics\n\nEach rule produces a trace containing its ID and type, short detail, numeric output (`successes`), input and considered dice counts, selected and consumed dice, remaining dice, logical groups, per-die trace, and (where applicable) outcome counts/weights/modifications or combinatorial search statistics.\n\nThe `dieTrace` records one outcome per die for that rule, plus a short reason:\n\n| Trace | General meaning |\n|---|---|\n| `filtered-out` | Excluded by the rule\'s local filter. |\n| `neutral` | Did not receive a success/failure outcome in the rule. |\n| `matched` / `not-matched` | Did or did not meet a `success-count` condition. |\n| `success` / `failure` | Met the success or failure condition. |\n| `success-and-failure` | Met both conditions in `cancel-successes`. |\n| `grouped` / `not-grouped` | Was or was not placed in a selected set, combination, or sequence. |\n| `not-selected` | Was in scope but was not selected. |\n| `selected` | Was selected by an aggregate/extreme rule. |\n| `below-threshold` | Contributed to a total that did not reach its threshold. |\n| `critical-success` / `critical-failure` | Outcome assigned by `critical-outcomes`. |\n| `group-excluded` | Did not pass the group\'s filter. |\n| `group-source-excluded` | Did not pass the group\'s membership source. |\n| `group-condition-excluded` | Did not pass the group\'s `resultCondition`. |\n| `group-expression-excluded` | Did not pass the group\'s expression. |\n\nTrace is relative to one rule; the same die may be `grouped` in one rule and `critical-success` in another.\n\n### Common problems\n\n| Symptom | Checks |\n|---|---|\n| A rule returns zero | Check its condition, filter, selected group, and whether earlier rules consumed candidates. |\n| An expression cannot read a rule | Confirm the referenced rule appears earlier and use its ID, not its name. |\n| `fieldValue()` does not work | Use the exact key of a numeric Number/Rating Field; an empty Field without a resolvable numeric WhenEmpty fallback does not become zero. |\n| `ruleSelected()` is false | It checks whether the current die was selected by that earlier rule; it does not merely mean the rule had a positive result. |\n| `ruleGroupCount()` returns zero | The current die must belong to a set from the `matching-sets` rule; only that exact set is checked. |\n| Pairs appear but the color does not | Check that the pair rule selects those dice and has a visual classification, or that a later rule also selects them. Check priority and `outcomes`. |\n| A die disappears from later rules | Check `consumeDice` on earlier rules. |\n| A group is empty | Review Filter, Source, Result condition, and Expression; all are ANDed. |\n| A rule is skipped | Check numeric inputs, integer requirements, division by zero, references to later rules, and unmet `when` conditions. |\n| Sum search misses the best combination | Check `searchStats.optimal`; `false` means the search budget was reached before optimality was proven. |\n| An outcome modifier does not change a die | Confirm the target is `critical-outcomes`, the die matches the source outcome, it is not protected, and priority allows the change. |\n\n## 12. Limits and validation\n\n| Feature | Limit |\n|---|---:|\n| Rules per Dice Field | 12 |\n| Named groups per Dice Field | 8 |\n| Presets per Template | 30 |\n| Rule/group ID | 1\u201340 characters; letters, numbers, `_`, `-` |\n| Group name | 1\u201340 characters; unique case-insensitively |\n| Conditions in an `all`/`any` group | 2\u20138 |\n| Clauses in a composite `source` node | 2\u20138 |\n| Maximum `source` depth | 4 |\n| Maximum `source` nodes | 32 |\n| Post-Roll expression | 500 characters |\n| Tokens per expression | 256 |\n| Intermediate expression absolute value | Up to 1,000,000,000 |\n| Matching-set size | 2\u201320 dice |\n| Sequence length | 2\u201320 values |\n| Maximum scored groups per rule | 1\u2013500 |\n| Sum search budget | 100\u2013500,000 nodes; default 50,000 |\n| Visual priority | Integer -100 to 100; default 0 |\n| Success/penalty weight | 0\u20131000 |\n\nForge validates configuration before execution. Invalid configurations include duplicate IDs, missing groups, circular group references, a rule referencing a future rule, an outcome helper referencing a non-`critical-outcomes` rule, an operation incompatible with its target, malformed filters, or numeric inputs outside the supported range.\n\nOlder Templates without `postRollRules` or `postRollGroups` continue to work without those features; both properties are optional. Legacy `visualOutcome` remains readable for compatibility, but new Templates should use `visualClassification`.\n\n## 13. Design recommendations\n\n- Start with one rule per responsibility: counting, grouping, outcomes, and modifiers.\n- Use short semantic IDs: `successes`, `matching-pairs`, `outcomes`, `difficulty-adjustment`.\n- Do not use a group\'s display name in expressions; use its ID from the editor.\n- Keep `consumeDice` off until you are certain later rules do not need those dice.\n- Use named groups to centralize shared criteria instead of copying long expressions into many rules.\n- Use group expressions for per-die logic; use dynamic numeric inputs for aggregate calculations.\n- Separate mechanical classification (`critical-outcomes`) from presentation (`visualClassification`) whenever possible.\n- Use different visual priorities only when classifications can genuinely target the same die.\n- Save reusable setups as presets before applying them to multiple Dice Fields.\n- Test with small predictable rolls before testing large pools and complex formulas.\n\n## Related references\n\n- [[25 - Formulas in Number and Rating]] \u2014 Field formulas and numeric references.\n- [[26 - Checkboxes and Boolean References]] \u2014 Checkboxes as formula inputs.\n- [[27 - Dice Fields and Set Dice]] \u2014 Dice Formula construction and dice sources.\n- [[28 - Counters]] \u2014 dynamic resource and usage values.\n- [[34 - Table Formulas]] \u2014 calculations in Table cells and aggregates.'
   },
   {
     "name": "36 - Compendium.md",
-    "content": '---\ntitle: Statblock Forge \u2014 Compendium\naliases:\n  - Statblock Forge Compendium\n  - Collections Library\ntags:\n  - statblock-forge\n  - documentation\n  - compendium\n  - collections\nforge-version: 0.9.7\n---\n\n# Compendium\n\nThe **Compendium** is a reusable content library attached to **Collections** Fields in a Template. It lets you register abilities, list items, name/value pairs, and spell groups once, then insert copies into statblocks created from that Template.\n\nA Compendium belongs to a Template and to the Field that owns it. It is not a Vault-wide database, it is not automatically shared between Templates, and edits made to a statblock copy are not synchronized back to the library.\n\n## 1. Purpose and workflow\n\nUse a Compendium when multiple statblocks need entries with the same structure. Examples include:\n\n- Abilities, actions, traits, reactions, and talents in `entries` Fields.\n- Reusable text items in `list` Fields.\n- Attacks, skills, defenses, and bonuses in `pairs` Fields.\n- Spell, power, or feature groups in `spells` Fields.\n\nTypical workflow:\n\n1. Configure a compatible Field in a Template.\n2. Open the Template Editor\'s **Compendium** tab.\n3. Create and organize library items.\n4. Save the Template as a `.forgetemplate` file.\n5. Open a statblock created from that Template and enter an editable mode.\n6. Use the Field\'s **Compendium** button to insert a copy of an item.\n7. Edit the copy in the statblock without changing the original library item.\n\nThis is useful when the same content appears across creatures, characters, equipment, or different NPC sheets.\n\n## 2. Compatible Fields\n\nThe Compendium is available only to Fields in the **Collections** category whose native type is one of the following:\n\n| Field type | Value stored for each item | Example use |\n|---|---|---|\n| `entries` | One structured entry, usually an ability with a name, description, and Ability Parts. | Actions, traits, talents, reactions, special abilities. |\n| `list` | One text value per item. | Languages, resistances, proficiencies, equipment, tags. |\n| `pairs` | One name/value pair; the value must be numeric or a recognized dice formula. | Attacks, bonuses, skills, DCs, damage. |\n| `spells` | One or more groups using the Atlas-compatible Groups shape. | Spells organized by circle, usage, category, or frequency. |\n\nFields in other categories \u2014 such as `number`, `rating`, `dice`, `checkboxes`, `choice`, `text`, `markdown`, `image`, and `counters` \u2014 do not have their own Compendium library.\n\n> [!important] Field types must match\n> Each library item records its Field type (`fieldType`). An `entries` item cannot be inserted into a `list` Field. Sharing a library also requires both Fields to have exactly the same native type.\n\n## 3. Storage and stable Field identity\n\nThe Compendium is Forge metadata stored in the Template layout. Each Field has a stable identity (`fieldId`) separate from its editable `key` and visible `label`.\n\nIn a `.forgetemplate` file, the data is stored under `statblockForge.layout`:\n\n- `fieldIds` maps each current Field `key` to a stable ID.\n- `compendiumByFieldId` stores library items, indexed by the stable ID of the owning Field.\n- `compendiumSourceByFieldId` records Fields that reuse another Field\'s library.\n\nSimplified structural example:\n\n```json\n{\n  "statblockForge": {\n    "format": "statblock-forge-metadata",\n    "version": 1,\n    "layout": {\n      "format": "statblock-forge-layout",\n      "version": 1,\n      "templateId": "example-template-id",\n      "fieldIds": {\n        "abilities": "field_abilities_001"\n      },\n      "compendiumByFieldId": {\n        "field_abilities_001": [\n          {\n            "id": "fid_0123456789abcdef0123",\n            "name": "Second Wind",\n            "fieldType": "entries",\n            "category": "Features",\n            "value": {\n              "name": "Second Wind",\n              "desc": "Recover a small amount of stamina."\n            }\n          }\n        ]\n      },\n      "compendiumSourceByFieldId": {}\n    }\n  }\n}\n```\n\nThis is not a complete Template file. It only shows the Compendium-related properties; the rest of the Template and layout is omitted.\n\n### 3.1 Stable Field IDs\n\nThe library is not indexed by the display label. It uses the Field\'s stable ID. Therefore:\n\n- Changing the `label` does not change the library.\n- Renaming the Field `key` in the Field editor preserves its ID and keeps the library attached.\n- Two Fields with the same `label` can still have separate libraries.\n- Duplicating a Field does not mean its library is shared automatically; configure sharing in the Compendium tab.\n\nDo not edit `fieldIds`, `compendiumByFieldId`, or `compendiumSourceByFieldId` manually unless you understand their relationships. A removed ID or incompatible reference can make a library disappear from a Field.\n\n### 3.2 `.forgetemplate` and native Atlas Templates\n\nThe recommended way to preserve a Compendium is to save the Template as a Forge `.forgetemplate`. This format embeds Forge metadata alongside the native Template structure.\n\nAn `.atlastemplate` is an Atlas-native format; it does not turn the Compendium into an Atlas-native library. Forge can import an Atlas Template and create a Forge-owned copy. Forge-only features, including the Compendium, belong to that copy and its Forge metadata. The native mirror published for Atlas Role compatibility does not expose the Forge Compendium in the native Atlas editor.\n\n## 4. Open the Compendium tab\n\n1. Open the Template in the **Template Editor**.\n2. Select **Compendium** in the sidebar navigation.\n3. Use the **Field** selector to choose the `entries`, `list`, `pairs`, or `spells` Field to manage.\n4. The list shows the effective library for that Field.\n\nIf no compatible Field exists, the tab explains that a **Collections** Field must be added.\n\nEach Field has its own library by default. The Field selector does not change the Field\'s type or configuration; it only chooses which library to display and edit.\n\n## 5. Create and organize items\n\nClick **Add** to open the form. Every item needs a library **Name** and accepts an optional **Category**. For some types, the form can infer the name from the content.\n\n### 5.1 Name\n\nThe name identifies the item in the library and appears as the title in the Compendium card and statblock picker.\n\n- The name cannot be empty.\n- The name is a library identifier, not necessarily the content inserted into the Field.\n- For `list`, if the name is empty, the item text is used as its name.\n- For `pairs`, if the name is empty, the pair label is used as its name.\n- For `spells`, if the name is empty, Forge tries the group heading or first value.\n\nLibrary item names are not required to be unique. Use clear names to make searching easier.\n\n### 5.2 Category\n\nA category is an optional organizational label for library items. Examples: `Actions`, `Traits`, `Reactions`, `Weapons`, `Defenses`, `Level 1`.\n\n- A category belongs to the Compendium item, not to the Field or inserted value.\n- Existing categories appear as suggestions in the form.\n- You can also type a new category.\n- The list groups items by category in alphabetical order.\n- Items without a category appear under **Uncategorized**.\n- The category is not inserted into the Field value.\n- Categories are local to each library; they are not global and are not synchronized between independent libraries.\n\n### 5.3 Search and filters\n\nThe library list supports text search and category filtering.\n\nSearch checks:\n\n- Item name.\n- Category.\n- A readable summary for the current Field type.\n- The serialized JSON value as a search fallback.\n\nSearch is case-insensitive and uses text matching. The category filter can show all items, one category, or **Uncategorized**.\n\nSearch and filters only affect the list view; they do not change or remove items.\n\n## 6. Field-specific item formats\n\nForms are tailored to keep each item in the native value shape expected by its Field.\n\n### 6.1 Entries \u2014 abilities and structured entries\n\nAn `entries` item is an ability entry. The form provides:\n\n- Ability **Name**.\n- **Description**.\n- Inputs for every **Ability Part** configured on the Field.\n\nThe ability name and description keys are configurable in the Field schema. If not customized, Forge uses `name` and `desc`.\n\nAbility Parts are defined in the `entries` Field settings and can use the types supported by the Parts editor, such as `text`, `number`, `dice`, `list`, `tags`, `choice`, and `counter`. The Compendium form displays controls according to the configured Parts.\n\n| Ability Part | Stored value |\n|---|---|\n| `text` | Text. |\n| `number` | A number if the entire input is numeric; otherwise the entered text is retained. |\n| `dice` | Dice formula text for the Field renderer to interpret. |\n| `list` | Comma- or newline-separated list, preserving separators inside parentheses, brackets, or braces. |\n| `tags` | Comma-separated tags, each displayed as an independent tag. |\n| `tags` | Comma-separated tags, each displayed as an independent tag. |\n| `choice` | Chosen/entered text; allowed options come from the Part configuration. |\n| `counter` | Boolean marks and a row maximum. The maximum can be specific to each entry. |\n\nAn ability card in the Compendium shows a read-only preview of its name, description, and Parts. Counters are displayed as marks and a count.\n\nSimplified ability value example:\n\n```json\n{\n  "name": "Second Wind",\n  "desc": "Recover stamina during a short rest.",\n  "uses": [false, false, false],\n  "range": "Self"\n}\n```\n\n`uses` and `range` are example Part keys. Use the keys actually configured in your Template. Do not copy this example if your Field has different Part names or types.\n\n### 6.2 List \u2014 text items\n\nEach library item stores one text value. The form asks for the item text; the library name is optional because it can default to the item text.\n\nExamples:\n\n- `Darkvision 60 ft.`\n- `Resistance to fire`\n- `Thieves\' tools`\n\nWhen inserted, the text is appended to the current List Field value. Existing values are preserved; insertion does not replace the entire list.\n\n### 6.3 Pairs \u2014 label and value\n\nEach item is a name/value pair. The label identifies the row; the value accepts:\n\n- A number, such as `+5`, `12`, or `-2`.\n- A dice formula recognized by the parser, such as `2d8+3`.\n\nExamples:\n\n| Name | Value |\n|---|---:|\n| Perception | `+5` |\n| Claw | `2d6+3` |\n| Difficulty | `15` |\n\nNumeric values are stored as numbers. Valid dice formulas remain formula strings so the native presentation can recognize them as rolls. Arbitrary text that is neither a number nor a valid formula is rejected.\n\nWhen inserted, the Forge appends a pair to the current value. It does not replace existing pairs.\n\n### 6.4 Spells \u2014 Atlas-compatible groups\n\nThe editor organizes content into **groups**, each containing **Category / usage** lines and **Values**.\n\n- **Group name** is optional. Example: `Arcane spells`.\n- Each line has a label, such as `At will`, `3/day`, `1/day`, `Recharge 5\u20136`, `Circle 2`, or `Passive`.\n- **Values** accepts a comma-separated list.\n- You can add or remove groups and lines.\n- Empty lines are ignored when saving.\n- A line with no label receives the default `General`.\n\nForge serializes the value into the Atlas-compatible Groups shape: group headings are strings ending in `:`, and rows are single-key objects.\n\nSimplified example:\n\n```json\n[\n  "Arcane spells:",\n  { "At will": "Light, Mage Hand" },\n  { "3/day": "Shield, Misty Step" },\n  "Special abilities:",\n  { "Recharge 5\u20136": "Arcane Burst" }\n]\n```\n\nThe Compendium item\'s **Name** identifies the package in the library; the groups and lines above are the content actually inserted into the Field.\n\n## 7. Share a library between Fields\n\nA Compendium can be shared by two or more compatible Fields in the same Template.\n\n1. Open the **Compendium** tab.\n2. Select the Field that should reuse a library.\n3. Under **Compendium source**, choose another compatible Field.\n4. The selected Field now uses the source Field\'s library.\n\nThe source selector only lists other Fields in Collections with exactly the same native type. For example:\n\n- `entries` can share with `entries`.\n- `list` can share with `list`.\n- `pairs` can share with `pairs`.\n- `spells` can share with `spells`.\n- `entries` cannot share with `list`, `pairs`, or `spells`.\n\n### 7.1 What sharing means\n\nThe linked Field does not receive a copy of the library. It uses the effective library owned by the source Field.\n\nConsequences:\n\n- Adding an item from any linked Field adds it to the same library.\n- Editing an item changes the shared version.\n- Deleting an item removes it from the shared library.\n- Other linked Fields see those changes when they access the library.\n- Categories are shared too, because they belong to library items.\n\nThe link resolves to the effective library owner. If a Field already shares a library, another Field can use that same library without creating an independent chain. Circular references are rejected/discarded during normalization.\n\nChoosing **Own Compendium** removes the link and restores an independent library for that Field. It does not automatically copy shared items into the new private library.\n\n> [!warning] Edits and deletion are shared\n> If two Fields use the same library, do not edit or delete an item under the assumption that only the currently selected Field will be affected. The operation changes the shared library.\n\n## 8. Insert content into a statblock\n\nThe picker appears on compatible Fields when the statblock is in an editable context.\n\n1. Open a statblock created from the Template that contains the Compendium.\n2. Enter an editing mode permitted for that statblock.\n3. Locate the `entries`, `list`, `pairs`, or `spells` Field.\n4. Click **Compendium**.\n5. Search by name, category, or content if needed.\n6. Click **Add** on the desired item.\n\nThe popover includes:\n\n- Text search.\n- Category filter.\n- Item counts.\n- Category groups.\n- Ability preview for `entries` Fields.\n- Empty-library and no-match messages.\n\nThe button is hidden when the Field is not editable or its type is not supported.\n\n### 8.1 Insertion creates a copy\n\nForge deep-clones an item\'s value before appending it to the statblock. This protects the library: editing the statblock copy does not change the Template-owned item.\n\nExisting Field content is preserved. The new content is appended; it is not automatically merged with an existing item and does not replace the whole Field.\n\n### 8.2 Entries have special picker availability\n\nFor `entries` Fields, Forge tracks which library item produced a copy. If the same ability is already present and has not been modified, it becomes unavailable in the picker for Fields sharing that library. This check spans all Fields linked to the same library.\n\nThis helps prevent inserting the same ability multiple times by mistake across tabs or Fields representing one logical collection.\n\n- Removing the statblock copy makes the library item available again.\n- Editing the copy turns it into a statblock-specific ability; the source link is released and the library item can be inserted again.\n- The copy remains independent of the library after editing.\n\nEntries tracking controls picker availability; it is not live synchronization.\n\nFor `list`, `pairs`, and `spells`, the picker does not apply the same one-item-used rule. Depending on the use case, the same item can be inserted more than once.\n\n### 8.3 Custom content\n\nItems created directly in a statblock are not automatically added to the Compendium.\n\n- `list`, `pairs`, and `spells` show a **Custom** action to open the Field editor and add content for that statblock only.\n- `entries` uses the Field\'s own ability/entry editor to create a local ability.\n\nTo make an item reusable in other statblocks, open the Template Editor and add it in the **Compendium** tab.\n\n## 9. Edit and delete library items\n\nIn the Template Editor\'s Compendium tab, each card has **Edit** and **Delete** actions.\n\n### Edit\n\n1. Select the Field that owns the library or a Field linked to it.\n2. Click **Edit** on an item.\n3. Change the name, category, and type-specific values.\n4. Click **Save content**.\n\nThe item ID is preserved during editing. This keeps the item\'s identity for Entries tracking.\n\n**Items already copied into statblocks are not updated automatically.** Editing changes the library for future insertions. Each statblock keeps its own copied content.\n\n### Delete\n\n1. Click **Delete**.\n2. Confirm the operation.\n\nDeletion removes the item from the effective library. It does not remove copies already inserted into statblocks. Existing copies remain as local content.\n\n> [!warning] Back up before large changes\n> Editing or deleting an item in a shared library affects all linked Fields for future insertions. Back up the `.forgetemplate` before bulk operations.\n\n## 10. Field rename, deletion, and type changes\n\n### Rename the key\n\nThe editor preserves the Field\'s stable identity when its key is renamed. The library stays attached to the Field.\n\n### Change the label\n\nThe label is display text. Changing it does not create a new library or change the Compendium ID.\n\n### Delete the Field\n\nThe library owned by the deleted Field is also removed from the layout. Links that point directly to that Field are cleared. Before deleting a Field that owns a shared library, check the other Fields and back up the Template.\n\n### Change the Field type\n\nItems keep their original `fieldType`. The library view only shows items matching the Field\'s current type. A sharing link must also remain between Fields of the same type. Do not use a type change as a library-conversion method; create/configure a compatible Field and review its content.\n\n## 11. Relationship to other Forge features\n\n| Feature | Relationship to Compendium |\n|---|---|\n| **Collections category** | Defines which Field types can own a library. |\n| **Entries** | Uses the Compendium for structured abilities and Ability Parts. |\n| **Ability Parts** | Defines the fields shown and saved by the Entries form. |\n| **Counters inside Entries** | Per-ability Counter marks and maxima are included in the copied entry value. |\n| **Inline editing** | Edits the statblock copy; editing an Entry releases its library source link. |\n| **`.forgetemplate`** | Stores the library and source links in Forge metadata. |\n| **Atlas native mirror** | Maintains Template/Role compatibility but does not expose the Forge library as a native Atlas feature. |\n\nThe Compendium does not replace Template `lookups`. `lookups` are text substitution tables for Patterns; the Compendium is a library of complete items inserted into Collection Fields.\n\n## 12. Troubleshooting\n\n| Symptom | Likely cause | What to check |\n|---|---|---|\n| Compendium tab says there are no Fields | The Template has no `entries`, `list`, `pairs`, or `spells` Field. | Add a Field in the **Collections** category using one of these types. |\n| Library is empty | The Field has no items, its ID is missing/incompatible, or it is linked to another empty library. | Check the selected Field and **Compendium source**. Add an item or select **Own Compendium**. |\n| A Field is not offered as a source | The Fields are not the same native type or one is not a Collections Field. | Use two Fields with the same type (`entries`, `list`, `pairs`, or `spells`). |\n| An item cannot be saved | Empty name or invalid type-specific value. | Fill in the name and check the value format for that Field type. |\n| Pairs rejects a value | The value is neither numeric nor a recognized dice formula. | Use `+5`, `-2`, `12`, or a formula such as `2d8+3`. |\n| A Spells line does not appear | The line is empty or has no values. | Fill in **Values**. Empty lines are discarded when saving. |\n| Compendium button is missing | The Field is unsupported or the statblock is read-only. | Confirm the Collection type and edit permissions. |\n| An Entries item is missing from the picker | The ability is already in a Field linked to the same library. | Edit or remove the existing copy; editing detaches it from the source. |\n| A copy did not change after editing the library | The Compendium inserts independent copies. | Remove the old copy and insert the updated item, or update the local content manually. |\n| Editing an item affects another Collection | The Fields share the same library. | Check **Compendium source**; choose **Own Compendium** to separate the library. |\n| Library disappeared after deleting a Field | The library belonged to the removed Field. | Restore the Template from backup; deleting the owning Field removes its library. |\n| Library does not appear in native Atlas | The Compendium is Forge-only metadata. | Open/save the `.forgetemplate` copy in Forge; the `.atlastemplate` mirror does not expose this feature natively. |\n\n## 13. Recommended practices\n\n- Configure the Field and its Parts before entering library items.\n- Use short, descriptive, consistent names.\n- Use categories to separate actions, traits, reactions, equipment, or levels.\n- Share a library only when Fields truly represent the same catalog.\n- Never share Fields with different value formats.\n- Remember that edits/deletions in a shared library affect every linked Field.\n- Treat inserted items as local copies; Compendium updates do not update older statblocks.\n- Use **Custom** for statblock-specific exceptions and **Compendium** for reusable content.\n- Back up the `.forgetemplate` before deleting Fields or reorganizing libraries.\n- For Entries, check whether an ability already exists in a linked tab before inserting it again.\n\n## Related references\n\n- [[05 - Fields]] \u2014 Field types and the Collections category.\n- [[06 - Creating and Filling Statblocks]] \u2014 editing Values in a statblock.\n- [[04 - Creating and Editing Templates]] \u2014 creating, saving, and copying Templates.\n- [[26 - Checkboxes and Boolean References]] \u2014 choice fields that can complement abilities.\n- [[28 - Counters]] \u2014 Field Counters and resources; Counters in Ability Parts are configured per entry.\n- [[36 - Compendium]] \u2014 this reference.'
+    "content": '---\ntitle: Statblock Forge \u2014 Compendium\naliases:\n  - Statblock Forge Compendium\n  - Collections Library\ntags:\n  - statblock-forge\n  - documentation\n  - compendium\n  - collections\nforge-version: 0.9.8\n---\n\n# Compendium\n\nThe **Compendium** is a reusable content library attached to **Collections** Fields in a Template. It lets you register abilities, list items, name/value pairs, and spell groups once, then insert copies into statblocks created from that Template.\n\nA Compendium belongs to a Template and to the Field that owns it. It is not a Vault-wide database, it is not automatically shared between Templates, and edits made to a statblock copy are not synchronized back to the library.\n\n## 1. Purpose and workflow\n\nUse a Compendium when multiple statblocks need entries with the same structure. Examples include:\n\n- Abilities, actions, traits, reactions, and talents in `entries` Fields.\n- Reusable text items in `list` Fields.\n- Attacks, skills, defenses, and bonuses in `pairs` Fields.\n- Spell, power, or feature groups in `spells` Fields.\n\nTypical workflow:\n\n1. Configure a compatible Field in a Template.\n2. Open the Template Editor\'s **Compendium** tab.\n3. Create and organize library items.\n4. Save the Template as a `.forgetemplate` file.\n5. Open a statblock created from that Template and enter an editable mode.\n6. Use the Field\'s **Compendium** button to insert a copy of an item.\n7. Edit the copy in the statblock without changing the original library item.\n\nThis is useful when the same content appears across creatures, characters, equipment, or different NPC sheets.\n\n## 2. Compatible Fields\n\nThe Compendium is available only to Fields in the **Collections** category whose native type is one of the following:\n\n| Field type | Value stored for each item | Example use |\n|---|---|---|\n| `entries` | One structured entry, usually an ability with a name, description, and Ability Parts. | Actions, traits, talents, reactions, special abilities. |\n| `list` | One text value per item. | Languages, resistances, proficiencies, equipment, tags. |\n| `pairs` | One name/value pair; the value must be numeric or a recognized dice formula. | Attacks, bonuses, skills, DCs, damage. |\n| `spells` | One or more groups using the Atlas-compatible Groups shape. | Spells organized by circle, usage, category, or frequency. |\n\nFields in other categories \u2014 such as `number`, `rating`, `dice`, `checkboxes`, `choice`, `text`, `markdown`, `image`, and `counters` \u2014 do not have their own Compendium library.\n\n> [!important] Field types must match\n> Each library item records its Field type (`fieldType`). An `entries` item cannot be inserted into a `list` Field. Sharing a library also requires both Fields to have exactly the same native type.\n\n## 3. Storage and stable Field identity\n\nThe Compendium is Forge metadata stored in the Template layout. Each Field has a stable identity (`fieldId`) separate from its editable `key` and visible `label`.\n\nIn a `.forgetemplate` file, the data is stored under `statblockForge.layout`:\n\n- `fieldIds` maps each current Field `key` to a stable ID.\n- `compendiumByFieldId` stores library items, indexed by the stable ID of the owning Field.\n- `compendiumSourceByFieldId` records Fields that reuse another Field\'s library.\n\nSimplified structural example:\n\n```json\n{\n  "statblockForge": {\n    "format": "statblock-forge-metadata",\n    "version": 1,\n    "layout": {\n      "format": "statblock-forge-layout",\n      "version": 1,\n      "templateId": "example-template-id",\n      "fieldIds": {\n        "abilities": "field_abilities_001"\n      },\n      "compendiumByFieldId": {\n        "field_abilities_001": [\n          {\n            "id": "fid_0123456789abcdef0123",\n            "name": "Second Wind",\n            "fieldType": "entries",\n            "category": "Features",\n            "value": {\n              "name": "Second Wind",\n              "desc": "Recover a small amount of stamina."\n            }\n          }\n        ]\n      },\n      "compendiumSourceByFieldId": {}\n    }\n  }\n}\n```\n\nThis is not a complete Template file. It only shows the Compendium-related properties; the rest of the Template and layout is omitted.\n\n### 3.1 Stable Field IDs\n\nThe library is not indexed by the display label. It uses the Field\'s stable ID. Therefore:\n\n- Changing the `label` does not change the library.\n- Renaming the Field `key` in the Field editor preserves its ID and keeps the library attached.\n- Two Fields with the same `label` can still have separate libraries.\n- Duplicating a Field does not mean its library is shared automatically; configure sharing in the Compendium tab.\n\nDo not edit `fieldIds`, `compendiumByFieldId`, or `compendiumSourceByFieldId` manually unless you understand their relationships. A removed ID or incompatible reference can make a library disappear from a Field.\n\n### 3.2 `.forgetemplate` and native Atlas Templates\n\nThe recommended way to preserve a Compendium is to save the Template as a Forge `.forgetemplate`. This format embeds Forge metadata alongside the native Template structure.\n\nAn `.atlastemplate` is an Atlas-native format; it does not turn the Compendium into an Atlas-native library. Forge can import an Atlas Template and create a Forge-owned copy. Forge-only features, including the Compendium, belong to that copy and its Forge metadata. The native mirror published for Atlas Role compatibility does not expose the Forge Compendium in the native Atlas editor.\n\n## 4. Open the Compendium tab\n\n1. Open the Template in the **Template Editor**.\n2. Select **Compendium** in the sidebar navigation.\n3. Use the **Field** selector to choose the `entries`, `list`, `pairs`, or `spells` Field to manage.\n4. The list shows the effective library for that Field.\n\nIf no compatible Field exists, the tab explains that a **Collections** Field must be added.\n\nEach Field has its own library by default. The Field selector does not change the Field\'s type or configuration; it only chooses which library to display and edit.\n\n## 5. Create and organize items\n\nClick **Add** to open the form. Every item needs a library **Name** and accepts an optional **Category**. For some types, the form can infer the name from the content.\n\n### 5.1 Name\n\nThe name identifies the item in the library and appears as the title in the Compendium card and statblock picker.\n\n- The name cannot be empty.\n- The name is a library identifier, not necessarily the content inserted into the Field.\n- For `list`, if the name is empty, the item text is used as its name.\n- For `pairs`, if the name is empty, the pair label is used as its name.\n- For `spells`, if the name is empty, Forge tries the group heading or first value.\n\nLibrary item names are not required to be unique. Use clear names to make searching easier.\n\n### 5.2 Category\n\nA category is an optional organizational label for library items. Examples: `Actions`, `Traits`, `Reactions`, `Weapons`, `Defenses`, `Level 1`.\n\n- A category belongs to the Compendium item, not to the Field or inserted value.\n- Existing categories appear as suggestions in the form.\n- You can also type a new category.\n- The list groups items by category in alphabetical order.\n- Items without a category appear under **Uncategorized**.\n- The category is not inserted into the Field value.\n- Categories are local to each library; they are not global and are not synchronized between independent libraries.\n\n### 5.3 Search and filters\n\nThe library list supports text search and category filtering.\n\nSearch checks:\n\n- Item name.\n- Category.\n- A readable summary for the current Field type.\n- The serialized JSON value as a search fallback.\n\nSearch is case-insensitive and uses text matching. The category filter can show all items, one category, or **Uncategorized**.\n\nSearch and filters only affect the list view; they do not change or remove items.\n\n## 6. Field-specific item formats\n\nForms are tailored to keep each item in the native value shape expected by its Field.\n\n### 6.1 Entries \u2014 abilities and structured entries\n\nAn `entries` item is an ability entry. The form provides:\n\n- Ability **Name**.\n- **Description**.\n- Inputs for every **Ability Part** configured on the Field.\n\nThe ability name and description keys are configurable in the Field schema. If not customized, Forge uses `name` and `desc`.\n\nAbility Parts are defined in the `entries` Field settings and can use the types supported by the Parts editor, such as `text`, `number`, `dice`, `list`, `tags`, `choice`, and `counter`. The Compendium form displays controls according to the configured Parts.\n\n| Ability Part | Stored value |\n|---|---|\n| `text` | Text. |\n| `number` | A number if the entire input is numeric; otherwise the entered text is retained. |\n| `dice` | Dice formula text for the Field renderer to interpret. |\n| `list` | Comma- or newline-separated list, preserving separators inside parentheses, brackets, or braces. |\n| `tags` | Comma-separated tags, each displayed as an independent tag. |\n| `tags` | Comma-separated tags, each displayed as an independent tag. |\n| `choice` | Chosen/entered text; allowed options come from the Part configuration. |\n| `counter` | Boolean marks and a row maximum. The maximum can be specific to each entry. |\n\nAn ability card in the Compendium shows a read-only preview of its name, description, and Parts. Counters are displayed as marks and a count.\n\nSimplified ability value example:\n\n```json\n{\n  "name": "Second Wind",\n  "desc": "Recover stamina during a short rest.",\n  "uses": [false, false, false],\n  "range": "Self"\n}\n```\n\n`uses` and `range` are example Part keys. Use the keys actually configured in your Template. Do not copy this example if your Field has different Part names or types.\n\n### 6.2 List \u2014 text items\n\nEach library item stores one text value. The form asks for the item text; the library name is optional because it can default to the item text.\n\nExamples:\n\n- `Darkvision 60 ft.`\n- `Resistance to fire`\n- `Thieves\' tools`\n\nWhen inserted, the text is appended to the current List Field value. Existing values are preserved; insertion does not replace the entire list.\n\n### 6.3 Pairs \u2014 label and value\n\nEach item is a name/value pair. The label identifies the row; the value accepts:\n\n- A number, such as `+5`, `12`, or `-2`.\n- A dice formula recognized by the parser, such as `2d8+3`.\n\nExamples:\n\n| Name | Value |\n|---|---:|\n| Perception | `+5` |\n| Claw | `2d6+3` |\n| Difficulty | `15` |\n\nNumeric values are stored as numbers. Valid dice formulas remain formula strings so the native presentation can recognize them as rolls. Arbitrary text that is neither a number nor a valid formula is rejected.\n\nWhen inserted, the Forge appends a pair to the current value. It does not replace existing pairs.\n\n### 6.4 Spells \u2014 Atlas-compatible groups\n\nThe editor organizes content into **groups**, each containing **Category / usage** lines and **Values**.\n\n- **Group name** is optional. Example: `Arcane spells`.\n- Each line has a label, such as `At will`, `3/day`, `1/day`, `Recharge 5\u20136`, `Circle 2`, or `Passive`.\n- **Values** accepts a comma-separated list.\n- You can add or remove groups and lines.\n- Empty lines are ignored when saving.\n- A line with no label receives the default `General`.\n\nForge serializes the value into the Atlas-compatible Groups shape: group headings are strings ending in `:`, and rows are single-key objects.\n\nSimplified example:\n\n```json\n[\n  "Arcane spells:",\n  { "At will": "Light, Mage Hand" },\n  { "3/day": "Shield, Misty Step" },\n  "Special abilities:",\n  { "Recharge 5\u20136": "Arcane Burst" }\n]\n```\n\nThe Compendium item\'s **Name** identifies the package in the library; the groups and lines above are the content actually inserted into the Field.\n\n## 7. Share a library between Fields\n\nA Compendium can be shared by two or more compatible Fields in the same Template.\n\n1. Open the **Compendium** tab.\n2. Select the Field that should reuse a library.\n3. Under **Compendium source**, choose another compatible Field.\n4. The selected Field now uses the source Field\'s library.\n\nThe source selector only lists other Fields in Collections with exactly the same native type. For example:\n\n- `entries` can share with `entries`.\n- `list` can share with `list`.\n- `pairs` can share with `pairs`.\n- `spells` can share with `spells`.\n- `entries` cannot share with `list`, `pairs`, or `spells`.\n\n### 7.1 What sharing means\n\nThe linked Field does not receive a copy of the library. It uses the effective library owned by the source Field.\n\nConsequences:\n\n- Adding an item from any linked Field adds it to the same library.\n- Editing an item changes the shared version.\n- Deleting an item removes it from the shared library.\n- Other linked Fields see those changes when they access the library.\n- Categories are shared too, because they belong to library items.\n\nThe link resolves to the effective library owner. If a Field already shares a library, another Field can use that same library without creating an independent chain. Circular references are rejected/discarded during normalization.\n\nChoosing **Own Compendium** removes the link and restores an independent library for that Field. It does not automatically copy shared items into the new private library.\n\n> [!warning] Edits and deletion are shared\n> If two Fields use the same library, do not edit or delete an item under the assumption that only the currently selected Field will be affected. The operation changes the shared library.\n\n## 8. Insert content into a statblock\n\nThe picker appears on compatible Fields when the statblock is in an editable context.\n\n1. Open a statblock created from the Template that contains the Compendium.\n2. Enter an editing mode permitted for that statblock.\n3. Locate the `entries`, `list`, `pairs`, or `spells` Field.\n4. Click **Compendium**.\n5. Search by name, category, or content if needed.\n6. Click **Add** on the desired item.\n\nThe popover includes:\n\n- Text search.\n- Category filter.\n- Item counts.\n- Category groups.\n- Ability preview for `entries` Fields.\n- Empty-library and no-match messages.\n\nThe button is hidden when the Field is not editable or its type is not supported.\n\n### 8.1 Insertion creates a copy\n\nForge deep-clones an item\'s value before appending it to the statblock. This protects the library: editing the statblock copy does not change the Template-owned item.\n\nExisting Field content is preserved. The new content is appended; it is not automatically merged with an existing item and does not replace the whole Field.\n\n### 8.2 Entries have special picker availability\n\nFor `entries` Fields, Forge tracks which library item produced a copy. If the same ability is already present and has not been modified, it becomes unavailable in the picker for Fields sharing that library. This check spans all Fields linked to the same library.\n\nThis helps prevent inserting the same ability multiple times by mistake across tabs or Fields representing one logical collection.\n\n- Removing the statblock copy makes the library item available again.\n- Editing the copy turns it into a statblock-specific ability; the source link is released and the library item can be inserted again.\n- The copy remains independent of the library after editing.\n\nEntries tracking controls picker availability; it is not live synchronization.\n\nFor `list`, `pairs`, and `spells`, the picker does not apply the same one-item-used rule. Depending on the use case, the same item can be inserted more than once.\n\n### 8.3 Custom content\n\nItems created directly in a statblock are not automatically added to the Compendium.\n\n- `list`, `pairs`, and `spells` show a **Custom** action to open the Field editor and add content for that statblock only.\n- `entries` uses the Field\'s own ability/entry editor to create a local ability.\n\nTo make an item reusable in other statblocks, open the Template Editor and add it in the **Compendium** tab.\n\n## 9. Edit and delete library items\n\nIn the Template Editor\'s Compendium tab, each card has **Edit** and **Delete** actions.\n\n### Edit\n\n1. Select the Field that owns the library or a Field linked to it.\n2. Click **Edit** on an item.\n3. Change the name, category, and type-specific values.\n4. Click **Save content**.\n\nThe item ID is preserved during editing. This keeps the item\'s identity for Entries tracking.\n\n**Items already copied into statblocks are not updated automatically.** Editing changes the library for future insertions. Each statblock keeps its own copied content.\n\n### Delete\n\n1. Click **Delete**.\n2. Confirm the operation.\n\nDeletion removes the item from the effective library. It does not remove copies already inserted into statblocks. Existing copies remain as local content.\n\n> [!warning] Back up before large changes\n> Editing or deleting an item in a shared library affects all linked Fields for future insertions. Back up the `.forgetemplate` before bulk operations.\n\n## 10. Field rename, deletion, and type changes\n\n### Rename the key\n\nThe editor preserves the Field\'s stable identity when its key is renamed. The library stays attached to the Field.\n\n### Change the label\n\nThe label is display text. Changing it does not create a new library or change the Compendium ID.\n\n### Delete the Field\n\nThe library owned by the deleted Field is also removed from the layout. Links that point directly to that Field are cleared. Before deleting a Field that owns a shared library, check the other Fields and back up the Template.\n\n### Change the Field type\n\nItems keep their original `fieldType`. The library view only shows items matching the Field\'s current type. A sharing link must also remain between Fields of the same type. Do not use a type change as a library-conversion method; create/configure a compatible Field and review its content.\n\n## 11. Relationship to other Forge features\n\n| Feature | Relationship to Compendium |\n|---|---|\n| **Collections category** | Defines which Field types can own a library. |\n| **Entries** | Uses the Compendium for structured abilities and Ability Parts. |\n| **Ability Parts** | Defines the fields shown and saved by the Entries form. |\n| **Counters inside Entries** | Per-ability Counter marks and maxima are included in the copied entry value. |\n| **Inline editing** | Edits the statblock copy; editing an Entry releases its library source link. |\n| **`.forgetemplate`** | Stores the library and source links in Forge metadata. |\n| **Atlas native mirror** | Maintains Template/Role compatibility but does not expose the Forge library as a native Atlas feature. |\n\nThe Compendium does not replace Template `lookups`. `lookups` are text substitution tables for Patterns; the Compendium is a library of complete items inserted into Collection Fields.\n\n## 12. Troubleshooting\n\n| Symptom | Likely cause | What to check |\n|---|---|---|\n| Compendium tab says there are no Fields | The Template has no `entries`, `list`, `pairs`, or `spells` Field. | Add a Field in the **Collections** category using one of these types. |\n| Library is empty | The Field has no items, its ID is missing/incompatible, or it is linked to another empty library. | Check the selected Field and **Compendium source**. Add an item or select **Own Compendium**. |\n| A Field is not offered as a source | The Fields are not the same native type or one is not a Collections Field. | Use two Fields with the same type (`entries`, `list`, `pairs`, or `spells`). |\n| An item cannot be saved | Empty name or invalid type-specific value. | Fill in the name and check the value format for that Field type. |\n| Pairs rejects a value | The value is neither numeric nor a recognized dice formula. | Use `+5`, `-2`, `12`, or a formula such as `2d8+3`. |\n| A Spells line does not appear | The line is empty or has no values. | Fill in **Values**. Empty lines are discarded when saving. |\n| Compendium button is missing | The Field is unsupported or the statblock is read-only. | Confirm the Collection type and edit permissions. |\n| An Entries item is missing from the picker | The ability is already in a Field linked to the same library. | Edit or remove the existing copy; editing detaches it from the source. |\n| A copy did not change after editing the library | The Compendium inserts independent copies. | Remove the old copy and insert the updated item, or update the local content manually. |\n| Editing an item affects another Collection | The Fields share the same library. | Check **Compendium source**; choose **Own Compendium** to separate the library. |\n| Library disappeared after deleting a Field | The library belonged to the removed Field. | Restore the Template from backup; deleting the owning Field removes its library. |\n| Library does not appear in native Atlas | The Compendium is Forge-only metadata. | Open/save the `.forgetemplate` copy in Forge; the `.atlastemplate` mirror does not expose this feature natively. |\n\n## 13. Recommended practices\n\n- Configure the Field and its Parts before entering library items.\n- Use short, descriptive, consistent names.\n- Use categories to separate actions, traits, reactions, equipment, or levels.\n- Share a library only when Fields truly represent the same catalog.\n- Never share Fields with different value formats.\n- Remember that edits/deletions in a shared library affect every linked Field.\n- Treat inserted items as local copies; Compendium updates do not update older statblocks.\n- Use **Custom** for statblock-specific exceptions and **Compendium** for reusable content.\n- Back up the `.forgetemplate` before deleting Fields or reorganizing libraries.\n- For Entries, check whether an ability already exists in a linked tab before inserting it again.\n\n## Related references\n\n- [[05 - Fields]] \u2014 Field types and the Collections category.\n- [[06 - Creating and Filling Statblocks]] \u2014 editing Values in a statblock.\n- [[04 - Creating and Editing Templates]] \u2014 creating, saving, and copying Templates.\n- [[26 - Checkboxes and Boolean References]] \u2014 choice fields that can complement abilities.\n- [[28 - Counters]] \u2014 Field Counters and resources; Counters in Ability Parts are configured per entry.\n- [[36 - Compendium]] \u2014 this reference.'
   }
 ];
 
@@ -46841,7 +48431,7 @@ var DEFAULT_PT_BR_DOCUMENTATION_FOLDER = "Statblock Forge/Documenta\xE7\xE3o";
 var FORGE_DOCUMENTATION_FILES = [
   {
     "name": "00 - \xCDndice.md",
-    "content": "---\ntitle: Statblock Forge \u2014 Documenta\xE7\xE3o\naliases:\n  - Documenta\xE7\xE3o do Statblock Forge\n  - Manual do Statblock Forge\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o\n  - \xEDndice\nstatus: revis\xE3o ampliada\nversao-forge: 0.9.7\n---\n\n# Statblock Forge \u2014 documenta\xE7\xE3o\n\nEste manual explica como criar Templates reutiliz\xE1veis, organizar statblocks no Canvas, configurar Fields, montar f\xF3rmulas e usar os recursos avan\xE7ados do **Statblock Forge for Atlas VTT**. As notas s\xE3o destinadas a um Vault do Obsidian e utilizam Markdown, frontmatter YAML, wikilinks e callouts.\n\n> [!info] Escopo desta edi\xE7\xE3o\n> A edi\xE7\xE3o acompanha o c\xF3digo do Forge **0.9.7**. Tamb\xE9m oferece a API versionada do Dice Roll Together para snapshots locais de personagens, resolu\xE7\xE3o de Fields num\xE9ricos, prepara\xE7\xE3o de Dice Formulas e commits de Rest recuper\xE1veis. Inclui as a\xE7\xF5es **Copy appearance** e **Paste appearance** no inspetor para copiar somente o modo e as configura\xE7\xF5es visuais de um bloco para outro durante a sess\xE3o do plugin, sem alterar conte\xFAdo ou layout. Tamb\xE9m inclui valida\xE7\xE3o de Dice Fields com o parser de rolagens, reconhecimento de express\xF5es completas em textos, hist\xF3rico de rolagens integrado ao Atlas e f\xF3rmulas din\xE2micas em Fields `dice`, incluindo c\xE1lculos aritm\xE9ticos dentro de modificadores como `kh`, `kl`, `dh`, `dl`, rerrolagens e explos\xF5es. O manual distribu\xEDdo pelo comando **Download documentation** cont\xE9m 37 notas no idioma escolhido: este \xEDndice e 36 notas de assunto, organizadas em seis partes. [[35 - Regras Post-Roll]] documenta o processamento de resultados de Dice Fields; [[36 - Compendium]] documenta as bibliotecas reutiliz\xE1veis dos Fields Collections.\n\n## Roteiro recomendado\n\nSe esta \xE9 sua primeira utiliza\xE7\xE3o, leia as notas na ordem. Se j\xE1 conhece o editor, use o \xEDndice por assunto.\n\n### Parte 1 \u2014 Fundamentos\n\n1. [[01 - Vis\xE3o geral]] \u2014 prop\xF3sito, arquitetura e limites do Forge.\n2. [[02 - Instala\xE7\xE3o e configura\xE7\xE3o]] \u2014 requisitos, instala\xE7\xE3o, pastas, idioma e prefer\xEAncias.\n3. [[03 - Conceitos fundamentais]] \u2014 distin\xE7\xE3o entre Template, Field, bloco, container, statblock e nota.\n4. [[04 - Criar e editar templates]] \u2014 cria\xE7\xE3o, associa\xE7\xE3o entre Fields e blocos, salvamento e recupera\xE7\xE3o.\n5. [[05 - Fields]] \u2014 cat\xE1logo de tipos de Field, formatos de valor e usos.\n6. [[06 - Criar e preencher statblocks]] \u2014 inst\xE2ncias, Samples e edi\xE7\xE3o de Values.\n\n### Parte 2 \u2014 Canvas e layout\n\n7. [[07 - Canvas e layout]] \u2014 vis\xE3o geral do editor visual.\n8. [[08 - Grid de 12 colunas]] \u2014 Grid configur\xE1vel, c\xE9lulas, encaixe e altura.\n9. [[09 - Redimensionar blocos]] \u2014 largura, altura e aloca\xE7\xE3o de espa\xE7o.\n10. [[10 - Containers: vis\xE3o geral]] \u2014 estrutura e regras de aninhamento.\n11. [[11 - Section]] \u2014 agrupamento de blocos em uma Grid interna.\n12. [[12 - Row]] \u2014 distribui\xE7\xE3o horizontal.\n13. [[13 - Tabs]] \u2014 organiza\xE7\xE3o em abas.\n14. [[14 - Dense Layout]] \u2014 encaixe compacto e posi\xE7\xF5es manuais.\n15. [[15 - Mover e reordenar blocos]] \u2014 arraste, inser\xE7\xE3o e ordem estrutural.\n\n### Parte 3 \u2014 Apar\xEAncia\n\n16. [[16 - Apar\xEAncia: vis\xE3o geral]] \u2014 n\xEDveis de personaliza\xE7\xE3o visual.\n17. [[17 - Temas prontos]] \u2014 presets inclu\xEDdos.\n18. [[18 - Criar e personalizar temas]] \u2014 paletas e temas reutiliz\xE1veis.\n19. [[19 - Moldura externa]] \u2014 contorno do statblock.\n20. [[20 - Moldura da arte do Token]] \u2014 moldura decorativa da arte no cabe\xE7alho.\n21. [[21 - Apar\xEAncia individual dos blocos]] \u2014 superf\xEDcie, texto, bordas e indicadores.\n22. [[22 - Fields de imagem e enquadramento]] \u2014 imagens do Vault e recorte no Template.\n23. [[23 - Enquadramento na ficha]] \u2014 zoom e reposicionamento durante o uso.\n24. [[24 - Biblioteca de estilos .forgestyle]] \u2014 importar e exportar temas e molduras.\n\n### Parte 4 \u2014 F\xF3rmulas e recursos avan\xE7ados\n\n25. [[25 - F\xF3rmulas em Number e Rating]] \u2014 express\xF5es num\xE9ricas, depend\xEAncias e refer\xEAncias.\n26. [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 op\xE7\xF5es booleanas como entradas de f\xF3rmula.\n27. [[27 - Dice Fields e Set Dice]] \u2014 f\xF3rmulas de dados, interpola\xE7\xE3o de Values e conjuntos de rolagem.\n28. [[28 - Counters]] \u2014 linhas, usos, recupera\xE7\xE3o e atribui\xE7\xE3o de Rest.\n29. [[29 - Conditions]] \u2014 Conditions nativas do Atlas, cat\xE1logo por cole\xE7\xE3o e estado por Token.\n30. [[30 - Rest: configura\xE7\xE3o e fluxo]] \u2014 bot\xF5es, escolhas e execu\xE7\xE3o de descanso.\n31. [[31 - Regras e f\xF3rmulas de Rest]] \u2014 alvos, opera\xE7\xF5es, f\xF3rmulas e gastos.\n32. [[32 - Escolhas e a\xE7\xF5es de Rest]] \u2014 etapas, a\xE7\xF5es e escolhas para aliados.\n33. [[33 - Permiss\xF5es dos jogadores]] \u2014 acesso `edit`, `read`, `hidden` e `Total Hidden`.\n34. [[34 - F\xF3rmulas em Tables]] \u2014 Row Formula, Column Formula, refer\xEAncias e agregados de c\xE9lulas.\n\n### Parte 5 \u2014 Rolagens e processamento p\xF3s-rolagem\n\n35. [[35 - Regras Post-Roll]] \u2014 pipeline de regras, grupos, express\xF5es seguras, outcomes, modificadores, classifica\xE7\xF5es visuais, limites e diagn\xF3stico.\n\n### Parte 6 \u2014 Collections e Compendium\n\n36. [[36 - Compendium]] \u2014 bibliotecas por Field, categorias, tipos compat\xEDveis, compartilhamento, inser\xE7\xE3o de c\xF3pias e diagn\xF3stico.\n\n## Refer\xEAncia r\xE1pida de f\xF3rmulas\n\nO Forge possui fam\xEDlias de f\xF3rmulas diferentes. Elas n\xE3o s\xE3o intercambi\xE1veis:\n\n| Fam\xEDlia | Onde \xE9 usada | Sintaxe e exemplo |\n|---|---|---|\n| **Number/Rating Formula** | Calcula o Value num\xE9rico de um Field Number/Rating. | [[25 - F\xF3rmulas em Number e Rating]]; aceita keys diretas, `@key` e `{key}`. Ex.: `floor(@strength / 2)`. |\n| **Dice Formula** | Configurada em um Field `dice`; constr\xF3i uma rolagem a partir dos Values da ficha. | [[27 - Dice Fields e Set Dice]]; usa o resolvedor de refer\xEAncias Number/Rating para Checkboxes, Selection, linhas e agregados de Counters, percentuais e estados cheio/vazio, Fields calculados, valores estruturados e c\xE9lulas de Tables, mantendo a sintaxe de rolagem e o requisito de inteiros. Ex.: `({cb_strength}*{strength})d{strength}kh{strength}`. |\n| **Rest formula** | Recupera\xE7\xE3o, gasto por unidade e regras `regain`. | [[31 - Regras e f\xF3rmulas de Rest]]; aceita `@field_key` e `{field_key}`. Ex.: `@level d4` ou `{level}d4`. |\n| **Scores column formula** | Calcula uma c\xE9lula derivada em uma tabela Scores. | [[05 - Fields]]; usa `value` para a c\xE9lula da linha atual e a sintaxe documentada para a coluna. |\n| **Table formulas** | Calcula cada c\xE9lula por linha e o resumo da coluna em uma Table. | [[34 - F\xF3rmulas em Tables]]; inclui **Row Formula** e **Column Formula**, com valores exibidos e refer\xEAncias num\xE9ricas compartilhadas. |\n| **Metric formula** | Calcula o valor de um slot Metric. | [[05 - Fields]] e [[25 - F\xF3rmulas em Number e Rating]]; \xE9 configura\xE7\xE3o do slot e n\xE3o substitui a f\xF3rmula do Field. |\n| **Post-Roll expression** | Define pertin\xEAncia de grupos por dado ou calcula entradas num\xE9ricas de regras ap\xF3s uma rolagem. | [[35 - Regras Post-Roll]]; inclui `die.*`, `fieldValue()`, `ruleResult()`, helpers de grupos e opera\xE7\xF5es l\xF3gicas/aritim\xE9ticas seguras. |\n\n> [!warning] N\xE3o misture sintaxes\n> `@key` e `{key}` s\xE3o formas alternativas de referenciar Fields em f\xF3rmulas Number/Rating, Dice Formula e Rest. F\xF3rmulas Number/Rating tamb\xE9m mant\xEAm a refer\xEAncia direta por key. `value` \xE9 a entrada do contexto de f\xF3rmulas Number/Rating, Scores ou Metric. Consulte a nota espec\xEDfica antes de copiar uma express\xE3o.\n> Em **Table formulas**, `value` sem delimitadores representa a c\xE9lula/entrada do contexto atual; `{value}` e `@value` fazem refer\xEAncia expl\xEDcita a um Field cuja key \xE9 `value`. Essa distin\xE7\xE3o evita confundir o valor da linha com um Field chamado `value`.\n\n## Como ler os exemplos\n\n- `@proficiency` e `{proficiency}` representam a mesma refer\xEAncia a um Field e podem ser misturados em f\xF3rmulas Dice e Rest.\n- Number/Rating tamb\xE9m aceita a key direta, como `strength`, al\xE9m de `@strength` e `{strength}`.\n- `value` em uma f\xF3rmula representa o valor do contexto em que aquela f\xF3rmula est\xE1 sendo avaliada; verifique a nota correspondente.\n- Uma express\xE3o mostrada como `2d8+3` pode ser o resultado resolvido de uma configura\xE7\xE3o armazenada como `{proficiency}d{might}+{level}`.\n- Um bloco controla a apresenta\xE7\xE3o. Um Field define o dado. A rela\xE7\xE3o entre ambos precisa ser configurada no layout.\n\n## Gloss\xE1rio r\xE1pido\n\n| Termo | Significado |\n|---|---|\n| **Template** | Modelo reutiliz\xE1vel que define Fields e layout. |\n| **Field** | Defini\xE7\xE3o de um dado, com `key`, `label`, `type` e op\xE7\xF5es espec\xEDficas. |\n| **Value** | Conte\xFAdo de um Field em uma ficha espec\xEDfica. |\n| **Bloco** | Elemento do layout que apresenta um Field ou conte\xFAdo est\xE1tico. |\n| **Container** | Bloco estrutural que organiza outros blocos, como Section, Row e Tabs. |\n| **Statblock** | Inst\xE2ncia preenchida de um Template. |\n| **Sample** | Values de exemplo armazenados no Template, usados na pr\xE9via e opcionalmente ao criar uma ficha. |\n| **Resource** | Valor rastreado que pode ser gasto e recuperado por regras de Rest ou pelo Atlas. |\n| **Counter** | Conjunto de linhas com m\xE1ximo, usos gastos e regras de recupera\xE7\xE3o. |\n| **Atlas Condition** | Estado definido na cole\xE7\xE3o e armazenado no Token; gerenciado pelo Atlas, n\xE3o pelo Forge. |\n\n## Escopo, vers\xE3o e idioma\n\n- Base: Statblock Forge **v0.5.13**.\n- Requisito m\xEDnimo declarado no manifesto: Obsidian **1.8.7**.\n- O plugin \xE9 marcado como desktop-only.\n- Os nomes dos controles aparecem em ingl\xEAs quando esse \xE9 o texto da interface; Portugu\xEAs (Brasil) est\xE1 dispon\xEDvel nas configura\xE7\xF5es.\n- O Forge \xE9 um plugin independente. A integra\xE7\xE3o com Atlas usa contratos e fluxos de compatibilidade; n\xE3o transforma o Forge no editor nativo do Atlas.\n\n## Baixar a documenta\xE7\xE3o para o Vault\n\n1. Abra **Settings \u2192 Community plugins \u2192 Statblock Forge**.\n2. Confira **Language**.\n3. Defina **Documentation folder** se quiser outro destino.\n4. Clique em **Download documentation**.\n5. Abra `00 - \xCDndice.md` na pasta criada.\n\n> [!important] Como a atualiza\xE7\xE3o das notas funciona\n> O comando cria somente arquivos que ainda n\xE3o existem. Ele preserva notas existentes no Vault e **n\xE3o as sobrescreve**. Para receber uma edi\xE7\xE3o revisada, escolha uma pasta de destino nova ou fa\xE7a backup e mova/renomeie as notas antigas antes de baixar novamente. Isso evita substituir anota\xE7\xF5es pessoais sem confirma\xE7\xE3o.\n\n## Refer\xEAncias t\xE9cnicas complementares\n\nO reposit\xF3rio do projeto tamb\xE9m cont\xE9m notas t\xE9cnicas em `docs/atlas-integration/` sobre contratos de integra\xE7\xE3o, rolagens sem cena, resolu\xE7\xE3o de Resources, serializa\xE7\xE3o e testes. Elas s\xE3o documenta\xE7\xE3o de engenharia do c\xF3digo-fonte e n\xE3o fazem parte das 34 notas entregues pelo comando **Download documentation**.\n\n## Conven\xE7\xF5es e recomenda\xE7\xF5es\n\n- Mantenha o conjunto de notas em uma pasta dedicada para que os wikilinks funcionem sem ajustes.\n- Ao adaptar exemplos, preserve as `key` dos Fields referenciados por f\xF3rmulas, blocos, regras Rest e Resources.\n- Antes de renomear ou remover Fields usados por f\xF3rmulas ou regras, verifique as depend\xEAncias.\n- Guarde c\xF3pias dos Templates e das notas de statblock antes de migra\xE7\xF5es ou altera\xE7\xF5es em lote.\n"
+    "content": "---\ntitle: Statblock Forge \u2014 Documenta\xE7\xE3o\naliases:\n  - Documenta\xE7\xE3o do Statblock Forge\n  - Manual do Statblock Forge\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o\n  - \xEDndice\nstatus: revis\xE3o ampliada\nversao-forge: 0.9.8\n---\n\n# Statblock Forge \u2014 documenta\xE7\xE3o\n\nEste manual explica como criar Templates reutiliz\xE1veis, organizar statblocks no Canvas, configurar Fields, montar f\xF3rmulas e usar os recursos avan\xE7ados do **Statblock Forge for Atlas VTT**. As notas s\xE3o destinadas a um Vault do Obsidian e utilizam Markdown, frontmatter YAML, wikilinks e callouts.\n\n> [!info] Escopo desta edi\xE7\xE3o\n> A edi\xE7\xE3o acompanha o c\xF3digo do Forge **0.9.8**. Tamb\xE9m oferece a API versionada do Dice Roll Together para snapshots locais de personagens, resolu\xE7\xE3o de Fields num\xE9ricos, prepara\xE7\xE3o de Dice Formulas e commits de Rest recuper\xE1veis. Inclui as a\xE7\xF5es **Copy appearance** e **Paste appearance** no inspetor para copiar somente o modo e as configura\xE7\xF5es visuais de um bloco para outro durante a sess\xE3o do plugin, sem alterar conte\xFAdo ou layout. Tamb\xE9m inclui valida\xE7\xE3o de Dice Fields com o parser de rolagens, reconhecimento de express\xF5es completas em textos, hist\xF3rico de rolagens integrado ao Atlas e f\xF3rmulas din\xE2micas em Fields `dice`, incluindo c\xE1lculos aritm\xE9ticos dentro de modificadores como `kh`, `kl`, `dh`, `dl`, rerrolagens e explos\xF5es. O manual distribu\xEDdo pelo comando **Download documentation** cont\xE9m 37 notas no idioma escolhido: este \xEDndice e 36 notas de assunto, organizadas em seis partes. [[35 - Regras Post-Roll]] documenta o processamento de resultados de Dice Fields; [[36 - Compendium]] documenta as bibliotecas reutiliz\xE1veis dos Fields Collections.\n\n## Roteiro recomendado\n\nSe esta \xE9 sua primeira utiliza\xE7\xE3o, leia as notas na ordem. Se j\xE1 conhece o editor, use o \xEDndice por assunto.\n\n### Parte 1 \u2014 Fundamentos\n\n1. [[01 - Vis\xE3o geral]] \u2014 prop\xF3sito, arquitetura e limites do Forge.\n2. [[02 - Instala\xE7\xE3o e configura\xE7\xE3o]] \u2014 requisitos, instala\xE7\xE3o, pastas, idioma e prefer\xEAncias.\n3. [[03 - Conceitos fundamentais]] \u2014 distin\xE7\xE3o entre Template, Field, bloco, container, statblock e nota.\n4. [[04 - Criar e editar templates]] \u2014 cria\xE7\xE3o, associa\xE7\xE3o entre Fields e blocos, salvamento e recupera\xE7\xE3o.\n5. [[05 - Fields]] \u2014 cat\xE1logo de tipos de Field, formatos de valor e usos.\n6. [[06 - Criar e preencher statblocks]] \u2014 inst\xE2ncias, Samples e edi\xE7\xE3o de Values.\n\n### Parte 2 \u2014 Canvas e layout\n\n7. [[07 - Canvas e layout]] \u2014 vis\xE3o geral do editor visual.\n8. [[08 - Grid de 12 colunas]] \u2014 Grid configur\xE1vel, c\xE9lulas, encaixe e altura.\n9. [[09 - Redimensionar blocos]] \u2014 largura, altura e aloca\xE7\xE3o de espa\xE7o.\n10. [[10 - Containers: vis\xE3o geral]] \u2014 estrutura e regras de aninhamento.\n11. [[11 - Section]] \u2014 agrupamento de blocos em uma Grid interna.\n12. [[12 - Row]] \u2014 distribui\xE7\xE3o horizontal.\n13. [[13 - Tabs]] \u2014 organiza\xE7\xE3o em abas.\n14. [[14 - Dense Layout]] \u2014 encaixe compacto e posi\xE7\xF5es manuais.\n15. [[15 - Mover e reordenar blocos]] \u2014 arraste, inser\xE7\xE3o e ordem estrutural.\n\n### Parte 3 \u2014 Apar\xEAncia\n\n16. [[16 - Apar\xEAncia: vis\xE3o geral]] \u2014 n\xEDveis de personaliza\xE7\xE3o visual.\n17. [[17 - Temas prontos]] \u2014 presets inclu\xEDdos.\n18. [[18 - Criar e personalizar temas]] \u2014 paletas e temas reutiliz\xE1veis.\n19. [[19 - Moldura externa]] \u2014 contorno do statblock.\n20. [[20 - Moldura da arte do Token]] \u2014 moldura decorativa da arte no cabe\xE7alho.\n21. [[21 - Apar\xEAncia individual dos blocos]] \u2014 superf\xEDcie, texto, bordas e indicadores.\n22. [[22 - Fields de imagem e enquadramento]] \u2014 imagens do Vault e recorte no Template.\n23. [[23 - Enquadramento na ficha]] \u2014 zoom e reposicionamento durante o uso.\n24. [[24 - Biblioteca de estilos .forgestyle]] \u2014 importar e exportar temas e molduras.\n\n### Parte 4 \u2014 F\xF3rmulas e recursos avan\xE7ados\n\n25. [[25 - F\xF3rmulas em Number e Rating]] \u2014 express\xF5es num\xE9ricas, depend\xEAncias e refer\xEAncias.\n26. [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 op\xE7\xF5es booleanas como entradas de f\xF3rmula.\n27. [[27 - Dice Fields e Set Dice]] \u2014 f\xF3rmulas de dados, interpola\xE7\xE3o de Values e conjuntos de rolagem.\n28. [[28 - Counters]] \u2014 linhas, usos, recupera\xE7\xE3o e atribui\xE7\xE3o de Rest.\n29. [[29 - Conditions]] \u2014 Conditions nativas do Atlas, cat\xE1logo por cole\xE7\xE3o e estado por Token.\n30. [[30 - Rest: configura\xE7\xE3o e fluxo]] \u2014 bot\xF5es, escolhas e execu\xE7\xE3o de descanso.\n31. [[31 - Regras e f\xF3rmulas de Rest]] \u2014 alvos, opera\xE7\xF5es, f\xF3rmulas e gastos.\n32. [[32 - Escolhas e a\xE7\xF5es de Rest]] \u2014 etapas, a\xE7\xF5es e escolhas para aliados.\n33. [[33 - Permiss\xF5es dos jogadores]] \u2014 acesso `edit`, `read`, `hidden` e `Total Hidden`.\n34. [[34 - F\xF3rmulas em Tables]] \u2014 Row Formula, Column Formula, refer\xEAncias e agregados de c\xE9lulas.\n\n### Parte 5 \u2014 Rolagens e processamento p\xF3s-rolagem\n\n35. [[35 - Regras Post-Roll]] \u2014 pipeline de regras, grupos, express\xF5es seguras, outcomes, modificadores, classifica\xE7\xF5es visuais, limites e diagn\xF3stico.\n\n### Parte 6 \u2014 Collections e Compendium\n\n36. [[36 - Compendium]] \u2014 bibliotecas por Field, categorias, tipos compat\xEDveis, compartilhamento, inser\xE7\xE3o de c\xF3pias e diagn\xF3stico.\n\n## Refer\xEAncia r\xE1pida de f\xF3rmulas\n\nO Forge possui fam\xEDlias de f\xF3rmulas diferentes. Elas n\xE3o s\xE3o intercambi\xE1veis:\n\n| Fam\xEDlia | Onde \xE9 usada | Sintaxe e exemplo |\n|---|---|---|\n| **Number/Rating Formula** | Calcula o Value num\xE9rico de um Field Number/Rating. | [[25 - F\xF3rmulas em Number e Rating]]; aceita keys diretas, `@key` e `{key}`. Ex.: `floor(@strength / 2)`. |\n| **Dice Formula** | Configurada em um Field `dice`; constr\xF3i uma rolagem a partir dos Values da ficha. | [[27 - Dice Fields e Set Dice]]; usa o resolvedor de refer\xEAncias Number/Rating para Checkboxes, Selection, linhas e agregados de Counters, percentuais e estados cheio/vazio, Fields calculados, valores estruturados e c\xE9lulas de Tables, mantendo a sintaxe de rolagem e o requisito de inteiros. Ex.: `({cb_strength}*{strength})d{strength}kh{strength}`. |\n| **Rest formula** | Recupera\xE7\xE3o, gasto por unidade e regras `regain`. | [[31 - Regras e f\xF3rmulas de Rest]]; aceita `@field_key` e `{field_key}`. Ex.: `@level d4` ou `{level}d4`. |\n| **Scores column formula** | Calcula uma c\xE9lula derivada em uma tabela Scores. | [[05 - Fields]]; usa `value` para a c\xE9lula da linha atual e a sintaxe documentada para a coluna. |\n| **Table formulas** | Calcula cada c\xE9lula por linha e o resumo da coluna em uma Table. | [[34 - F\xF3rmulas em Tables]]; inclui **Row Formula** e **Column Formula**, com valores exibidos e refer\xEAncias num\xE9ricas compartilhadas. |\n| **Metric formula** | Calcula o valor de um slot Metric. | [[05 - Fields]] e [[25 - F\xF3rmulas em Number e Rating]]; \xE9 configura\xE7\xE3o do slot e n\xE3o substitui a f\xF3rmula do Field. |\n| **Post-Roll expression** | Define pertin\xEAncia de grupos por dado ou calcula entradas num\xE9ricas de regras ap\xF3s uma rolagem. | [[35 - Regras Post-Roll]]; inclui `die.*`, `fieldValue()`, `ruleResult()`, helpers de grupos e opera\xE7\xF5es l\xF3gicas/aritim\xE9ticas seguras. |\n\n> [!warning] N\xE3o misture sintaxes\n> `@key` e `{key}` s\xE3o formas alternativas de referenciar Fields em f\xF3rmulas Number/Rating, Dice Formula e Rest. F\xF3rmulas Number/Rating tamb\xE9m mant\xEAm a refer\xEAncia direta por key. `value` \xE9 a entrada do contexto de f\xF3rmulas Number/Rating, Scores ou Metric. Consulte a nota espec\xEDfica antes de copiar uma express\xE3o.\n> Em **Table formulas**, `value` sem delimitadores representa a c\xE9lula/entrada do contexto atual; `{value}` e `@value` fazem refer\xEAncia expl\xEDcita a um Field cuja key \xE9 `value`. Essa distin\xE7\xE3o evita confundir o valor da linha com um Field chamado `value`.\n\n## Como ler os exemplos\n\n- `@proficiency` e `{proficiency}` representam a mesma refer\xEAncia a um Field e podem ser misturados em f\xF3rmulas Dice e Rest.\n- Number/Rating tamb\xE9m aceita a key direta, como `strength`, al\xE9m de `@strength` e `{strength}`.\n- `value` em uma f\xF3rmula representa o valor do contexto em que aquela f\xF3rmula est\xE1 sendo avaliada; verifique a nota correspondente.\n- Uma express\xE3o mostrada como `2d8+3` pode ser o resultado resolvido de uma configura\xE7\xE3o armazenada como `{proficiency}d{might}+{level}`.\n- Um bloco controla a apresenta\xE7\xE3o. Um Field define o dado. A rela\xE7\xE3o entre ambos precisa ser configurada no layout.\n\n## Gloss\xE1rio r\xE1pido\n\n| Termo | Significado |\n|---|---|\n| **Template** | Modelo reutiliz\xE1vel que define Fields e layout. |\n| **Field** | Defini\xE7\xE3o de um dado, com `key`, `label`, `type` e op\xE7\xF5es espec\xEDficas. |\n| **Value** | Conte\xFAdo de um Field em uma ficha espec\xEDfica. |\n| **Bloco** | Elemento do layout que apresenta um Field ou conte\xFAdo est\xE1tico. |\n| **Container** | Bloco estrutural que organiza outros blocos, como Section, Row e Tabs. |\n| **Statblock** | Inst\xE2ncia preenchida de um Template. |\n| **Sample** | Values de exemplo armazenados no Template, usados na pr\xE9via e opcionalmente ao criar uma ficha. |\n| **Resource** | Valor rastreado que pode ser gasto e recuperado por regras de Rest ou pelo Atlas. |\n| **Counter** | Conjunto de linhas com m\xE1ximo, usos gastos e regras de recupera\xE7\xE3o. |\n| **Atlas Condition** | Estado definido na cole\xE7\xE3o e armazenado no Token; gerenciado pelo Atlas, n\xE3o pelo Forge. |\n\n## Escopo, vers\xE3o e idioma\n\n- Base: Statblock Forge **v0.9.8**.\n- Requisito m\xEDnimo declarado no manifesto: Obsidian **1.8.7**.\n- O plugin \xE9 marcado como desktop-only.\n- Os nomes dos controles aparecem em ingl\xEAs quando esse \xE9 o texto da interface; Portugu\xEAs (Brasil) est\xE1 dispon\xEDvel nas configura\xE7\xF5es.\n- O Forge \xE9 um plugin independente. A integra\xE7\xE3o com Atlas usa contratos e fluxos de compatibilidade; n\xE3o transforma o Forge no editor nativo do Atlas.\n\n## Baixar a documenta\xE7\xE3o para o Vault\n\n1. Abra **Settings \u2192 Community plugins \u2192 Statblock Forge**.\n2. Confira **Language**.\n3. Defina **Documentation folder** se quiser outro destino.\n4. Clique em **Download documentation**.\n5. Abra `00 - \xCDndice.md` na pasta criada.\n\n> [!important] Como a atualiza\xE7\xE3o das notas funciona\n> O comando cria somente arquivos que ainda n\xE3o existem. Ele preserva notas existentes no Vault e **n\xE3o as sobrescreve**. Para receber uma edi\xE7\xE3o revisada, escolha uma pasta de destino nova ou fa\xE7a backup e mova/renomeie as notas antigas antes de baixar novamente. Isso evita substituir anota\xE7\xF5es pessoais sem confirma\xE7\xE3o.\n\n## Refer\xEAncias t\xE9cnicas complementares\n\nO reposit\xF3rio do projeto tamb\xE9m cont\xE9m notas t\xE9cnicas em `docs/atlas-integration/` sobre contratos de integra\xE7\xE3o, rolagens sem cena, resolu\xE7\xE3o de Resources, serializa\xE7\xE3o e testes. Elas s\xE3o documenta\xE7\xE3o de engenharia do c\xF3digo-fonte e n\xE3o fazem parte das 34 notas entregues pelo comando **Download documentation**.\n\n## Conven\xE7\xF5es e recomenda\xE7\xF5es\n\n- Mantenha o conjunto de notas em uma pasta dedicada para que os wikilinks funcionem sem ajustes.\n- Ao adaptar exemplos, preserve as `key` dos Fields referenciados por f\xF3rmulas, blocos, regras Rest e Resources.\n- Antes de renomear ou remover Fields usados por f\xF3rmulas ou regras, verifique as depend\xEAncias.\n- Guarde c\xF3pias dos Templates e das notas de statblock antes de migra\xE7\xF5es ou altera\xE7\xF5es em lote.\n"
   },
   {
     "name": "01 - Vis\xE3o geral.md",
@@ -46981,11 +48571,11 @@ var FORGE_DOCUMENTATION_FILES = [
   },
   {
     "name": "35 - Regras Post-Roll.md",
-    "content": '---\ntitle: Statblock Forge \u2014 Regras Post-Roll\naliases:\n  - Post-Roll Rules\n  - Regras p\xF3s-rolagem\n  - Dice Post-Roll\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o/rolagens\n  - documenta\xE7\xE3o/recursos-avan\xE7ados\npart: 5\nversao-forge: 0.9.7\n---\n\n# Regras Post-Roll\n\nAs **Post-Roll Rules** s\xE3o um sistema de processamento aplicado ao resultado de um **Dice Field** depois que a f\xF3rmula de dados j\xE1 foi resolvida e rolada. Elas permitem contar sucessos, subtrair falhas, localizar pares e combina\xE7\xF5es, detectar sequ\xEAncias, classificar resultados individuais, aplicar modificadores e criar subconjuntos reutiliz\xE1veis de dados.\n\n> [!important] O que Post-Roll n\xE3o faz\n> Post-Roll n\xE3o altera a f\xF3rmula original, n\xE3o rola dados novamente e n\xE3o modifica automaticamente os Values de Fields da ficha. Ele interpreta o resultado j\xE1 produzido. A \xFAnica altera\xE7\xE3o persistente direta feita por uma regra \xE9 na configura\xE7\xE3o do Template quando voc\xEA edita e salva as regras; os resultados de uma rolagem s\xE3o dados daquela rolagem.\n\n## 1. Onde configurar\n\n1. Abra o Template no editor do Statblock Forge.\n2. Abra a defini\xE7\xE3o do Field do tipo **Dice** que dever\xE1 processar o resultado.\n3. Localize a se\xE7\xE3o **Post-Roll Rules**.\n4. Adicione uma ou mais regras, configure seus par\xE2metros e, quando necess\xE1rio, crie grupos nomeados.\n5. Salve o Template e teste a rolagem em um statblock criado a partir dele.\n\nAs regras pertencem ao **Dice Field**, n\xE3o ao bloco visual que o apresenta. Dois Dice Fields do mesmo Template podem ter regras completamente diferentes. Uma rolagem feita por outro Dice Field n\xE3o herda as regras deste Field.\n\nAs regras e grupos s\xE3o armazenados diretamente na defini\xE7\xE3o do Field:\n\n```json\n{\n  "key": "attack_roll",\n  "label": "Attack",\n  "type": "dice",\n  "diceFormula": "2d10",\n  "postRollGroups": [],\n  "postRollRules": []\n}\n```\n\n`key` identifica o Field dentro do Template. `label` \xE9 o texto exibido na interface. Os IDs internos das regras e dos grupos s\xE3o outra coisa: s\xE3o identificadores est\xE1veis usados nas depend\xEAncias e express\xF5es.\n\n## 2. Modelo mental: um pipeline ordenado\n\nO Forge avalia as regras de cima para baixo. Cada regra recebe os dados que continuam dispon\xEDveis naquele ponto, calcula seu pr\xF3prio resultado e disponibiliza esse resultado para as regras seguintes.\n\n```text\nF\xF3rmula do Dice Field\n        \u2193\nResultado original da rolagem\n        \u2193\nRemo\xE7\xE3o de dados ineleg\xEDveis\n        \u2193\nRegra 1 \u2500\u2500 resultado, sele\xE7\xE3o, grupos e rastros\n        \u2193       \u2514\u2500\u2500 pode consumir dados\nRegra 2 \u2500\u2500 pode consultar a Regra 1\n        \u2193       \u2514\u2500\u2500 pode consumir dados\nRegra 3 \u2500\u2500 pode consultar as Regras 1 e 2\n        \u2193\nModificadores de resultados anteriores\n        \u2193\nTotal l\xEDquido e apresenta\xE7\xE3o\n```\n\n### 2.1 Dados eleg\xEDveis\n\nAntes da primeira regra, o Forge considera eleg\xEDveis os dados que:\n\n- possuem um valor num\xE9rico finito;\n- n\xE3o foram marcados como rerrolados (`rerolled`);\n- n\xE3o foram descartados (`dropped`);\n- n\xE3o s\xE3o dados negativos (`negative`).\n\nDados ineleg\xEDveis n\xE3o entram no pipeline normal de Post-Roll. Os \xEDndices internos continuam apontando para a posi\xE7\xE3o original do dado na rolagem completa. Por isso, os \xEDndices podem ter lacunas quando alguns dados foram descartados ou rerrolados.\n\n### 2.2 Ordem das regras e depend\xEAncias\n\nA ordem do array `postRollRules` \xE9 significativa:\n\n- Uma regra pode consultar somente regras que aparecem **antes** dela.\n- Uma regra n\xE3o pode consultar uma regra posterior nem a si pr\xF3pria.\n- Um `result-modifier` s\xF3 pode apontar para uma regra anterior que n\xE3o seja outro `result-modifier`.\n- As refer\xEAncias s\xE3o feitas pelo **ID da regra**, nunca pelo nome ou pela posi\xE7\xE3o visual.\n\nUse os controles de copiar ID do editor para inserir a refer\xEAncia correta. Renomear o nome de exibi\xE7\xE3o de um grupo n\xE3o quebra uma express\xE3o que referencia seu ID. Alterar o ID, por\xE9m, exige atualizar todas as refer\xEAncias.\n\n### 2.3 Consumo de dados (`Consume dice`)\n\nUma regra que tenha **Consume dice** ativado remove os dados que ela selecionou do conjunto dispon\xEDvel antes da pr\xF3xima regra.\n\n- Desativado: a regra calcula seu resultado, mas os dados continuam dispon\xEDveis.\n- Ativado: os dados selecionados s\xE3o retirados do pipeline e n\xE3o poder\xE3o ser selecionados por regras posteriores.\n\nO consumo \xE9 global ao pipeline, n\xE3o apenas ao grupo. Se um dado for consumido, ele deixa de estar dispon\xEDvel para qualquer grupo ou regra posterior, mesmo se pertencer a v\xE1rios grupos.\n\n> [!warning] Consumo altera o que as regras seguintes conseguem ver\n> Se uma regra de sucessos consumir todos os dados que atingiram um limiar, uma regra posterior de cr\xEDticos, pares ou sequ\xEAncias n\xE3o poder\xE1 analisar esses mesmos dados. Para regras puramente anal\xEDticas ou visuais, normalmente deixe **Consume dice** desativado.\n\n### 2.4 Como o total \xE9 calculado\n\nCada regra produz um valor num\xE9rico `successes`. Regras de contagem e agrupamento normalmente somam valores positivos; regras de cancelamento e classifica\xE7\xE3o podem produzir penalidades. O total intermedi\xE1rio \xE9 a soma assinada dos resultados. O total exibido como sucessos \xE9 limitado a zero no final:\n\n```text\nnetSuccesses = soma dos resultados das regras\nsuccesses    = max(0, netSuccesses)\n```\n\nPortanto, o total l\xEDquido pode ser negativo, mas o total final de sucessos n\xE3o fica abaixo de zero. Um `result-modifier` altera o resultado da regra-alvo; a diferen\xE7a entre o valor anterior e o novo valor \xE9 registrada na etapa do modificador.\n\n## 3. Controles comuns das regras\n\nNem todos os tipos de regra exibem todos os controles, mas os campos abaixo s\xE3o compartilhados quando fazem sentido.\n\n| Controle | Significado |\n|---|---|\n| **Rule ID** | Identificador t\xE9cnico, \xFAnico no Dice Field, usado por f\xF3rmulas, grupos e modificadores. N\xE3o \xE9 o nome que aparece no resumo. |\n| **Rule type** | Mec\xE2nica executada: contagem, cancelamento, conjuntos, combina\xE7\xF5es, total, extremos, sequ\xEAncia, outcomes ou modificador. |\n| **Consume dice** | Remove os dados selecionados do conjunto dispon\xEDvel para as regras seguintes. |\n| **Dice group** | Restringe a regra aos membros do grupo nomeado. Sem essa configura\xE7\xE3o, a regra examina todo o conjunto dispon\xEDvel. |\n| **Die filter** | Aplica filtros adicionais \xE0 regra. Quando tamb\xE9m h\xE1 um grupo, os filtros s\xE3o combinados por interse\xE7\xE3o. |\n| **Visual classification** | Define um r\xF3tulo e uma cor pr\xF3prios para os dados selecionados por essa regra. N\xE3o altera o total num\xE9rico. |\n\nO editor limita cada Dice Field a **12 regras** e **8 grupos nomeados**. IDs de regra e grupo aceitam de 1 a 40 caracteres entre letras, n\xFAmeros, `_` e `-`. Os IDs precisam ser \xFAnicos dentro de suas respectivas cole\xE7\xF5es.\n\n### 3.1 Filtros de dados\n\nFiltros podem restringir os dados pela identidade do dado ou pelo resultado:\n\n| Propriedade | Efeito |\n|---|---|\n| **Minimum value** | Inclui resultados maiores ou iguais ao m\xEDnimo. |\n| **Maximum value** | Inclui resultados menores ou iguais ao m\xE1ximo. |\n| **Die sides** | Inclui dados cuja quantidade de faces (`RolledDie.max`) esteja na lista. Ex.: `6`, `8`, `10`, `20`, `100`. |\n| **Die names** | Inclui dados cujo nome ou nota\xE7\xE3o coincida exatamente, sem diferenciar mai\xFAsculas/min\xFAsculas. Ex.: `d10`. |\n| **Die labels** | Inclui dados cujo label coincida exatamente, sem diferenciar mai\xFAsculas/min\xFAsculas. Labels s\xE3o comuns em pools que distinguem categorias de dados. |\n\nOs limites de valor s\xE3o inteiros entre `-100000` e `100000`; m\xEDnimo n\xE3o pode ser maior que m\xE1ximo. Cada lista de faces, nomes ou labels aceita at\xE9 16 entradas \xFAnicas. Nomes e labels t\xEAm limite de 40 caracteres por entrada.\n\nOs filtros de grupo e de regra s\xE3o cumulativos. Por exemplo, se um grupo cont\xE9m dados rotulados `fire` e `ice`, e a regra restringe `Die labels` a `fire`, somente os dados `fire` daquele grupo entram na regra.\n\n## 4. Tipos de regra\n\n### 4.1 Count successes (`success-count`) \u2014 contar sucessos\n\nTesta cada dado contra uma condi\xE7\xE3o e soma uma quantidade configur\xE1vel para cada dado aprovado.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **When** | Condi\xE7\xE3o aplicada ao valor de cada dado. |\n| **Successes per die** | Quantidade somada por dado que satisfaz a condi\xE7\xE3o. Aceita valores de `1` a `1000` ou uma entrada num\xE9rica din\xE2mica. |\n\nExemplo: um pool de d10 onde cada resultado igual ou superior a 7 vale um sucesso:\n\n```json\n{\n  "id": "successes",\n  "type": "success-count",\n  "consumeDice": false,\n  "when": { "operator": ">=", "value": 7 },\n  "successesPerDie": 1\n}\n```\n\nSe tr\xEAs dados satisfizerem a condi\xE7\xE3o, a regra retorna `3`. O campo `selectedDiceIndices` cont\xE9m os tr\xEAs dados e o `dieTrace` marca cada um como `matched` ou `not-matched`.\n\n### 4.2 Successes and failures (`cancel-successes`) \u2014 sucessos com cancelamento de falhas\n\nConta sucessos e falhas separadamente e calcula um resultado l\xEDquido:\n\n```text\n(success dice \xD7 successesPerSuccess)\n\u2212 (failure dice \xD7 cancelsPerFailure)\n```\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Success when** | Condi\xE7\xE3o para um dado entrar na contagem de sucessos. |\n| **Failure when** | Condi\xE7\xE3o para um dado cancelar sucessos. |\n| **Successes per success** | Peso de cada sucesso. |\n| **Cancels per failure** | Quantidade cancelada por cada falha. |\n\nAs duas condi\xE7\xF5es s\xE3o avaliadas independentemente. Um mesmo dado pode satisfazer ambas e contar dos dois lados. Nesse caso, o rastreamento individual registra `success-and-failure`. O dado f\xEDsico \xE9 selecionado uma vez e, se `consumeDice` estiver ativo, \xE9 consumido uma vez.\n\nExemplo: cada resultado `>= 6` vale `1`; cada `1` cancela `1`:\n\n```json\n{\n  "id": "success-cancel",\n  "type": "cancel-successes",\n  "consumeDice": false,\n  "successWhen": { "operator": ">=", "value": 6 },\n  "failureWhen": { "operator": "=", "value": 1 },\n  "successesPerSuccess": 1,\n  "cancelsPerFailure": 1\n}\n```\n\n### 4.3 Matching sets (`matching-sets`) \u2014 conjuntos de resultados iguais\n\nAgrupa dados que mostram exatamente o mesmo valor. \xC9 a regra usada para pares, trincas e conjuntos maiores.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Dice per set (`matchSize`)** | Quantos dados iguais formam um conjunto. Inteiro de `2` a `20`. |\n| **Matching face (`face`)** | Um valor espec\xEDfico a ser agrupado. `null` significa qualquer resultado repetido. |\n| **Successes per set** | Valor somado por conjunto completo. |\n| **Selection** | Ao escolher entre dados iguais, usa os primeiros ou os \xFAltimos da ordem original da rolagem. |\n| **Maximum groups** | Limita quantos conjuntos completos s\xE3o contabilizados. Omitido significa todos. |\n| **Group order** | Decide quais conjuntos recebem prioridade quando existe um limite. |\n\nExemplo de pares de qualquer valor:\n\n```json\n{\n  "id": "pairs",\n  "type": "matching-sets",\n  "consumeDice": false,\n  "matchSize": 2,\n  "face": null,\n  "successesPerSet": 1,\n  "selection": "first-rolled"\n}\n```\n\nSe os resultados forem `4, 4, 4, 9, 9`, a regra encontra um par de `4` e um par de `9`; o terceiro `4` fica sem par. Os conjuntos s\xE3o disjuntos: um dado n\xE3o pertence a dois conjuntos criados por esta mesma regra.\n\n`face: 10` restringe o agrupamento aos dados que mostram `10`. `face: null` considera todas as faces iguais, mesmo que venham de dados com quantidades de faces diferentes; use **Die sides** se quiser separar d6 de d10, por exemplo.\n\n`selection` escolhe quais c\xF3pias do mesmo valor s\xE3o usadas: `first-rolled` (padr\xE3o) ou `last-rolled`. `groupOrder` controla a ordem dos conjuntos completos: `first-rolled`, `last-rolled`, `highest-value` ou `lowest-value`. Se `maxGroups` for menor que o n\xFAmero encontrado, somente os primeiros conjuntos nessa ordem recebem pontua\xE7\xE3o e sele\xE7\xE3o.\n\n### 4.4 Dice combinations by sum (`sum-combination`) \u2014 combina\xE7\xF5es que atingem uma soma\n\nProcura subconjuntos **sem sobreposi\xE7\xE3o** cuja soma seja exatamente o alvo. \xC9 \xFAtil quando um grupo \xE9 definido por soma, n\xE3o por faces iguais ou sequ\xEAncia.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Target sum** | Soma exata exigida para cada combina\xE7\xE3o. Inteiro de `1` a `100000`. |\n| **Successes per group** | Valor concedido por combina\xE7\xE3o encontrada. |\n| **Selection** | Objetivo para escolher entre v\xE1rias solu\xE7\xF5es: `max-groups`, `fewest-dice`, `most-dice`, `highest-values` ou `lowest-values`. |\n| **Maximum groups** | Limita o n\xFAmero de combina\xE7\xF5es pontuadas. |\n| **Group order** | Ordena os grupos encontrados para aplicar o limite. |\n| **Search budget** | N\xFAmero m\xE1ximo de n\xF3s explorados pela busca combinat\xF3ria. De `100` a `500000`; padr\xE3o `50000`. |\n\nSomente dados com valor positivo e menor ou igual ao alvo podem participar. Dados de valor zero, negativos ou acima do alvo s\xE3o ignorados nesta regra, mesmo que sejam eleg\xEDveis em outras regras.\n\n`max-groups` procura maximizar a quantidade de combina\xE7\xF5es. As demais op\xE7\xF5es funcionam como crit\xE9rios de desempate quando a quantidade de grupos \xE9 igual: usar menos dados, usar mais dados, preferir valores altos ou preferir valores baixos. O resultado cont\xE9m grupos sem sobreposi\xE7\xE3o.\n\nA busca tem or\xE7amento para evitar que pools grandes bloqueiem a interface. Se o limite for atingido antes de provar que a solu\xE7\xE3o \xE9 \xF3tima, o Forge retorna a melhor solu\xE7\xE3o encontrada at\xE9 aquele momento e marca `searchStats.optimal` como `false`. O Roll Log pode indicar que a busca n\xE3o foi \xF3tima. Aumentar o or\xE7amento pode melhorar a busca, mas tamb\xE9m aumenta o custo de processamento.\n\n### 4.5 Total sum / raises (`total-threshold`) \u2014 total e etapas\n\nSoma todos os dados que passaram pelos filtros e concede pontos por limiar e etapas adicionais.\n\n```text\nse total < target:\n    resultado = 0\nsen\xE3o:\n    etapas = 1 + floor((total - target) / step)\n    resultado = etapas \xD7 successesPerStep\n```\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Initial threshold (`target`)** | Total m\xEDnimo para alcan\xE7ar a primeira etapa. Aceita `0` a `100000`. |\n| **Raise step (`step`)** | Intervalo para cada etapa adicional. Deve ser maior que zero. |\n| **Successes per step** | Pontos concedidos por etapa completa. |\n\nExemplo: `target = 10`, `step = 4`, `successesPerStep = 1`:\n\n| Soma dos dados | Resultado |\n|---:|---:|\n| 9 | 0 |\n| 10 | 1 |\n| 13 | 1 |\n| 14 | 2 |\n| 18 | 3 |\n\nTodos os dados considerados contribuem para a soma. O grupo l\xF3gico da regra registra esses dados mesmo quando o total n\xE3o atinge o limiar; entretanto, `selectedDiceIndices` s\xF3 cont\xE9m dados quando pelo menos uma etapa foi atingida. Isso \xE9 intencional: contribuir para uma soma e ser selecionado como sucesso s\xE3o conceitos diferentes.\n\n### 4.6 Highest or lowest die (`highest-lowest`) \u2014 maior ou menor resultado\n\nEscolhe um \xFAnico dado \u2014 o maior ou o menor entre os dados dispon\xEDveis ap\xF3s os filtros \u2014 e testa esse resultado contra uma condi\xE7\xE3o.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Pick** | `highest` ou `lowest`. |\n| **When** | Condi\xE7\xE3o aplicada somente ao dado escolhido. |\n| **Successes** | Pontua\xE7\xE3o concedida se o dado escolhido satisfizer a condi\xE7\xE3o. |\n\nSe houver empate, o primeiro dado encontrado na ordem original vence, pois o desempate usa compara\xE7\xE3o estrita. Se a condi\xE7\xE3o falhar, a regra n\xE3o seleciona nenhum dado e concede zero. Se passar, seleciona apenas o dado escolhido.\n\n### 4.7 Number sequences (`sequence`) \u2014 sequ\xEAncias num\xE9ricas\n\nLocaliza grupos disjuntos de resultados inteiros consecutivos, em ordem crescente ou decrescente.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Sequence length** | Quantos valores consecutivos formam a sequ\xEAncia. Inteiro de `2` a `20`. |\n| **Direction** | `ascending` ou `descending`. |\n| **Successes per sequence** | Pontos concedidos por sequ\xEAncia completa. |\n| **Selection** | Escolhe a primeira ou a \xFAltima ocorr\xEAncia rolada de um valor duplicado. |\n| **Maximum groups** | Limita a quantidade de sequ\xEAncias pontuadas. |\n| **Group order** | Ordena as sequ\xEAncias antes de aplicar o limite. |\n\nUma sequ\xEAncia ascendente de comprimento `3` exige `n`, `n+1` e `n+2`. Os dados precisam existir para cada valor; n\xE3o basta que a soma ou a diferen\xE7a entre extremos seja adequada. Uma sequ\xEAncia usa no m\xE1ximo um dado de cada valor exigido e os grupos encontrados n\xE3o se sobrep\xF5em.\n\n`selection` decide qual dado \xE9 usado quando existem duplicatas de um mesmo valor. `groupOrder` ordena as sequ\xEAncias encontradas para aplicar `maxGroups`.\n\n### 4.8 Critical successes and failures (`critical-outcomes`) \u2014 bandas de outcome\n\nClassifica cada dado em uma de quatro categorias ou como neutro:\n\n- `critical-success`\n- `success`\n- `failure`\n- `critical-failure`\n- `neutral` (quando nenhuma condi\xE7\xE3o corresponde)\n\nCada categoria tem uma condi\xE7\xE3o e um peso:\n\n| Campo | Significado |\n|---|---|\n| **Critical success when** | Condi\xE7\xE3o para sucesso cr\xEDtico. |\n| **Success when** | Condi\xE7\xE3o para sucesso normal. |\n| **Failure when** | Condi\xE7\xE3o para falha normal. |\n| **Critical failure when** | Condi\xE7\xE3o para falha cr\xEDtica. |\n| **Critical successes per die** | Pontos somados por dado cr\xEDtico. |\n| **Successes per die** | Pontos somados por sucesso normal. |\n| **Failure penalty per die** | Penalidade subtra\xEDda por falha normal. |\n| **Critical failure penalty per die** | Penalidade subtra\xEDda por falha cr\xEDtica. |\n| **Outcome priority** | Ordem de preced\xEAncia quando mais de uma condi\xE7\xE3o corresponde ao mesmo dado. |\n\nOs pesos aceitam `0` a `1000`. Um peso zero **n\xE3o desativa a classifica\xE7\xE3o**: o dado continua recebendo outcome no trace, pode ser usado por grupos e pode receber classifica\xE7\xE3o visual; apenas n\xE3o acrescenta nem subtrai pontos.\n\nA ordem padr\xE3o de outcomes \xE9 `critical-success`, `critical-failure`, `success`, `failure`. Quando duas condi\xE7\xF5es correspondem ao mesmo dado, a primeira categoria na lista vence; cada dado recebe no m\xE1ximo uma categoria nesta regra. A prioridade \xE9 uma lista ordenada de categorias, n\xE3o um n\xFAmero.\n\nExemplo de uma escala simples com d10:\n\n```json\n{\n  "id": "outcomes",\n  "type": "critical-outcomes",\n  "consumeDice": false,\n  "criticalSuccessWhen": { "operator": "=", "value": 10 },\n  "successWhen": { "operator": ">=", "value": 7 },\n  "failureWhen": { "operator": "<=", "value": 3 },\n  "criticalFailureWhen": { "operator": "=", "value": 1 },\n  "criticalSuccessesPerDie": 2,\n  "successesPerDie": 1,\n  "failurePenaltyPerDie": 1,\n  "criticalFailurePenaltyPerDie": 2\n}\n```\n\nNeste exemplo, um `1` tamb\xE9m satisfaz `failureWhen`, mas `critical-failure` tem prioridade padr\xE3o maior e ser\xE1 a categoria escolhida. Se voc\xEA mudar a lista de prioridade, altera qual categoria vence em sobreposi\xE7\xE3o.\n\n### 4.9 Result modifier (`result-modifier`) \u2014 modificar resultado ou outcomes anteriores\n\nUm `result-modifier` n\xE3o avalia um conjunto independente de dados. Ele aponta para uma regra anterior e modifica o resultado ou a classifica\xE7\xE3o dessa regra. N\xE3o aceita **Consume dice**, grupo, filtro local ou `Visual classification` pr\xF3pria.\n\nO alvo precisa ser uma regra anterior que n\xE3o seja outro modificador.\n\n#### Modificadores num\xE9ricos\n\n| Opera\xE7\xE3o | Efeito |\n|---|---|\n| `add` | Soma o operando ao resultado atual. |\n| `subtract` | Subtrai o operando. |\n| `multiply` | Multiplica o resultado pelo operando. |\n| `divide` | Divide pelo operando; divis\xE3o por zero \xE9 rejeitada. |\n| `set` | Substitui o resultado pelo operando. |\n| `minimum` | Imp\xF5e um piso: resultado final = maior entre valor atual e operando. |\n| `maximum` | Imp\xF5e um teto: resultado final = menor entre valor atual e operando. |\n| `cancel-result` | Define o resultado-alvo como zero e impede modifica\xE7\xF5es posteriores daquele alvo. |\n\nO valor pode ser fixo, vir do resultado de outra regra anterior ou ser uma express\xE3o num\xE9rica. Um `when` opcional testa o resultado atual do alvo antes de aplicar a mudan\xE7a. Se a condi\xE7\xE3o n\xE3o for atendida, o modificador \xE9 ignorado.\n\nExemplo: garantir pelo menos 1 sucesso quando uma regra `success-count` produzir algum resultado positivo:\n\n```json\n{\n  "id": "minimum-success",\n  "type": "result-modifier",\n  "targetRuleId": "successes",\n  "operation": "minimum",\n  "value": 1,\n  "when": { "operator": ">", "value": 0 }\n}\n```\n\nO detalhe do resultado registra o valor anterior, o novo valor e a regra que aplicou a mudan\xE7a. A diferen\xE7a entre o valor antigo e o novo entra no total l\xEDquido da pipeline; assim, o resultado original n\xE3o \xE9 contado duas vezes. `ruleResult("successes")` ap\xF3s esse modificador passa a retornar o resultado atualizado. O resultado modificado \xE9 limitado a um valor absoluto de `10.000.000` e arredondado para seis casas decimais.\n\n#### Modificadores de outcome\n\nAs opera\xE7\xF5es `convert-outcomes`, `replace-outcomes` e `protect-outcomes` exigem que o alvo seja uma regra `critical-outcomes`.\n\n**Convert outcomes**\n\nConverte uma quantidade especificada de dados de uma categoria para outra. Exige:\n\n- `fromOutcome` e `toOutcome` diferentes;\n- `count` inteiro de `1` a `500`;\n- opcionalmente `when`, que verifica o resultado agregado atual do alvo;\n- opcionalmente `dieWhen`, que filtra os dados pelo valor rolado;\n- `selection` para ordenar candidatos: primeiro/\xFAltimo rolado, maior valor ou menor valor;\n- `priority` de `-100` a `100` para resolver concorr\xEAncia entre convers\xF5es.\n\n**Replace outcomes**\n\nTem o mesmo funcionamento de `convert-outcomes`, mas `count` \xE9 opcional. Sem `count`, tenta substituir todos os dados eleg\xEDveis que correspondam \xE0 categoria de origem.\n\n**Protect outcomes**\n\nMarca as categorias escolhidas como protegidas contra convers\xF5es ou substitui\xE7\xF5es posteriores. Pode filtrar os dados com `dieWhen` e testar o resultado do alvo com `when`. Exige uma ou mais categorias entre `critical-success`, `success`, `failure` e `critical-failure`.\n\nUma classifica\xE7\xE3o protegida n\xE3o pode ser alterada por um modificador posterior. Para convers\xF5es n\xE3o protegidas, uma prioridade maior pode substituir a classifica\xE7\xE3o anterior. Em empate, a convers\xE3o anterior \xE9 preservada; para o mesmo outcome de origem, o c\xF3digo permite substitui\xE7\xE3o com prioridade igual, mas uma classifica\xE7\xE3o j\xE1 convertida por outra origem exige prioridade estritamente maior.\n\n> [!note] Tr\xEAs propriedades diferentes chamadas \u201Cpriority\u201D\n> 1. `critical-outcomes.priority`: **ordem das categorias** ao classificar um dado inicialmente.\n> 2. `result-modifier.priority`: prioridade num\xE9rica de uma convers\xE3o/substitui\xE7\xE3o de outcome.\n> 3. `visualClassification.priority`: prioridade num\xE9rica para escolher a **cor/r\xF3tulo visual** se v\xE1rias classifica\xE7\xF5es forem aplic\xE1veis ao mesmo dado.\n>\n> Elas n\xE3o s\xE3o intercambi\xE1veis e n\xE3o alteram umas \xE0s outras.\n\n## 5. Grupos nomeados\n\nUm **grupo nomeado** \xE9 um subconjunto reutiliz\xE1vel dos dados de uma rolagem. Uma regra pode ser limitada a um grupo, e uma express\xE3o pode consultar contagem, soma, m\xE9dia, mediana, m\xEDnimo, m\xE1ximo e interse\xE7\xF5es de grupos.\n\nCada Dice Field aceita at\xE9 **8 grupos**. Um grupo tem:\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **ID** | Identificador t\xE9cnico \xFAnico, usado nas express\xF5es. |\n| **Name** | Nome de exibi\xE7\xE3o, at\xE9 40 caracteres e \xFAnico sem diferenciar mai\xFAsculas/min\xFAsculas. |\n| **Filter** | Filtro est\xE1tico de dados. |\n| **Result condition** | Condi\xE7\xE3o din\xE2mica avaliada para cada valor. |\n| **Source** | Pertencimento derivado de uma regra anterior ou de outro grupo. |\n| **Expression** | Express\xE3o booleana avaliada separadamente para cada dado. |\n\nPelo menos um entre `filter`, `resultCondition`, `source` ou `expression` precisa restringir o grupo. Um `filter` vazio (`{}`) \xE9 v\xE1lido quando outra propriedade din\xE2mica est\xE1 configurada.\n\n### 5.1 Como os crit\xE9rios do grupo se combinam\n\nQuando v\xE1rias propriedades est\xE3o configuradas, todas precisam aprovar o dado. A l\xF3gica geral \xE9 **AND**:\n\n```text\nmembros iniciais dispon\xEDveis\n  \u2192 Filter\n  \u2192 Source\n  \u2192 Result condition\n  \u2192 Expression\n  = membros do grupo\n```\n\n- `Filter` restringe por valor, lados, nome ou label.\n- `Source` restringe por proced\xEAncia em uma regra ou em outros grupos.\n- `Result condition` compara o resultado num\xE9rico do dado.\n- `Expression` executa a express\xE3o segura por dado.\n\nUma regra que referencia `groupId` recebe apenas os membros que sobreviveram a todos esses filtros, al\xE9m do `dieFilter` local da pr\xF3pria regra.\n\nGrupos s\xE3o avaliados no contexto do pipeline no instante em que a regra \xE9 executada. Por isso, um dado consumido por uma regra anterior n\xE3o volta a aparecer em um grupo usado por uma regra posterior.\n\n### 5.2 Result condition\n\n`resultCondition` \xE9 uma compara\xE7\xE3o ou um grupo de compara\xE7\xF5es contra o valor rolado de cada dado. Os operadores s\xE3o `=`, `<`, `<=`, `>` e `>=`.\n\nVoc\xEA pode combinar de 2 a 8 compara\xE7\xF5es usando:\n\n- `all`: todas devem ser verdadeiras (AND);\n- `any`: pelo menos uma deve ser verdadeira (OR).\n\nExemplo: incluir resultados de 5 a 8:\n\n```json\n{\n  "join": "all",\n  "conditions": [\n    { "operator": ">=", "value": 5 },\n    { "operator": "<=", "value": 8 }\n  ]\n}\n```\n\n### 5.3 Source: grupos derivados de regras e grupos\n\n`source` pode ser uma cl\xE1usula \xFAnica, refer\xEAncia a grupo ou uma \xE1rvore de cl\xE1usulas `all`/`any`.\n\nModos de cl\xE1usula:\n\n| Mode | Inclui o dado quando\u2026 |\n|---|---|\n| `selected` | A regra anterior selecionou aquele dado. |\n| `not-selected` | O dado estava no escopo da regra anterior, mas n\xE3o foi selecionado por ela. |\n| `die-outcome` | O trace da regra anterior atribuiu ao dado um dos outcomes listados. |\n| `rule-result` | O dado estava no escopo da regra e o resultado agregado da regra satisfaz a condi\xE7\xE3o. |\n\nExemplo: selecionar os dados que foram classificados como falha por uma regra de outcomes:\n\n```json\n{\n  "ruleId": "outcomes",\n  "mode": "die-outcome",\n  "outcomes": ["failure", "critical-failure"]\n}\n```\n\nExemplo: combinar duas fontes com AND:\n\n```json\n{\n  "join": "all",\n  "clauses": [\n    { "ruleId": "successes", "mode": "selected" },\n    { "groupId": "red-dice" }\n  ]\n}\n```\n\nO exemplo s\xF3 inclui dados que foram selecionados pela regra `successes` **e** pertencem ao grupo `red-dice`. Troque `all` por `any` para incluir dados que atendam a qualquer uma das duas fontes.\n\nAs \xE1rvores podem ser aninhadas, mas h\xE1 limites de seguran\xE7a: profundidade m\xE1xima `4`, at\xE9 `32` n\xF3s e de `2` a `8` cl\xE1usulas por n\xF3 composto. Ciclos entre grupos s\xE3o rejeitados. Um grupo pode referenciar outro grupo; refer\xEAncias circulares n\xE3o s\xE3o aceitas.\n\n### 5.4 Expression: pertin\xEAncia calculada por dado\n\nA express\xE3o de grupo \xE9 avaliada uma vez para cada dado candidato. Ela precisa resultar em `true` ou `false`. Um n\xFAmero isolado, texto ou express\xE3o inv\xE1lida n\xE3o cria pertin\xEAncia.\n\nExemplo: grupo com dados de valor 10 rotulados `hunger`:\n\n```text\ndie.value == 10 && die.label == "hunger"\n```\n\nExemplo: dados selecionados por uma regra anterior que tamb\xE9m perten\xE7am a um grupo:\n\n```text\nruleSelected("successes") && groupContains("special-dice")\n```\n\nAs express\xF5es de pertin\xEAncia n\xE3o podem usar `groupOutcomeCount` ou `groupOutcomeScore`; esses helpers s\xE3o destinados a entradas num\xE9ricas agregadas. As refer\xEAncias a regras precisam apontar para regras anteriores.\n\n### 5.5 Grupos podem se sobrepor\n\nUm dado pode pertencer a v\xE1rios grupos. Isso \xE9 permitido e \xFAtil para construir classifica\xE7\xF5es compostas. O consumo, entretanto, n\xE3o \xE9 independente por grupo: consumir o dado em uma regra remove-o do pipeline inteiro.\n\n## 6. Linguagem de express\xF5es Post-Roll\n\nO Forge usa um interpretador aritm\xE9tico/booleano pr\xF3prio, com fun\xE7\xF5es permitidas explicitamente. N\xE3o \xE9 JavaScript e n\xE3o executa c\xF3digo arbitr\xE1rio. N\xE3o existem acesso a `window`, objetos globais, atribui\xE7\xF5es, loops, chamadas arbitr\xE1rias ou navega\xE7\xE3o livre por propriedades.\n\nExistem dois contextos importantes:\n\n1. **Express\xE3o de pertin\xEAncia do grupo:** avaliada para cada dado e, por isso, tem acesso a `die.*`, `ruleSelected`, `ruleOutcome`, `ruleGroupCount` e `groupContains`.\n2. **Entrada num\xE9rica din\xE2mica:** calculada uma vez como n\xFAmero agregado, sem um dado atual. Pode consultar resultados, Fields num\xE9ricos e estat\xEDsticas de grupos, mas n\xE3o pode usar vari\xE1veis ou helpers que dependem de um dado individual.\n\nAs express\xF5es aceitam at\xE9 **500 caracteres** e **256 tokens**. Valores intermedi\xE1rios devem ser finitos e n\xE3o podem ultrapassar o limite absoluto `1.000.000.000`. A entrada num\xE9rica final deve respeitar o intervalo espec\xEDfico daquele par\xE2metro.\n\n### 6.1 Literais e operadores\n\n| Categoria | Sintaxe |\n|---|---|\n| N\xFAmeros | `10`, `2.5`, `.5` |\n| Booleanos | `true`, `false` |\n| Texto | `"hunger"` ou `\'hunger\'` |\n| Par\xEAnteses | `(a + b) * 2` |\n| Un\xE1rios | `+a`, `-a`, `!a` |\n| Aritm\xE9ticos | `+`, `-`, `*`, `/`, `%` |\n| Compara\xE7\xE3o | `>`, `>=`, `<`, `<=` |\n| Igualdade estrita | `==`, `!=` |\n| L\xF3gica | `&&`, `||` |\n| Condicional | `condi\xE7\xE3o ? valorSeVerdadeiro : valorSeFalso` |\n\nCompara\xE7\xF5es de ordem exigem dois n\xFAmeros. `==` e `!=` exigem tipos iguais e comparam valores estritamente. Portanto, `10 == "10"` n\xE3o \xE9 verdadeiro.\n\nPara l\xF3gica, `true` e n\xFAmeros diferentes de zero s\xE3o considerados verdadeiros. `false` e `0` s\xE3o falsos. Strings n\xE3o contam como verdadeiras em um teste l\xF3gico; use compara\xE7\xF5es expl\xEDcitas como `die.label == "hunger"`. Os nomes das fun\xE7\xF5es s\xE3o interpretados sem diferenciar mai\xFAsculas/min\xFAsculas, mas IDs e keys passados como argumentos s\xE3o consultados exatamente como escritos. O interpretador avalia os dois lados de `&&`/`||` e os dois ramos de uma express\xE3o tern\xE1ria antes de escolher o resultado; n\xE3o use esses operadores como prote\xE7\xE3o para esconder uma refer\xEAncia inv\xE1lida em um dos ramos.\n\nDivis\xE3o ou resto por zero invalida a express\xE3o. Resultados n\xE3o finitos, refer\xEAncias desconhecidas, tipos incompat\xEDveis ou estouro de limite fazem a avalia\xE7\xE3o ficar indispon\xEDvel. A express\xE3o n\xE3o \xE9 interpretada parcialmente.\n\n### 6.2 Vari\xE1veis `die.*` (somente por dado)\n\nEstas vari\xE1veis s\xF3 existem nas express\xF5es de pertin\xEAncia de grupos:\n\n| Vari\xE1vel | Valor |\n|---|---|\n| `die.value` | Valor num\xE9rico rolado. |\n| `die.index` | \xCDndice zero-based do dado no resultado original completo. |\n| `die.sides` | Quantidade de faces (`die.max`). |\n| `die.max` | M\xE1ximo do dado (`RolledDie.max`). |\n| `die.min` | M\xEDnimo do dado; usa `1` quando n\xE3o houver m\xEDnimo expl\xEDcito. |\n| `die.label` | Label do dado; string vazia quando ausente. |\n| `die.name` | Nome do dado; se n\xE3o existir, usa sua nota\xE7\xE3o (como `d10`). |\n\nExemplos:\n\n```text\ndie.value >= 8\n```\n\n```text\ndie.sides == 20 && die.value == die.max\n```\n\n```text\ndie.label == "fire" || die.label == "ice"\n```\n\nLabels usados em express\xF5es de igualdade s\xE3o sens\xEDveis a mai\xFAsculas/min\xFAsculas. J\xE1 os filtros de labels e `ruleGroupCount` comparam labels sem diferenciar caixa.\n\n### 6.3 `fieldValue("field-key")`\n\nL\xEA o valor num\xE9rico exibido de um Field Number/Rating da ficha, usando a **key exata** do Field:\n\n```text\nfieldValue("difficulty")\n```\n\nN\xE3o use o label vis\xEDvel, aliases ou a key de outro Field. A compara\xE7\xE3o \xE9 por key exata. O valor \xE9 capturado no contexto da rolagem; n\xE3o \xE9 uma leitura ao vivo que muda durante o pipeline.\n\nSe o Field estiver vazio, n\xE3o num\xE9rico ou n\xE3o puder ser resolvido, `fieldValue` retorna valor indispon\xEDvel (`null`) e uma express\xE3o que dependa dele n\xE3o consegue produzir resultado. Nesta vers\xE3o, um fallback num\xE9rico ativo de **WhenEmpty** tamb\xE9m \xE9 considerado quando se aplica de forma inequ\xEDvoca ao Number/Rating; o fallback \xE9 apenas uma entrada de c\xE1lculo e n\xE3o \xE9 gravado no Field. Um valor real preenchido sempre prevalece.\n\n### 6.4 Fun\xE7\xF5es que consultam regras anteriores\n\nTodas as fun\xE7\xF5es abaixo usam o ID exato da regra. Elas s\xF3 podem consultar regras anteriores.\n\n| Fun\xE7\xE3o | Contexto | Retorno |\n|---|---|---|\n| `ruleResult("id")` | Ambos | Resultado num\xE9rico agregado da regra, incluindo modificadores anteriores aplicados a ela. |\n| `ruleSelected("id")` | Por dado | `true` se o dado atual est\xE1 em `selectedDiceIndices` da regra. |\n| `ruleConsumed("id")` | Por dado | `true` se o dado atual foi consumido por aquela regra. |\n| `ruleSelectedCount("id")` | Ambos | Quantidade de dados selecionados pela regra. |\n| `ruleConsumedCount("id")` | Ambos | Quantidade de dados consumidos. |\n| `ruleRemainingCount("id")` | Ambos | Quantidade de dados dispon\xEDveis depois da regra. |\n| `ruleInputCount("id")` | Ambos | Quantidade de dados dispon\xEDveis antes da regra. |\n| `ruleOutcome("id", "outcome")` | Por dado | `true` se o trace da regra atribuiu o outcome indicado ao dado atual. |\n| `ruleGroupCount("id", "label")` | Por dado | Quantidade de dados com aquele label no mesmo conjunto da regra `matching-sets` que cont\xE9m o dado atual. |\n\n`ruleGroupCount` exige uma regra anterior do tipo `matching-sets`. Se o dado atual n\xE3o pertencer a nenhum conjunto daquela regra, a fun\xE7\xE3o retorna `0`. O label \xE9 comparado sem diferenciar mai\xFAsculas/min\xFAsculas.\n\nOutcomes aceitos por `ruleOutcome`:\n\n`filtered-out`, `neutral`, `matched`, `not-matched`, `success`, `failure`, `success-and-failure`, `grouped`, `not-grouped`, `not-selected`, `selected`, `below-threshold`, `critical-success`, `critical-failure`, `group-excluded`, `group-condition-excluded`, `group-source-excluded` e `group-expression-excluded`.\n\nExemplo: um dado est\xE1 em uma regra anterior de sucessos e tamb\xE9m n\xE3o foi consumido:\n\n```text\nruleSelected("successes") && !ruleConsumed("successes")\n```\n\nExemplo: classificar os dados que est\xE3o em um par e que compartilham o par com pelo menos um dado marcado como `hunger`:\n\n```text\nruleSelected("matching-pairs") && ruleGroupCount("matching-pairs", "hunger") > 0\n```\n\n`ruleGroupCount` olha somente o conjunto espec\xEDfico que cont\xE9m o dado atual; n\xE3o conta labels em todos os pares da rolagem.\n\n### 6.5 Fun\xE7\xF5es de grupos\n\nAs fun\xE7\xF5es abaixo consultam os membros do grupo indicado por ID. Elas usam os dados dispon\xEDveis no est\xE1gio atual do pipeline.\n\n| Fun\xE7\xE3o | Retorno |\n|---|---|\n| `groupCount("id")` | Quantidade de dados no grupo. |\n| `groupSum("id")` | Soma dos valores. |\n| `groupAvg("id")` / `groupAverage("id")` | M\xE9dia aritm\xE9tica. |\n| `groupMedian("id")` | Mediana; m\xE9dia dos dois valores centrais quando a quantidade \xE9 par. |\n| `groupMin("id")` | Menor valor. |\n| `groupMax("id")` | Maior valor. |\n| `groupContains("id")` | Por dado: `true` se o dado atual pertence ao grupo. |\n\nQuando um grupo est\xE1 vazio, count e sum retornam `0`; m\xE9dia, mediana, m\xEDnimo e m\xE1ximo ficam indispon\xEDveis (`null`). `groupContains` \xE9 falso se o dado atual n\xE3o pertence ao grupo.\n\nExemplo: o grupo precisa conter pelo menos dois dados e soma m\xEDnima 15:\n\n```text\ngroupCount("special") >= 2 && groupSum("special") >= 15\n```\n\n### 6.6 Opera\xE7\xF5es entre grupos\n\nEstas fun\xE7\xF5es calculam opera\xE7\xF5es de conjuntos usando os \xEDndices originais dos dados. Se o mesmo dado pertence a ambos os grupos, \xE9 contado uma vez na uni\xE3o.\n\n| Fun\xE7\xE3o | Significado |\n|---|---|\n| `groupIntersectionCount("A", "B")` | Quantidade de dados presentes em A e B. |\n| `groupUnionCount("A", "B")` | Quantidade de dados presentes em A ou B, sem duplicar. |\n| `groupDifferenceCount("A", "B")` | Quantidade de dados em A que n\xE3o est\xE3o em B. |\n| `groupSymmetricDifferenceCount("A", "B")` | Quantidade de dados em somente um dos grupos. |\n| `groupIntersectionSum("A", "B")` | Soma dos valores da interse\xE7\xE3o. |\n| `groupUnionSum("A", "B")` | Soma dos valores da uni\xE3o sem duplicatas. |\n| `groupDifferenceSum("A", "B")` | Soma dos valores que est\xE3o em A, mas n\xE3o em B. |\n\nExemplo: detectar pelo menos um dado que perten\xE7a a `red` e `successes`:\n\n```text\ngroupIntersectionCount("red", "successes") > 0\n```\n\nN\xE3o existe helper de soma para diferen\xE7a sim\xE9trica; use as contagens dispon\xEDveis ou crie grupos intermedi\xE1rios que representem a opera\xE7\xE3o necess\xE1ria.\n\n### 6.7 Outcomes agregados de grupos\n\nEstes helpers s\xE3o adequados a **entradas num\xE9ricas din\xE2micas** (os par\xE2metros que aceitam `Formula`). Eles consultam um grupo e uma regra anterior `critical-outcomes`:\n\n| Fun\xE7\xE3o | Retorno |\n|---|---|\n| `groupOutcomeCount("group-id", "outcome-rule-id", "success")` | Quantidade de membros do grupo com o outcome especificado. |\n| `groupOutcomeScore("group-id", "outcome-rule-id")` | Soma dos pesos de outcome dos membros do grupo. |\n\nOutcomes permitidos: `critical-success`, `critical-failure`, `success`, `failure`. O ID passado como segundo argumento precisa apontar para uma regra anterior `critical-outcomes` que forne\xE7a `outcomeValues`.\n\nExemplo de par\xE2metro num\xE9rico que concede 2 por sucesso no grupo:\n\n```text\ngroupOutcomeCount("targets", "outcomes", "success") * 2\n```\n\nEsses dois helpers n\xE3o s\xE3o aceitos na express\xE3o booleana de pertin\xEAncia de grupo; use-os em um campo num\xE9rico din\xE2mico.\n\n### 6.8 Fun\xE7\xF5es matem\xE1ticas\n\n`floor(x)`, `ceil(x)`, `round(x)`, `abs(x)`, `min(a, b, ...)` e `max(a, b, ...)` s\xE3o aceitas. `floor`, `ceil`, `round` e `abs` recebem exatamente um n\xFAmero; `min` e `max` recebem um ou mais n\xFAmeros.\n\nExemplo:\n\n```text\nmax(0, groupSum("pool") - fieldValue("penalty"))\n```\n\n## 7. Entradas num\xE9ricas din\xE2micas\n\nMuitos par\xE2metros de Post-Roll podem receber mais do que um n\xFAmero fixo. A estrutura de entrada num\xE9rica aceita tr\xEAs formatos:\n\n```json\n5\n```\n\n```json\n{ "ruleResult": "successes" }\n```\n\n```json\n{ "expression": "groupCount(\\"special\\") + 1" }\n```\n\n- N\xFAmero fixo: valor literal dentro do intervalo e tipo exigidos pelo par\xE2metro.\n- Resultado de regra: l\xEA o `successes` de uma regra anterior.\n- Expression: calcula um n\xFAmero usando helpers agregados de regra/grupo e `fieldValue()`.\n\nEntradas num\xE9ricas din\xE2micas n\xE3o t\xEAm um `die` atual. Portanto, `die.value`, `ruleSelected`, `ruleConsumed`, `ruleOutcome`, `ruleGroupCount` e `groupContains` n\xE3o podem ser usados nelas. Esses helpers precisam de contexto por dado. O editor valida as refer\xEAncias e rejeita IDs de regras que ainda n\xE3o foram declarados antes.\n\nAlguns par\xE2metros exigem inteiros (por exemplo, quantidade de dados por conjunto, face espec\xEDfica, quantidade de grupos e comprimento de sequ\xEAncia). Outros aceitam decimais. A faixa tamb\xE9m depende do par\xE2metro; consulte a tabela do tipo de regra.\n\n## 8. Classifica\xE7\xE3o visual personalizada\n\nUma regra que seleciona dados pode definir `Visual classification`: um label livre e uma cor hexadecimal. Isso separa a apresenta\xE7\xE3o visual da terminologia do sistema de RPG.\n\n```json\n"visualClassification": {\n  "label": "Special result",\n  "color": "#09DB06",\n  "priority": 20\n}\n```\n\n| Propriedade | Limites e comportamento |\n|---|---|\n| `label` | Texto n\xE3o vazio, de 1 a 40 caracteres. |\n| `color` | Cor hexadecimal `#RRGGBB`. |\n| `priority` | Inteiro de `-100` a `100`; padr\xE3o `0`. |\n| `outcomes` | Opcional; um ou mais entre `critical-success`, `critical-failure`, `success`, `failure`. |\n\nQuando `outcomes` n\xE3o \xE9 informado, a cor se aplica aos dados selecionados pela regra (`selectedDiceIndices`). Quando `outcomes` \xE9 informado, a classifica\xE7\xE3o considera os outcomes correspondentes no trace da regra. Para uma regra de pares ou sequ\xEAncias, normalmente omita `outcomes`, pois ela registra `grouped` em vez de uma categoria universal de outcome.\n\nSe mais de uma regra atribuir classifica\xE7\xE3o ao mesmo dado:\n\n1. vence a classifica\xE7\xE3o com maior prioridade num\xE9rica;\n2. se houver empate, vence a primeira regra na ordem de `postRollRules`.\n\nA prioridade padr\xE3o `0` \xE9 usada quando o campo n\xE3o existe. Essa prioridade afeta somente r\xF3tulo/cor visual; n\xE3o muda sucessos, consumo ou classifica\xE7\xE3o num\xE9rica. `result-modifier.priority` \xE9 outro recurso, independente. A propriedade `outcomes` s\xF3 funciona quando a regra produz no trace uma das quatro categorias listadas; `critical-outcomes` e `cancel-successes` podem produzi-las. Uma regra `success-count` usa `matched`/`not-matched`, e uma regra de pares usa `grouped`/`not-grouped`; nesses tipos, deixe `outcomes` omitido para colorir os dados selecionados.\n\nA propriedade antiga `visualOutcome` (`messy`, `clean`, `bestial`) \xE9 mantida apenas para compatibilidade com Templates antigos. Para Templates novos, use `visualClassification`.\n\n## 9. Presets reutiliz\xE1veis\n\nO editor oferece presets gen\xE9ricos como ponto de partida. Entre os presets internos est\xE3o:\n\n- **Success Pool:** conta dados acima de um limiar.\n- **Successes with Failure Cancellation:** conta sucessos e subtrai falhas.\n- **Critical Outcome Bands:** classifica resultados cr\xEDticos, sucessos e falhas.\n- **Matching Pairs / Matching Triples:** encontra resultados repetidos.\n- **Sum-to-Target Groups:** procura combina\xE7\xF5es cuja soma atinge um alvo.\n- **Threshold Steps:** calcula total e etapas.\n- **Highest Result / Lowest Result:** testa apenas o maior ou menor dado.\n- **Ascending Sequence / Descending Sequence:** encontra sequ\xEAncias consecutivas.\n- **Two-stage Success Pool:** consome dados em uma etapa e avalia o restante em outra.\n\nVoc\xEA pode salvar uma configura\xE7\xE3o do Field como preset pr\xF3prio e reutiliz\xE1-la em outro Dice Field. O Template pode armazenar at\xE9 **30 presets**. Um preset salvo inclui as regras e os grupos usados por elas.\n\n> [!warning] Aplicar um preset substitui a configura\xE7\xE3o atual\n> Ao aplicar um preset, o Forge substitui `postRollRules` e `postRollGroups` do Dice Field selecionado. Salve a configura\xE7\xE3o atual como preset antes de substitu\xED-la se quiser preserv\xE1-la.\n\n## 10. Estrutura JSON de refer\xEAncia\n\nUm exemplo reduzido com contagem de sucessos, agrupamento de pares e duas classifica\xE7\xF5es calculadas:\n\n```json\n{\n  "key": "test_roll",\n  "label": "Test Roll",\n  "type": "dice",\n  "diceFormula": "4d10",\n  "postRollRules": [\n    {\n      "id": "successes",\n      "type": "success-count",\n      "consumeDice": false,\n      "when": { "operator": ">=", "value": 6 },\n      "successesPerDie": 1\n    },\n    {\n      "id": "pairs",\n      "type": "matching-sets",\n      "consumeDice": false,\n      "matchSize": 2,\n      "face": null,\n      "successesPerSet": 2,\n      "visualClassification": {\n        "label": "Matching pair",\n        "color": "#2563EB",\n        "priority": 0\n      }\n    }\n  ],\n  "postRollGroups": [\n    {\n      "id": "high-pairs",\n      "name": "High pairs",\n      "filter": {},\n      "expression": "die.value >= 8 && ruleSelected(\\"pairs\\")"\n    }\n  ]\n}\n```\n\nA regra `pairs` usa `face: null` e `matchSize: 2`, ent\xE3o agrupa quaisquer dois dados de mesmo valor. O grupo `high-pairs` cont\xE9m os dados de valor `8` ou maior que tamb\xE9m foram selecionados pela regra de pares. Observe que o ID da regra \xE9 `pairs`, e o ID do grupo \xE9 `high-pairs`; express\xF5es precisam usar esses IDs exatamente.\n\n### 10.1 Exemplo de classifica\xE7\xE3o por composi\xE7\xE3o do par\n\nSuponha que os dados possuam labels `normal` e `hunger`. Depois de criar uma regra anterior `matching-pairs`, duas express\xF5es podem separar os dados do par conforme exista ou n\xE3o algum dado `hunger` naquele mesmo par:\n\n**Par que cont\xE9m pelo menos um dado `hunger`:**\n\n```text\ndie.value == 10 &&\nruleSelected("matching-pairs") &&\nruleGroupCount("matching-pairs", "hunger") > 0\n```\n\n**Par sem dados `hunger`:**\n\n```text\ndie.value == 10 &&\nruleSelected("matching-pairs") &&\nruleGroupCount("matching-pairs", "hunger") == 0\n```\n\nAs duas express\xF5es classificam os dois dados do par, n\xE3o apenas o dado que cont\xE9m o label `hunger`. Elas n\xE3o decidem se o par \xE9 um cr\xEDtico bem-sucedido: para exigir um total de sucessos m\xEDnimo, acrescente uma compara\xE7\xE3o com `ruleResult()` e `fieldValue()` \xE0 express\xE3o.\n\n## 11. Roll Log e diagn\xF3stico\n\nCada regra produz uma trilha com:\n\n- ID e tipo;\n- descri\xE7\xE3o resumida (`detail`);\n- valor num\xE9rico produzido (`successes`);\n- quantidade de dados recebidos (`inputDice`);\n- quantidade considerada ap\xF3s grupo e filtros;\n- dados selecionados e consumidos;\n- quantidade restante para a pr\xF3xima regra;\n- grupos l\xF3gicos e os \xEDndices dos dados que os comp\xF5em;\n- rastreamento individual (`dieTrace`);\n- contadores de outcomes, pesos e modifica\xE7\xF5es, quando aplic\xE1vel;\n- estat\xEDsticas da busca para combina\xE7\xF5es por soma.\n\nO `dieTrace` registra um outcome por dado para aquela regra, al\xE9m de um motivo curto. Outcomes poss\xEDveis:\n\n| Trace | Interpreta\xE7\xE3o geral |\n|---|---|\n| `filtered-out` | Exclu\xEDdo pelo filtro local da regra. |\n| `neutral` | N\xE3o recebeu outcome de sucesso/falha na regra. |\n| `matched` / `not-matched` | Satisfez ou n\xE3o a condi\xE7\xE3o de `success-count`. |\n| `success` / `failure` | Satisfez a condi\xE7\xE3o de sucesso ou falha. |\n| `success-and-failure` | Satisfez as duas condi\xE7\xF5es de `cancel-successes`. |\n| `grouped` / `not-grouped` | Entrou ou n\xE3o em um conjunto, combina\xE7\xE3o ou sequ\xEAncia selecionada. |\n| `not-selected` | Estava no escopo, mas n\xE3o foi escolhido. |\n| `selected` | Foi escolhido por uma regra agregada/extremo. |\n| `below-threshold` | Contribuiu para um total que n\xE3o atingiu o limiar. |\n| `critical-success` / `critical-failure` | Outcome atribu\xEDdo por `critical-outcomes`. |\n| `group-excluded` | N\xE3o passou pelo filtro do grupo. |\n| `group-source-excluded` | N\xE3o passou pela fonte de pertencimento do grupo. |\n| `group-condition-excluded` | N\xE3o passou por `resultCondition` do grupo. |\n| `group-expression-excluded` | N\xE3o passou pela express\xE3o do grupo. |\n\nO trace \xE9 relativo a uma regra; o mesmo dado pode ser `grouped` em uma regra e `critical-success` em outra.\n\n### Problemas comuns\n\n| Sintoma | Verifica\xE7\xF5es |\n|---|---|\n| A regra retorna zero | Confirme a condi\xE7\xE3o, o filtro, o grupo selecionado e se dados anteriores consumiram os candidatos. |\n| Uma f\xF3rmula n\xE3o consegue ler uma regra | Confirme que a regra referenciada aparece antes e use o ID, n\xE3o o nome. |\n| `fieldValue()` n\xE3o funciona | Use a key exata de um Number/Rating num\xE9rico; um Field vazio sem WhenEmpty num\xE9rico resolv\xEDvel n\xE3o vira zero. |\n| `ruleSelected()` retorna falso | O helper verifica sele\xE7\xE3o individual da regra anterior; n\xE3o significa apenas que a regra teve resultado positivo. |\n| `ruleGroupCount()` retorna zero | O dado atual precisa pertencer a um conjunto da regra `matching-sets`; o label \xE9 contado somente nesse conjunto. |\n| Os pares aparecem, mas a cor n\xE3o | Verifique se a regra de pares seleciona esses dados e se a classifica\xE7\xE3o est\xE1 configurada nessa regra ou numa regra posterior que tamb\xE9m os seleciona. Confira prioridade e `outcomes`. |\n| Um dado some das regras seguintes | Confira `consumeDice` nas regras anteriores. |\n| O grupo est\xE1 vazio | Verifique Filter, Source, Result condition e Expression; todos s\xE3o combinados por AND. |\n| A regra \xE9 ignorada | Verifique par\xE2metros num\xE9ricos, inteiro exigido, divis\xE3o por zero, refer\xEAncia a regra posterior ou condi\xE7\xE3o que n\xE3o foi atendida. |\n| A busca por soma n\xE3o encontra o melhor conjunto | Veja `searchStats.optimal`; se for `false`, o or\xE7amento foi atingido antes de provar a solu\xE7\xE3o \xF3tima. |\n| Um modificador de outcome n\xE3o altera o dado | Confirme que o alvo \xE9 `critical-outcomes`, que o dado corresponde ao outcome de origem, n\xE3o est\xE1 protegido e a prioridade permite a mudan\xE7a. |\n\n## 12. Limites e valida\xE7\xE3o\n\n| Recurso | Limite |\n|---|---:|\n| Regras por Dice Field | 12 |\n| Grupos nomeados por Dice Field | 8 |\n| Presets por Template | 30 |\n| ID de regra/grupo | 1\u201340 caracteres; letras, n\xFAmeros, `_`, `-` |\n| Nome de grupo | 1\u201340 caracteres; \xFAnico sem diferenciar caixa |\n| Condi\xE7\xF5es em um grupo `all`/`any` | 2\u20138 |\n| Cl\xE1usulas em um n\xF3 `source` composto | 2\u20138 |\n| Profundidade m\xE1xima do `source` | 4 |\n| N\xF3s m\xE1ximos no `source` | 32 |\n| Express\xE3o Post-Roll | 500 caracteres |\n| Tokens por express\xE3o | 256 |\n| Resultado intermedi\xE1rio de express\xE3o | valor absoluto at\xE9 1.000.000.000 |\n| Comprimento de matching set | 2\u201320 dados |\n| Tamanho de sequ\xEAncia | 2\u201320 valores |\n| M\xE1ximo de grupos pontuados por regra | 1\u2013500 |\n| Search budget de soma | 100\u2013500.000 n\xF3s; padr\xE3o 50.000 |\n| Prioridade visual | inteiro de -100 a 100; padr\xE3o 0 |\n| Peso de sucesso/penalidade | 0\u20131000 |\n\nO Forge valida os dados antes de executar. Entre os motivos para uma configura\xE7\xE3o inv\xE1lida est\xE3o IDs duplicados, grupo inexistente, refer\xEAncia circular entre grupos, regra consultando uma regra futura, refer\xEAncia a outcome em regra que n\xE3o seja `critical-outcomes`, opera\xE7\xE3o incompat\xEDvel com o tipo de alvo, filtro malformado ou entrada num\xE9rica fora da faixa.\n\nTemplates antigos sem `postRollRules` ou `postRollGroups` continuam sem essas regras; ambas as propriedades s\xE3o opcionais. A propriedade legada `visualOutcome` \xE9 lida para compatibilidade, mas novos Templates devem usar `visualClassification`.\n\n## 13. Recomenda\xE7\xF5es de arquitetura\n\n- Comece com uma regra por fun\xE7\xE3o: contagem, agrupamento, outcomes e modificadores.\n- D\xEA IDs curtos e sem\xE2nticos: `successes`, `matching-pairs`, `outcomes`, `difficulty-adjustment`.\n- N\xE3o use o nome vis\xEDvel do grupo em express\xF5es; use o ID copiado do editor.\n- Mantenha `consumeDice` desativado at\xE9 ter certeza de que regras posteriores n\xE3o precisam daqueles dados.\n- Use grupos nomeados para centralizar crit\xE9rios compartilhados, em vez de copiar express\xF5es longas em v\xE1rias regras.\n- Use express\xF5es de grupo para l\xF3gica por dado; use entradas num\xE9ricas din\xE2micas para c\xE1lculos agregados.\n- Separe classifica\xE7\xE3o mec\xE2nica (`critical-outcomes`) de apresenta\xE7\xE3o (`visualClassification`) sempre que poss\xEDvel.\n- D\xEA prioridades visuais diferentes somente quando duas classifica\xE7\xF5es realmente puderem atingir o mesmo dado.\n- Salve configura\xE7\xF5es reutiliz\xE1veis como presets antes de aplic\xE1-las a v\xE1rios Dice Fields.\n- Teste com resultados simples e previs\xEDveis (por exemplo, dois dados com valores conhecidos) antes de testar pools grandes e f\xF3rmulas complexas.\n\n## Refer\xEAncias relacionadas\n\n- [[25 - F\xF3rmulas em Number e Rating]] \u2014 f\xF3rmulas de Fields e refer\xEAncias num\xE9ricas.\n- [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 Checkboxes como entradas de f\xF3rmulas.\n- [[27 - Dice Fields e Set Dice]] \u2014 constru\xE7\xE3o da f\xF3rmula e origem dos dados.\n- [[28 - Counters]] \u2014 valores din\xE2micos de recursos e usos.\n- [[34 - F\xF3rmulas em Tables]] \u2014 c\xE1lculos em c\xE9lulas e agregados.'
+    "content": '---\ntitle: Statblock Forge \u2014 Regras Post-Roll\naliases:\n  - Post-Roll Rules\n  - Regras p\xF3s-rolagem\n  - Dice Post-Roll\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o/rolagens\n  - documenta\xE7\xE3o/recursos-avan\xE7ados\npart: 5\nversao-forge: 0.9.8\n---\n\n# Regras Post-Roll\n\nAs **Post-Roll Rules** s\xE3o um sistema de processamento aplicado ao resultado de um **Dice Field** depois que a f\xF3rmula de dados j\xE1 foi resolvida e rolada. Elas permitem contar sucessos, subtrair falhas, localizar pares e combina\xE7\xF5es, detectar sequ\xEAncias, classificar resultados individuais, aplicar modificadores e criar subconjuntos reutiliz\xE1veis de dados.\n\n> [!important] O que Post-Roll n\xE3o faz\n> Post-Roll n\xE3o altera a f\xF3rmula original, n\xE3o rola dados novamente e n\xE3o modifica automaticamente os Values de Fields da ficha. Ele interpreta o resultado j\xE1 produzido. A \xFAnica altera\xE7\xE3o persistente direta feita por uma regra \xE9 na configura\xE7\xE3o do Template quando voc\xEA edita e salva as regras; os resultados de uma rolagem s\xE3o dados daquela rolagem.\n\n## 1. Onde configurar\n\n1. Abra o Template no editor do Statblock Forge.\n2. Abra a defini\xE7\xE3o do Field do tipo **Dice** que dever\xE1 processar o resultado.\n3. Localize a se\xE7\xE3o **Post-Roll Rules**.\n4. Adicione uma ou mais regras, configure seus par\xE2metros e, quando necess\xE1rio, crie grupos nomeados.\n5. Salve o Template e teste a rolagem em um statblock criado a partir dele.\n\nAs regras pertencem ao **Dice Field**, n\xE3o ao bloco visual que o apresenta. Dois Dice Fields do mesmo Template podem ter regras completamente diferentes. Uma rolagem feita por outro Dice Field n\xE3o herda as regras deste Field.\n\nAs regras e grupos s\xE3o armazenados diretamente na defini\xE7\xE3o do Field:\n\n```json\n{\n  "key": "attack_roll",\n  "label": "Attack",\n  "type": "dice",\n  "diceFormula": "2d10",\n  "postRollGroups": [],\n  "postRollRules": []\n}\n```\n\n`key` identifica o Field dentro do Template. `label` \xE9 o texto exibido na interface. Os IDs internos das regras e dos grupos s\xE3o outra coisa: s\xE3o identificadores est\xE1veis usados nas depend\xEAncias e express\xF5es.\n\n## 2. Modelo mental: um pipeline ordenado\n\nO Forge avalia as regras de cima para baixo. Cada regra recebe os dados que continuam dispon\xEDveis naquele ponto, calcula seu pr\xF3prio resultado e disponibiliza esse resultado para as regras seguintes.\n\n```text\nF\xF3rmula do Dice Field\n        \u2193\nResultado original da rolagem\n        \u2193\nRemo\xE7\xE3o de dados ineleg\xEDveis\n        \u2193\nRegra 1 \u2500\u2500 resultado, sele\xE7\xE3o, grupos e rastros\n        \u2193       \u2514\u2500\u2500 pode consumir dados\nRegra 2 \u2500\u2500 pode consultar a Regra 1\n        \u2193       \u2514\u2500\u2500 pode consumir dados\nRegra 3 \u2500\u2500 pode consultar as Regras 1 e 2\n        \u2193\nModificadores de resultados anteriores\n        \u2193\nTotal l\xEDquido e apresenta\xE7\xE3o\n```\n\n### 2.1 Dados eleg\xEDveis\n\nAntes da primeira regra, o Forge considera eleg\xEDveis os dados que:\n\n- possuem um valor num\xE9rico finito;\n- n\xE3o foram marcados como rerrolados (`rerolled`);\n- n\xE3o foram descartados (`dropped`);\n- n\xE3o s\xE3o dados negativos (`negative`).\n\nDados ineleg\xEDveis n\xE3o entram no pipeline normal de Post-Roll. Os \xEDndices internos continuam apontando para a posi\xE7\xE3o original do dado na rolagem completa. Por isso, os \xEDndices podem ter lacunas quando alguns dados foram descartados ou rerrolados.\n\n### 2.2 Ordem das regras e depend\xEAncias\n\nA ordem do array `postRollRules` \xE9 significativa:\n\n- Uma regra pode consultar somente regras que aparecem **antes** dela.\n- Uma regra n\xE3o pode consultar uma regra posterior nem a si pr\xF3pria.\n- Um `result-modifier` s\xF3 pode apontar para uma regra anterior que n\xE3o seja outro `result-modifier`.\n- As refer\xEAncias s\xE3o feitas pelo **ID da regra**, nunca pelo nome ou pela posi\xE7\xE3o visual.\n\nUse os controles de copiar ID do editor para inserir a refer\xEAncia correta. Renomear o nome de exibi\xE7\xE3o de um grupo n\xE3o quebra uma express\xE3o que referencia seu ID. Alterar o ID, por\xE9m, exige atualizar todas as refer\xEAncias.\n\n### 2.3 Consumo de dados (`Consume dice`)\n\nUma regra que tenha **Consume dice** ativado remove os dados que ela selecionou do conjunto dispon\xEDvel antes da pr\xF3xima regra.\n\n- Desativado: a regra calcula seu resultado, mas os dados continuam dispon\xEDveis.\n- Ativado: os dados selecionados s\xE3o retirados do pipeline e n\xE3o poder\xE3o ser selecionados por regras posteriores.\n\nO consumo \xE9 global ao pipeline, n\xE3o apenas ao grupo. Se um dado for consumido, ele deixa de estar dispon\xEDvel para qualquer grupo ou regra posterior, mesmo se pertencer a v\xE1rios grupos.\n\n> [!warning] Consumo altera o que as regras seguintes conseguem ver\n> Se uma regra de sucessos consumir todos os dados que atingiram um limiar, uma regra posterior de cr\xEDticos, pares ou sequ\xEAncias n\xE3o poder\xE1 analisar esses mesmos dados. Para regras puramente anal\xEDticas ou visuais, normalmente deixe **Consume dice** desativado.\n\n### 2.4 Como o total \xE9 calculado\n\nCada regra produz um valor num\xE9rico `successes`. Regras de contagem e agrupamento normalmente somam valores positivos; regras de cancelamento e classifica\xE7\xE3o podem produzir penalidades. O total intermedi\xE1rio \xE9 a soma assinada dos resultados. O total exibido como sucessos \xE9 limitado a zero no final:\n\n```text\nnetSuccesses = soma dos resultados das regras\nsuccesses    = max(0, netSuccesses)\n```\n\nPortanto, o total l\xEDquido pode ser negativo, mas o total final de sucessos n\xE3o fica abaixo de zero. Um `result-modifier` altera o resultado da regra-alvo; a diferen\xE7a entre o valor anterior e o novo valor \xE9 registrada na etapa do modificador.\n\n## 3. Controles comuns das regras\n\nNem todos os tipos de regra exibem todos os controles, mas os campos abaixo s\xE3o compartilhados quando fazem sentido.\n\n| Controle | Significado |\n|---|---|\n| **Rule ID** | Identificador t\xE9cnico, \xFAnico no Dice Field, usado por f\xF3rmulas, grupos e modificadores. N\xE3o \xE9 o nome que aparece no resumo. |\n| **Rule type** | Mec\xE2nica executada: contagem, cancelamento, conjuntos, combina\xE7\xF5es, total, extremos, sequ\xEAncia, outcomes ou modificador. |\n| **Consume dice** | Remove os dados selecionados do conjunto dispon\xEDvel para as regras seguintes. |\n| **Dice group** | Restringe a regra aos membros do grupo nomeado. Sem essa configura\xE7\xE3o, a regra examina todo o conjunto dispon\xEDvel. |\n| **Die filter** | Aplica filtros adicionais \xE0 regra. Quando tamb\xE9m h\xE1 um grupo, os filtros s\xE3o combinados por interse\xE7\xE3o. |\n| **Visual classification** | Define um r\xF3tulo e uma cor pr\xF3prios para os dados selecionados por essa regra. N\xE3o altera o total num\xE9rico. |\n\nO editor limita cada Dice Field a **12 regras** e **8 grupos nomeados**. IDs de regra e grupo aceitam de 1 a 40 caracteres entre letras, n\xFAmeros, `_` e `-`. Os IDs precisam ser \xFAnicos dentro de suas respectivas cole\xE7\xF5es.\n\n### 3.1 Filtros de dados\n\nFiltros podem restringir os dados pela identidade do dado ou pelo resultado:\n\n| Propriedade | Efeito |\n|---|---|\n| **Minimum value** | Inclui resultados maiores ou iguais ao m\xEDnimo. |\n| **Maximum value** | Inclui resultados menores ou iguais ao m\xE1ximo. |\n| **Die sides** | Inclui dados cuja quantidade de faces (`RolledDie.max`) esteja na lista. Ex.: `6`, `8`, `10`, `20`, `100`. |\n| **Die names** | Inclui dados cujo nome ou nota\xE7\xE3o coincida exatamente, sem diferenciar mai\xFAsculas/min\xFAsculas. Ex.: `d10`. |\n| **Die labels** | Inclui dados cujo label coincida exatamente, sem diferenciar mai\xFAsculas/min\xFAsculas. Labels s\xE3o comuns em pools que distinguem categorias de dados. |\n\nOs limites de valor s\xE3o inteiros entre `-100000` e `100000`; m\xEDnimo n\xE3o pode ser maior que m\xE1ximo. Cada lista de faces, nomes ou labels aceita at\xE9 16 entradas \xFAnicas. Nomes e labels t\xEAm limite de 40 caracteres por entrada.\n\nOs filtros de grupo e de regra s\xE3o cumulativos. Por exemplo, se um grupo cont\xE9m dados rotulados `fire` e `ice`, e a regra restringe `Die labels` a `fire`, somente os dados `fire` daquele grupo entram na regra.\n\n## 4. Tipos de regra\n\n### 4.1 Count successes (`success-count`) \u2014 contar sucessos\n\nTesta cada dado contra uma condi\xE7\xE3o e soma uma quantidade configur\xE1vel para cada dado aprovado.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **When** | Condi\xE7\xE3o aplicada ao valor de cada dado. |\n| **Successes per die** | Quantidade somada por dado que satisfaz a condi\xE7\xE3o. Aceita valores de `1` a `1000` ou uma entrada num\xE9rica din\xE2mica. |\n\nExemplo: um pool de d10 onde cada resultado igual ou superior a 7 vale um sucesso:\n\n```json\n{\n  "id": "successes",\n  "type": "success-count",\n  "consumeDice": false,\n  "when": { "operator": ">=", "value": 7 },\n  "successesPerDie": 1\n}\n```\n\nSe tr\xEAs dados satisfizerem a condi\xE7\xE3o, a regra retorna `3`. O campo `selectedDiceIndices` cont\xE9m os tr\xEAs dados e o `dieTrace` marca cada um como `matched` ou `not-matched`.\n\n### 4.2 Successes and failures (`cancel-successes`) \u2014 sucessos com cancelamento de falhas\n\nConta sucessos e falhas separadamente e calcula um resultado l\xEDquido:\n\n```text\n(success dice \xD7 successesPerSuccess)\n\u2212 (failure dice \xD7 cancelsPerFailure)\n```\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Success when** | Condi\xE7\xE3o para um dado entrar na contagem de sucessos. |\n| **Failure when** | Condi\xE7\xE3o para um dado cancelar sucessos. |\n| **Successes per success** | Peso de cada sucesso. |\n| **Cancels per failure** | Quantidade cancelada por cada falha. |\n\nAs duas condi\xE7\xF5es s\xE3o avaliadas independentemente. Um mesmo dado pode satisfazer ambas e contar dos dois lados. Nesse caso, o rastreamento individual registra `success-and-failure`. O dado f\xEDsico \xE9 selecionado uma vez e, se `consumeDice` estiver ativo, \xE9 consumido uma vez.\n\nExemplo: cada resultado `>= 6` vale `1`; cada `1` cancela `1`:\n\n```json\n{\n  "id": "success-cancel",\n  "type": "cancel-successes",\n  "consumeDice": false,\n  "successWhen": { "operator": ">=", "value": 6 },\n  "failureWhen": { "operator": "=", "value": 1 },\n  "successesPerSuccess": 1,\n  "cancelsPerFailure": 1\n}\n```\n\n### 4.3 Matching sets (`matching-sets`) \u2014 conjuntos de resultados iguais\n\nAgrupa dados que mostram exatamente o mesmo valor. \xC9 a regra usada para pares, trincas e conjuntos maiores.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Dice per set (`matchSize`)** | Quantos dados iguais formam um conjunto. Inteiro de `2` a `20`. |\n| **Matching face (`face`)** | Um valor espec\xEDfico a ser agrupado. `null` significa qualquer resultado repetido. |\n| **Successes per set** | Valor somado por conjunto completo. |\n| **Selection** | Ao escolher entre dados iguais, usa os primeiros ou os \xFAltimos da ordem original da rolagem. |\n| **Maximum groups** | Limita quantos conjuntos completos s\xE3o contabilizados. Omitido significa todos. |\n| **Group order** | Decide quais conjuntos recebem prioridade quando existe um limite. |\n\nExemplo de pares de qualquer valor:\n\n```json\n{\n  "id": "pairs",\n  "type": "matching-sets",\n  "consumeDice": false,\n  "matchSize": 2,\n  "face": null,\n  "successesPerSet": 1,\n  "selection": "first-rolled"\n}\n```\n\nSe os resultados forem `4, 4, 4, 9, 9`, a regra encontra um par de `4` e um par de `9`; o terceiro `4` fica sem par. Os conjuntos s\xE3o disjuntos: um dado n\xE3o pertence a dois conjuntos criados por esta mesma regra.\n\n`face: 10` restringe o agrupamento aos dados que mostram `10`. `face: null` considera todas as faces iguais, mesmo que venham de dados com quantidades de faces diferentes; use **Die sides** se quiser separar d6 de d10, por exemplo.\n\n`selection` escolhe quais c\xF3pias do mesmo valor s\xE3o usadas: `first-rolled` (padr\xE3o) ou `last-rolled`. `groupOrder` controla a ordem dos conjuntos completos: `first-rolled`, `last-rolled`, `highest-value` ou `lowest-value`. Se `maxGroups` for menor que o n\xFAmero encontrado, somente os primeiros conjuntos nessa ordem recebem pontua\xE7\xE3o e sele\xE7\xE3o.\n\n### 4.4 Dice combinations by sum (`sum-combination`) \u2014 combina\xE7\xF5es que atingem uma soma\n\nProcura subconjuntos **sem sobreposi\xE7\xE3o** cuja soma seja exatamente o alvo. \xC9 \xFAtil quando um grupo \xE9 definido por soma, n\xE3o por faces iguais ou sequ\xEAncia.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Target sum** | Soma exata exigida para cada combina\xE7\xE3o. Inteiro de `1` a `100000`. |\n| **Successes per group** | Valor concedido por combina\xE7\xE3o encontrada. |\n| **Selection** | Objetivo para escolher entre v\xE1rias solu\xE7\xF5es: `max-groups`, `fewest-dice`, `most-dice`, `highest-values` ou `lowest-values`. |\n| **Maximum groups** | Limita o n\xFAmero de combina\xE7\xF5es pontuadas. |\n| **Group order** | Ordena os grupos encontrados para aplicar o limite. |\n| **Search budget** | N\xFAmero m\xE1ximo de n\xF3s explorados pela busca combinat\xF3ria. De `100` a `500000`; padr\xE3o `50000`. |\n\nSomente dados com valor positivo e menor ou igual ao alvo podem participar. Dados de valor zero, negativos ou acima do alvo s\xE3o ignorados nesta regra, mesmo que sejam eleg\xEDveis em outras regras.\n\n`max-groups` procura maximizar a quantidade de combina\xE7\xF5es. As demais op\xE7\xF5es funcionam como crit\xE9rios de desempate quando a quantidade de grupos \xE9 igual: usar menos dados, usar mais dados, preferir valores altos ou preferir valores baixos. O resultado cont\xE9m grupos sem sobreposi\xE7\xE3o.\n\nA busca tem or\xE7amento para evitar que pools grandes bloqueiem a interface. Se o limite for atingido antes de provar que a solu\xE7\xE3o \xE9 \xF3tima, o Forge retorna a melhor solu\xE7\xE3o encontrada at\xE9 aquele momento e marca `searchStats.optimal` como `false`. O Roll Log pode indicar que a busca n\xE3o foi \xF3tima. Aumentar o or\xE7amento pode melhorar a busca, mas tamb\xE9m aumenta o custo de processamento.\n\n### 4.5 Total sum / raises (`total-threshold`) \u2014 total e etapas\n\nSoma todos os dados que passaram pelos filtros e concede pontos por limiar e etapas adicionais.\n\n```text\nse total < target:\n    resultado = 0\nsen\xE3o:\n    etapas = 1 + floor((total - target) / step)\n    resultado = etapas \xD7 successesPerStep\n```\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Initial threshold (`target`)** | Total m\xEDnimo para alcan\xE7ar a primeira etapa. Aceita `0` a `100000`. |\n| **Raise step (`step`)** | Intervalo para cada etapa adicional. Deve ser maior que zero. |\n| **Successes per step** | Pontos concedidos por etapa completa. |\n\nExemplo: `target = 10`, `step = 4`, `successesPerStep = 1`:\n\n| Soma dos dados | Resultado |\n|---:|---:|\n| 9 | 0 |\n| 10 | 1 |\n| 13 | 1 |\n| 14 | 2 |\n| 18 | 3 |\n\nTodos os dados considerados contribuem para a soma. O grupo l\xF3gico da regra registra esses dados mesmo quando o total n\xE3o atinge o limiar; entretanto, `selectedDiceIndices` s\xF3 cont\xE9m dados quando pelo menos uma etapa foi atingida. Isso \xE9 intencional: contribuir para uma soma e ser selecionado como sucesso s\xE3o conceitos diferentes.\n\n### 4.6 Highest or lowest die (`highest-lowest`) \u2014 maior ou menor resultado\n\nEscolhe um \xFAnico dado \u2014 o maior ou o menor entre os dados dispon\xEDveis ap\xF3s os filtros \u2014 e testa esse resultado contra uma condi\xE7\xE3o.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Pick** | `highest` ou `lowest`. |\n| **When** | Condi\xE7\xE3o aplicada somente ao dado escolhido. |\n| **Successes** | Pontua\xE7\xE3o concedida se o dado escolhido satisfizer a condi\xE7\xE3o. |\n\nSe houver empate, o primeiro dado encontrado na ordem original vence, pois o desempate usa compara\xE7\xE3o estrita. Se a condi\xE7\xE3o falhar, a regra n\xE3o seleciona nenhum dado e concede zero. Se passar, seleciona apenas o dado escolhido.\n\n### 4.7 Number sequences (`sequence`) \u2014 sequ\xEAncias num\xE9ricas\n\nLocaliza grupos disjuntos de resultados inteiros consecutivos, em ordem crescente ou decrescente.\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **Sequence length** | Quantos valores consecutivos formam a sequ\xEAncia. Inteiro de `2` a `20`. |\n| **Direction** | `ascending` ou `descending`. |\n| **Successes per sequence** | Pontos concedidos por sequ\xEAncia completa. |\n| **Selection** | Escolhe a primeira ou a \xFAltima ocorr\xEAncia rolada de um valor duplicado. |\n| **Maximum groups** | Limita a quantidade de sequ\xEAncias pontuadas. |\n| **Group order** | Ordena as sequ\xEAncias antes de aplicar o limite. |\n\nUma sequ\xEAncia ascendente de comprimento `3` exige `n`, `n+1` e `n+2`. Os dados precisam existir para cada valor; n\xE3o basta que a soma ou a diferen\xE7a entre extremos seja adequada. Uma sequ\xEAncia usa no m\xE1ximo um dado de cada valor exigido e os grupos encontrados n\xE3o se sobrep\xF5em.\n\n`selection` decide qual dado \xE9 usado quando existem duplicatas de um mesmo valor. `groupOrder` ordena as sequ\xEAncias encontradas para aplicar `maxGroups`.\n\n### 4.8 Critical successes and failures (`critical-outcomes`) \u2014 bandas de outcome\n\nClassifica cada dado em uma de quatro categorias ou como neutro:\n\n- `critical-success`\n- `success`\n- `failure`\n- `critical-failure`\n- `neutral` (quando nenhuma condi\xE7\xE3o corresponde)\n\nCada categoria tem uma condi\xE7\xE3o e um peso:\n\n| Campo | Significado |\n|---|---|\n| **Critical success when** | Condi\xE7\xE3o para sucesso cr\xEDtico. |\n| **Success when** | Condi\xE7\xE3o para sucesso normal. |\n| **Failure when** | Condi\xE7\xE3o para falha normal. |\n| **Critical failure when** | Condi\xE7\xE3o para falha cr\xEDtica. |\n| **Critical successes per die** | Pontos somados por dado cr\xEDtico. |\n| **Successes per die** | Pontos somados por sucesso normal. |\n| **Failure penalty per die** | Penalidade subtra\xEDda por falha normal. |\n| **Critical failure penalty per die** | Penalidade subtra\xEDda por falha cr\xEDtica. |\n| **Outcome priority** | Ordem de preced\xEAncia quando mais de uma condi\xE7\xE3o corresponde ao mesmo dado. |\n\nOs pesos aceitam `0` a `1000`. Um peso zero **n\xE3o desativa a classifica\xE7\xE3o**: o dado continua recebendo outcome no trace, pode ser usado por grupos e pode receber classifica\xE7\xE3o visual; apenas n\xE3o acrescenta nem subtrai pontos.\n\nA ordem padr\xE3o de outcomes \xE9 `critical-success`, `critical-failure`, `success`, `failure`. Quando duas condi\xE7\xF5es correspondem ao mesmo dado, a primeira categoria na lista vence; cada dado recebe no m\xE1ximo uma categoria nesta regra. A prioridade \xE9 uma lista ordenada de categorias, n\xE3o um n\xFAmero.\n\nExemplo de uma escala simples com d10:\n\n```json\n{\n  "id": "outcomes",\n  "type": "critical-outcomes",\n  "consumeDice": false,\n  "criticalSuccessWhen": { "operator": "=", "value": 10 },\n  "successWhen": { "operator": ">=", "value": 7 },\n  "failureWhen": { "operator": "<=", "value": 3 },\n  "criticalFailureWhen": { "operator": "=", "value": 1 },\n  "criticalSuccessesPerDie": 2,\n  "successesPerDie": 1,\n  "failurePenaltyPerDie": 1,\n  "criticalFailurePenaltyPerDie": 2\n}\n```\n\nNeste exemplo, um `1` tamb\xE9m satisfaz `failureWhen`, mas `critical-failure` tem prioridade padr\xE3o maior e ser\xE1 a categoria escolhida. Se voc\xEA mudar a lista de prioridade, altera qual categoria vence em sobreposi\xE7\xE3o.\n\n### 4.9 Result modifier (`result-modifier`) \u2014 modificar resultado ou outcomes anteriores\n\nUm `result-modifier` n\xE3o avalia um conjunto independente de dados. Ele aponta para uma regra anterior e modifica o resultado ou a classifica\xE7\xE3o dessa regra. N\xE3o aceita **Consume dice**, grupo, filtro local ou `Visual classification` pr\xF3pria.\n\nO alvo precisa ser uma regra anterior que n\xE3o seja outro modificador.\n\n#### Modificadores num\xE9ricos\n\n| Opera\xE7\xE3o | Efeito |\n|---|---|\n| `add` | Soma o operando ao resultado atual. |\n| `subtract` | Subtrai o operando. |\n| `multiply` | Multiplica o resultado pelo operando. |\n| `divide` | Divide pelo operando; divis\xE3o por zero \xE9 rejeitada. |\n| `set` | Substitui o resultado pelo operando. |\n| `minimum` | Imp\xF5e um piso: resultado final = maior entre valor atual e operando. |\n| `maximum` | Imp\xF5e um teto: resultado final = menor entre valor atual e operando. |\n| `cancel-result` | Define o resultado-alvo como zero e impede modifica\xE7\xF5es posteriores daquele alvo. |\n\nO valor pode ser fixo, vir do resultado de outra regra anterior ou ser uma express\xE3o num\xE9rica. Um `when` opcional testa o resultado atual do alvo antes de aplicar a mudan\xE7a. Se a condi\xE7\xE3o n\xE3o for atendida, o modificador \xE9 ignorado.\n\nExemplo: garantir pelo menos 1 sucesso quando uma regra `success-count` produzir algum resultado positivo:\n\n```json\n{\n  "id": "minimum-success",\n  "type": "result-modifier",\n  "targetRuleId": "successes",\n  "operation": "minimum",\n  "value": 1,\n  "when": { "operator": ">", "value": 0 }\n}\n```\n\nO detalhe do resultado registra o valor anterior, o novo valor e a regra que aplicou a mudan\xE7a. A diferen\xE7a entre o valor antigo e o novo entra no total l\xEDquido da pipeline; assim, o resultado original n\xE3o \xE9 contado duas vezes. `ruleResult("successes")` ap\xF3s esse modificador passa a retornar o resultado atualizado. O resultado modificado \xE9 limitado a um valor absoluto de `10.000.000` e arredondado para seis casas decimais.\n\n#### Modificadores de outcome\n\nAs opera\xE7\xF5es `convert-outcomes`, `replace-outcomes` e `protect-outcomes` exigem que o alvo seja uma regra `critical-outcomes`.\n\n**Convert outcomes**\n\nConverte uma quantidade especificada de dados de uma categoria para outra. Exige:\n\n- `fromOutcome` e `toOutcome` diferentes;\n- `count` inteiro de `1` a `500`;\n- opcionalmente `when`, que verifica o resultado agregado atual do alvo;\n- opcionalmente `dieWhen`, que filtra os dados pelo valor rolado;\n- `selection` para ordenar candidatos: primeiro/\xFAltimo rolado, maior valor ou menor valor;\n- `priority` de `-100` a `100` para resolver concorr\xEAncia entre convers\xF5es.\n\n**Replace outcomes**\n\nTem o mesmo funcionamento de `convert-outcomes`, mas `count` \xE9 opcional. Sem `count`, tenta substituir todos os dados eleg\xEDveis que correspondam \xE0 categoria de origem.\n\n**Protect outcomes**\n\nMarca as categorias escolhidas como protegidas contra convers\xF5es ou substitui\xE7\xF5es posteriores. Pode filtrar os dados com `dieWhen` e testar o resultado do alvo com `when`. Exige uma ou mais categorias entre `critical-success`, `success`, `failure` e `critical-failure`.\n\nUma classifica\xE7\xE3o protegida n\xE3o pode ser alterada por um modificador posterior. Para convers\xF5es n\xE3o protegidas, uma prioridade maior pode substituir a classifica\xE7\xE3o anterior. Em empate, a convers\xE3o anterior \xE9 preservada; para o mesmo outcome de origem, o c\xF3digo permite substitui\xE7\xE3o com prioridade igual, mas uma classifica\xE7\xE3o j\xE1 convertida por outra origem exige prioridade estritamente maior.\n\n> [!note] Tr\xEAs propriedades diferentes chamadas \u201Cpriority\u201D\n> 1. `critical-outcomes.priority`: **ordem das categorias** ao classificar um dado inicialmente.\n> 2. `result-modifier.priority`: prioridade num\xE9rica de uma convers\xE3o/substitui\xE7\xE3o de outcome.\n> 3. `visualClassification.priority`: prioridade num\xE9rica para escolher a **cor/r\xF3tulo visual** se v\xE1rias classifica\xE7\xF5es forem aplic\xE1veis ao mesmo dado.\n>\n> Elas n\xE3o s\xE3o intercambi\xE1veis e n\xE3o alteram umas \xE0s outras.\n\n## 5. Grupos nomeados\n\nUm **grupo nomeado** \xE9 um subconjunto reutiliz\xE1vel dos dados de uma rolagem. Uma regra pode ser limitada a um grupo, e uma express\xE3o pode consultar contagem, soma, m\xE9dia, mediana, m\xEDnimo, m\xE1ximo e interse\xE7\xF5es de grupos.\n\nCada Dice Field aceita at\xE9 **8 grupos**. Um grupo tem:\n\n| Propriedade | Descri\xE7\xE3o |\n|---|---|\n| **ID** | Identificador t\xE9cnico \xFAnico, usado nas express\xF5es. |\n| **Name** | Nome de exibi\xE7\xE3o, at\xE9 40 caracteres e \xFAnico sem diferenciar mai\xFAsculas/min\xFAsculas. |\n| **Filter** | Filtro est\xE1tico de dados. |\n| **Result condition** | Condi\xE7\xE3o din\xE2mica avaliada para cada valor. |\n| **Source** | Pertencimento derivado de uma regra anterior ou de outro grupo. |\n| **Expression** | Express\xE3o booleana avaliada separadamente para cada dado. |\n\nPelo menos um entre `filter`, `resultCondition`, `source` ou `expression` precisa restringir o grupo. Um `filter` vazio (`{}`) \xE9 v\xE1lido quando outra propriedade din\xE2mica est\xE1 configurada.\n\n### 5.1 Como os crit\xE9rios do grupo se combinam\n\nQuando v\xE1rias propriedades est\xE3o configuradas, todas precisam aprovar o dado. A l\xF3gica geral \xE9 **AND**:\n\n```text\nmembros iniciais dispon\xEDveis\n  \u2192 Filter\n  \u2192 Source\n  \u2192 Result condition\n  \u2192 Expression\n  = membros do grupo\n```\n\n- `Filter` restringe por valor, lados, nome ou label.\n- `Source` restringe por proced\xEAncia em uma regra ou em outros grupos.\n- `Result condition` compara o resultado num\xE9rico do dado.\n- `Expression` executa a express\xE3o segura por dado.\n\nUma regra que referencia `groupId` recebe apenas os membros que sobreviveram a todos esses filtros, al\xE9m do `dieFilter` local da pr\xF3pria regra.\n\nGrupos s\xE3o avaliados no contexto do pipeline no instante em que a regra \xE9 executada. Por isso, um dado consumido por uma regra anterior n\xE3o volta a aparecer em um grupo usado por uma regra posterior.\n\n### 5.2 Result condition\n\n`resultCondition` \xE9 uma compara\xE7\xE3o ou um grupo de compara\xE7\xF5es contra o valor rolado de cada dado. Os operadores s\xE3o `=`, `<`, `<=`, `>` e `>=`.\n\nVoc\xEA pode combinar de 2 a 8 compara\xE7\xF5es usando:\n\n- `all`: todas devem ser verdadeiras (AND);\n- `any`: pelo menos uma deve ser verdadeira (OR).\n\nExemplo: incluir resultados de 5 a 8:\n\n```json\n{\n  "join": "all",\n  "conditions": [\n    { "operator": ">=", "value": 5 },\n    { "operator": "<=", "value": 8 }\n  ]\n}\n```\n\n### 5.3 Source: grupos derivados de regras e grupos\n\n`source` pode ser uma cl\xE1usula \xFAnica, refer\xEAncia a grupo ou uma \xE1rvore de cl\xE1usulas `all`/`any`.\n\nModos de cl\xE1usula:\n\n| Mode | Inclui o dado quando\u2026 |\n|---|---|\n| `selected` | A regra anterior selecionou aquele dado. |\n| `not-selected` | O dado estava no escopo da regra anterior, mas n\xE3o foi selecionado por ela. |\n| `die-outcome` | O trace da regra anterior atribuiu ao dado um dos outcomes listados. |\n| `rule-result` | O dado estava no escopo da regra e o resultado agregado da regra satisfaz a condi\xE7\xE3o. |\n\nExemplo: selecionar os dados que foram classificados como falha por uma regra de outcomes:\n\n```json\n{\n  "ruleId": "outcomes",\n  "mode": "die-outcome",\n  "outcomes": ["failure", "critical-failure"]\n}\n```\n\nExemplo: combinar duas fontes com AND:\n\n```json\n{\n  "join": "all",\n  "clauses": [\n    { "ruleId": "successes", "mode": "selected" },\n    { "groupId": "red-dice" }\n  ]\n}\n```\n\nO exemplo s\xF3 inclui dados que foram selecionados pela regra `successes` **e** pertencem ao grupo `red-dice`. Troque `all` por `any` para incluir dados que atendam a qualquer uma das duas fontes.\n\nAs \xE1rvores podem ser aninhadas, mas h\xE1 limites de seguran\xE7a: profundidade m\xE1xima `4`, at\xE9 `32` n\xF3s e de `2` a `8` cl\xE1usulas por n\xF3 composto. Ciclos entre grupos s\xE3o rejeitados. Um grupo pode referenciar outro grupo; refer\xEAncias circulares n\xE3o s\xE3o aceitas.\n\n### 5.4 Expression: pertin\xEAncia calculada por dado\n\nA express\xE3o de grupo \xE9 avaliada uma vez para cada dado candidato. Ela precisa resultar em `true` ou `false`. Um n\xFAmero isolado, texto ou express\xE3o inv\xE1lida n\xE3o cria pertin\xEAncia.\n\nExemplo: grupo com dados de valor 10 rotulados `hunger`:\n\n```text\ndie.value == 10 && die.label == "hunger"\n```\n\nExemplo: dados selecionados por uma regra anterior que tamb\xE9m perten\xE7am a um grupo:\n\n```text\nruleSelected("successes") && groupContains("special-dice")\n```\n\nAs express\xF5es de pertin\xEAncia n\xE3o podem usar `groupOutcomeCount` ou `groupOutcomeScore`; esses helpers s\xE3o destinados a entradas num\xE9ricas agregadas. As refer\xEAncias a regras precisam apontar para regras anteriores.\n\n### 5.5 Grupos podem se sobrepor\n\nUm dado pode pertencer a v\xE1rios grupos. Isso \xE9 permitido e \xFAtil para construir classifica\xE7\xF5es compostas. O consumo, entretanto, n\xE3o \xE9 independente por grupo: consumir o dado em uma regra remove-o do pipeline inteiro.\n\n## 6. Linguagem de express\xF5es Post-Roll\n\nO Forge usa um interpretador aritm\xE9tico/booleano pr\xF3prio, com fun\xE7\xF5es permitidas explicitamente. N\xE3o \xE9 JavaScript e n\xE3o executa c\xF3digo arbitr\xE1rio. N\xE3o existem acesso a `window`, objetos globais, atribui\xE7\xF5es, loops, chamadas arbitr\xE1rias ou navega\xE7\xE3o livre por propriedades.\n\nExistem dois contextos importantes:\n\n1. **Express\xE3o de pertin\xEAncia do grupo:** avaliada para cada dado e, por isso, tem acesso a `die.*`, `ruleSelected`, `ruleOutcome`, `ruleGroupCount` e `groupContains`.\n2. **Entrada num\xE9rica din\xE2mica:** calculada uma vez como n\xFAmero agregado, sem um dado atual. Pode consultar resultados, Fields num\xE9ricos e estat\xEDsticas de grupos, mas n\xE3o pode usar vari\xE1veis ou helpers que dependem de um dado individual.\n\nAs express\xF5es aceitam at\xE9 **500 caracteres** e **256 tokens**. Valores intermedi\xE1rios devem ser finitos e n\xE3o podem ultrapassar o limite absoluto `1.000.000.000`. A entrada num\xE9rica final deve respeitar o intervalo espec\xEDfico daquele par\xE2metro.\n\n### 6.1 Literais e operadores\n\n| Categoria | Sintaxe |\n|---|---|\n| N\xFAmeros | `10`, `2.5`, `.5` |\n| Booleanos | `true`, `false` |\n| Texto | `"hunger"` ou `\'hunger\'` |\n| Par\xEAnteses | `(a + b) * 2` |\n| Un\xE1rios | `+a`, `-a`, `!a` |\n| Aritm\xE9ticos | `+`, `-`, `*`, `/`, `%` |\n| Compara\xE7\xE3o | `>`, `>=`, `<`, `<=` |\n| Igualdade estrita | `==`, `!=` |\n| L\xF3gica | `&&`, `||` |\n| Condicional | `condi\xE7\xE3o ? valorSeVerdadeiro : valorSeFalso` |\n\nCompara\xE7\xF5es de ordem exigem dois n\xFAmeros. `==` e `!=` exigem tipos iguais e comparam valores estritamente. Portanto, `10 == "10"` n\xE3o \xE9 verdadeiro.\n\nPara l\xF3gica, `true` e n\xFAmeros diferentes de zero s\xE3o considerados verdadeiros. `false` e `0` s\xE3o falsos. Strings n\xE3o contam como verdadeiras em um teste l\xF3gico; use compara\xE7\xF5es expl\xEDcitas como `die.label == "hunger"`. Os nomes das fun\xE7\xF5es s\xE3o interpretados sem diferenciar mai\xFAsculas/min\xFAsculas, mas IDs e keys passados como argumentos s\xE3o consultados exatamente como escritos. O interpretador avalia os dois lados de `&&`/`||` e os dois ramos de uma express\xE3o tern\xE1ria antes de escolher o resultado; n\xE3o use esses operadores como prote\xE7\xE3o para esconder uma refer\xEAncia inv\xE1lida em um dos ramos.\n\nDivis\xE3o ou resto por zero invalida a express\xE3o. Resultados n\xE3o finitos, refer\xEAncias desconhecidas, tipos incompat\xEDveis ou estouro de limite fazem a avalia\xE7\xE3o ficar indispon\xEDvel. A express\xE3o n\xE3o \xE9 interpretada parcialmente.\n\n### 6.2 Vari\xE1veis `die.*` (somente por dado)\n\nEstas vari\xE1veis s\xF3 existem nas express\xF5es de pertin\xEAncia de grupos:\n\n| Vari\xE1vel | Valor |\n|---|---|\n| `die.value` | Valor num\xE9rico rolado. |\n| `die.index` | \xCDndice zero-based do dado no resultado original completo. |\n| `die.sides` | Quantidade de faces (`die.max`). |\n| `die.max` | M\xE1ximo do dado (`RolledDie.max`). |\n| `die.min` | M\xEDnimo do dado; usa `1` quando n\xE3o houver m\xEDnimo expl\xEDcito. |\n| `die.label` | Label do dado; string vazia quando ausente. |\n| `die.name` | Nome do dado; se n\xE3o existir, usa sua nota\xE7\xE3o (como `d10`). |\n\nExemplos:\n\n```text\ndie.value >= 8\n```\n\n```text\ndie.sides == 20 && die.value == die.max\n```\n\n```text\ndie.label == "fire" || die.label == "ice"\n```\n\nLabels usados em express\xF5es de igualdade s\xE3o sens\xEDveis a mai\xFAsculas/min\xFAsculas. J\xE1 os filtros de labels e `ruleGroupCount` comparam labels sem diferenciar caixa.\n\n### 6.3 `fieldValue("field-key")`\n\nL\xEA o valor num\xE9rico exibido de um Field Number/Rating da ficha, usando a **key exata** do Field:\n\n```text\nfieldValue("difficulty")\n```\n\nN\xE3o use o label vis\xEDvel, aliases ou a key de outro Field. A compara\xE7\xE3o \xE9 por key exata. O valor \xE9 capturado no contexto da rolagem; n\xE3o \xE9 uma leitura ao vivo que muda durante o pipeline.\n\nSe o Field estiver vazio, n\xE3o num\xE9rico ou n\xE3o puder ser resolvido, `fieldValue` retorna valor indispon\xEDvel (`null`) e uma express\xE3o que dependa dele n\xE3o consegue produzir resultado. Nesta vers\xE3o, um fallback num\xE9rico ativo de **WhenEmpty** tamb\xE9m \xE9 considerado quando se aplica de forma inequ\xEDvoca ao Number/Rating; o fallback \xE9 apenas uma entrada de c\xE1lculo e n\xE3o \xE9 gravado no Field. Um valor real preenchido sempre prevalece.\n\n### 6.4 Fun\xE7\xF5es que consultam regras anteriores\n\nTodas as fun\xE7\xF5es abaixo usam o ID exato da regra. Elas s\xF3 podem consultar regras anteriores.\n\n| Fun\xE7\xE3o | Contexto | Retorno |\n|---|---|---|\n| `ruleResult("id")` | Ambos | Resultado num\xE9rico agregado da regra, incluindo modificadores anteriores aplicados a ela. |\n| `ruleSelected("id")` | Por dado | `true` se o dado atual est\xE1 em `selectedDiceIndices` da regra. |\n| `ruleConsumed("id")` | Por dado | `true` se o dado atual foi consumido por aquela regra. |\n| `ruleSelectedCount("id")` | Ambos | Quantidade de dados selecionados pela regra. |\n| `ruleConsumedCount("id")` | Ambos | Quantidade de dados consumidos. |\n| `ruleRemainingCount("id")` | Ambos | Quantidade de dados dispon\xEDveis depois da regra. |\n| `ruleInputCount("id")` | Ambos | Quantidade de dados dispon\xEDveis antes da regra. |\n| `ruleOutcome("id", "outcome")` | Por dado | `true` se o trace da regra atribuiu o outcome indicado ao dado atual. |\n| `ruleGroupCount("id", "label")` | Por dado | Quantidade de dados com aquele label no mesmo conjunto da regra `matching-sets` que cont\xE9m o dado atual. |\n\n`ruleGroupCount` exige uma regra anterior do tipo `matching-sets`. Se o dado atual n\xE3o pertencer a nenhum conjunto daquela regra, a fun\xE7\xE3o retorna `0`. O label \xE9 comparado sem diferenciar mai\xFAsculas/min\xFAsculas.\n\nOutcomes aceitos por `ruleOutcome`:\n\n`filtered-out`, `neutral`, `matched`, `not-matched`, `success`, `failure`, `success-and-failure`, `grouped`, `not-grouped`, `not-selected`, `selected`, `below-threshold`, `critical-success`, `critical-failure`, `group-excluded`, `group-condition-excluded`, `group-source-excluded` e `group-expression-excluded`.\n\nExemplo: um dado est\xE1 em uma regra anterior de sucessos e tamb\xE9m n\xE3o foi consumido:\n\n```text\nruleSelected("successes") && !ruleConsumed("successes")\n```\n\nExemplo: classificar os dados que est\xE3o em um par e que compartilham o par com pelo menos um dado marcado como `hunger`:\n\n```text\nruleSelected("matching-pairs") && ruleGroupCount("matching-pairs", "hunger") > 0\n```\n\n`ruleGroupCount` olha somente o conjunto espec\xEDfico que cont\xE9m o dado atual; n\xE3o conta labels em todos os pares da rolagem.\n\n### 6.5 Fun\xE7\xF5es de grupos\n\nAs fun\xE7\xF5es abaixo consultam os membros do grupo indicado por ID. Elas usam os dados dispon\xEDveis no est\xE1gio atual do pipeline.\n\n| Fun\xE7\xE3o | Retorno |\n|---|---|\n| `groupCount("id")` | Quantidade de dados no grupo. |\n| `groupSum("id")` | Soma dos valores. |\n| `groupAvg("id")` / `groupAverage("id")` | M\xE9dia aritm\xE9tica. |\n| `groupMedian("id")` | Mediana; m\xE9dia dos dois valores centrais quando a quantidade \xE9 par. |\n| `groupMin("id")` | Menor valor. |\n| `groupMax("id")` | Maior valor. |\n| `groupContains("id")` | Por dado: `true` se o dado atual pertence ao grupo. |\n\nQuando um grupo est\xE1 vazio, count e sum retornam `0`; m\xE9dia, mediana, m\xEDnimo e m\xE1ximo ficam indispon\xEDveis (`null`). `groupContains` \xE9 falso se o dado atual n\xE3o pertence ao grupo.\n\nExemplo: o grupo precisa conter pelo menos dois dados e soma m\xEDnima 15:\n\n```text\ngroupCount("special") >= 2 && groupSum("special") >= 15\n```\n\n### 6.6 Opera\xE7\xF5es entre grupos\n\nEstas fun\xE7\xF5es calculam opera\xE7\xF5es de conjuntos usando os \xEDndices originais dos dados. Se o mesmo dado pertence a ambos os grupos, \xE9 contado uma vez na uni\xE3o.\n\n| Fun\xE7\xE3o | Significado |\n|---|---|\n| `groupIntersectionCount("A", "B")` | Quantidade de dados presentes em A e B. |\n| `groupUnionCount("A", "B")` | Quantidade de dados presentes em A ou B, sem duplicar. |\n| `groupDifferenceCount("A", "B")` | Quantidade de dados em A que n\xE3o est\xE3o em B. |\n| `groupSymmetricDifferenceCount("A", "B")` | Quantidade de dados em somente um dos grupos. |\n| `groupIntersectionSum("A", "B")` | Soma dos valores da interse\xE7\xE3o. |\n| `groupUnionSum("A", "B")` | Soma dos valores da uni\xE3o sem duplicatas. |\n| `groupDifferenceSum("A", "B")` | Soma dos valores que est\xE3o em A, mas n\xE3o em B. |\n\nExemplo: detectar pelo menos um dado que perten\xE7a a `red` e `successes`:\n\n```text\ngroupIntersectionCount("red", "successes") > 0\n```\n\nN\xE3o existe helper de soma para diferen\xE7a sim\xE9trica; use as contagens dispon\xEDveis ou crie grupos intermedi\xE1rios que representem a opera\xE7\xE3o necess\xE1ria.\n\n### 6.7 Outcomes agregados de grupos\n\nEstes helpers s\xE3o adequados a **entradas num\xE9ricas din\xE2micas** (os par\xE2metros que aceitam `Formula`). Eles consultam um grupo e uma regra anterior `critical-outcomes`:\n\n| Fun\xE7\xE3o | Retorno |\n|---|---|\n| `groupOutcomeCount("group-id", "outcome-rule-id", "success")` | Quantidade de membros do grupo com o outcome especificado. |\n| `groupOutcomeScore("group-id", "outcome-rule-id")` | Soma dos pesos de outcome dos membros do grupo. |\n\nOutcomes permitidos: `critical-success`, `critical-failure`, `success`, `failure`. O ID passado como segundo argumento precisa apontar para uma regra anterior `critical-outcomes` que forne\xE7a `outcomeValues`.\n\nExemplo de par\xE2metro num\xE9rico que concede 2 por sucesso no grupo:\n\n```text\ngroupOutcomeCount("targets", "outcomes", "success") * 2\n```\n\nEsses dois helpers n\xE3o s\xE3o aceitos na express\xE3o booleana de pertin\xEAncia de grupo; use-os em um campo num\xE9rico din\xE2mico.\n\n### 6.8 Fun\xE7\xF5es matem\xE1ticas\n\n`floor(x)`, `ceil(x)`, `round(x)`, `abs(x)`, `min(a, b, ...)` e `max(a, b, ...)` s\xE3o aceitas. `floor`, `ceil`, `round` e `abs` recebem exatamente um n\xFAmero; `min` e `max` recebem um ou mais n\xFAmeros.\n\nExemplo:\n\n```text\nmax(0, groupSum("pool") - fieldValue("penalty"))\n```\n\n## 7. Entradas num\xE9ricas din\xE2micas\n\nMuitos par\xE2metros de Post-Roll podem receber mais do que um n\xFAmero fixo. A estrutura de entrada num\xE9rica aceita tr\xEAs formatos:\n\n```json\n5\n```\n\n```json\n{ "ruleResult": "successes" }\n```\n\n```json\n{ "expression": "groupCount(\\"special\\") + 1" }\n```\n\n- N\xFAmero fixo: valor literal dentro do intervalo e tipo exigidos pelo par\xE2metro.\n- Resultado de regra: l\xEA o `successes` de uma regra anterior.\n- Expression: calcula um n\xFAmero usando helpers agregados de regra/grupo e `fieldValue()`.\n\nEntradas num\xE9ricas din\xE2micas n\xE3o t\xEAm um `die` atual. Portanto, `die.value`, `ruleSelected`, `ruleConsumed`, `ruleOutcome`, `ruleGroupCount` e `groupContains` n\xE3o podem ser usados nelas. Esses helpers precisam de contexto por dado. O editor valida as refer\xEAncias e rejeita IDs de regras que ainda n\xE3o foram declarados antes.\n\nAlguns par\xE2metros exigem inteiros (por exemplo, quantidade de dados por conjunto, face espec\xEDfica, quantidade de grupos e comprimento de sequ\xEAncia). Outros aceitam decimais. A faixa tamb\xE9m depende do par\xE2metro; consulte a tabela do tipo de regra.\n\n## 8. Classifica\xE7\xE3o visual personalizada\n\nUma regra que seleciona dados pode definir `Visual classification`: um label livre e uma cor hexadecimal. Isso separa a apresenta\xE7\xE3o visual da terminologia do sistema de RPG.\n\n```json\n"visualClassification": {\n  "label": "Special result",\n  "color": "#09DB06",\n  "priority": 20\n}\n```\n\n| Propriedade | Limites e comportamento |\n|---|---|\n| `label` | Texto n\xE3o vazio, de 1 a 40 caracteres. |\n| `color` | Cor hexadecimal `#RRGGBB`. |\n| `priority` | Inteiro de `-100` a `100`; padr\xE3o `0`. |\n| `outcomes` | Opcional; um ou mais entre `critical-success`, `critical-failure`, `success`, `failure`. |\n\nQuando `outcomes` n\xE3o \xE9 informado, a cor se aplica aos dados selecionados pela regra (`selectedDiceIndices`). Quando `outcomes` \xE9 informado, a classifica\xE7\xE3o considera os outcomes correspondentes no trace da regra. Para uma regra de pares ou sequ\xEAncias, normalmente omita `outcomes`, pois ela registra `grouped` em vez de uma categoria universal de outcome.\n\nSe mais de uma regra atribuir classifica\xE7\xE3o ao mesmo dado:\n\n1. vence a classifica\xE7\xE3o com maior prioridade num\xE9rica;\n2. se houver empate, vence a primeira regra na ordem de `postRollRules`.\n\nA prioridade padr\xE3o `0` \xE9 usada quando o campo n\xE3o existe. Essa prioridade afeta somente r\xF3tulo/cor visual; n\xE3o muda sucessos, consumo ou classifica\xE7\xE3o num\xE9rica. `result-modifier.priority` \xE9 outro recurso, independente. A propriedade `outcomes` s\xF3 funciona quando a regra produz no trace uma das quatro categorias listadas; `critical-outcomes` e `cancel-successes` podem produzi-las. Uma regra `success-count` usa `matched`/`not-matched`, e uma regra de pares usa `grouped`/`not-grouped`; nesses tipos, deixe `outcomes` omitido para colorir os dados selecionados.\n\nA propriedade antiga `visualOutcome` (`messy`, `clean`, `bestial`) \xE9 mantida apenas para compatibilidade com Templates antigos. Para Templates novos, use `visualClassification`.\n\n## 9. Presets reutiliz\xE1veis\n\nO editor oferece presets gen\xE9ricos como ponto de partida. Entre os presets internos est\xE3o:\n\n- **Success Pool:** conta dados acima de um limiar.\n- **Successes with Failure Cancellation:** conta sucessos e subtrai falhas.\n- **Critical Outcome Bands:** classifica resultados cr\xEDticos, sucessos e falhas.\n- **Matching Pairs / Matching Triples:** encontra resultados repetidos.\n- **Sum-to-Target Groups:** procura combina\xE7\xF5es cuja soma atinge um alvo.\n- **Threshold Steps:** calcula total e etapas.\n- **Highest Result / Lowest Result:** testa apenas o maior ou menor dado.\n- **Ascending Sequence / Descending Sequence:** encontra sequ\xEAncias consecutivas.\n- **Two-stage Success Pool:** consome dados em uma etapa e avalia o restante em outra.\n\nVoc\xEA pode salvar uma configura\xE7\xE3o do Field como preset pr\xF3prio e reutiliz\xE1-la em outro Dice Field. O Template pode armazenar at\xE9 **30 presets**. Um preset salvo inclui as regras e os grupos usados por elas.\n\n> [!warning] Aplicar um preset substitui a configura\xE7\xE3o atual\n> Ao aplicar um preset, o Forge substitui `postRollRules` e `postRollGroups` do Dice Field selecionado. Salve a configura\xE7\xE3o atual como preset antes de substitu\xED-la se quiser preserv\xE1-la.\n\n## 10. Estrutura JSON de refer\xEAncia\n\nUm exemplo reduzido com contagem de sucessos, agrupamento de pares e duas classifica\xE7\xF5es calculadas:\n\n```json\n{\n  "key": "test_roll",\n  "label": "Test Roll",\n  "type": "dice",\n  "diceFormula": "4d10",\n  "postRollRules": [\n    {\n      "id": "successes",\n      "type": "success-count",\n      "consumeDice": false,\n      "when": { "operator": ">=", "value": 6 },\n      "successesPerDie": 1\n    },\n    {\n      "id": "pairs",\n      "type": "matching-sets",\n      "consumeDice": false,\n      "matchSize": 2,\n      "face": null,\n      "successesPerSet": 2,\n      "visualClassification": {\n        "label": "Matching pair",\n        "color": "#2563EB",\n        "priority": 0\n      }\n    }\n  ],\n  "postRollGroups": [\n    {\n      "id": "high-pairs",\n      "name": "High pairs",\n      "filter": {},\n      "expression": "die.value >= 8 && ruleSelected(\\"pairs\\")"\n    }\n  ]\n}\n```\n\nA regra `pairs` usa `face: null` e `matchSize: 2`, ent\xE3o agrupa quaisquer dois dados de mesmo valor. O grupo `high-pairs` cont\xE9m os dados de valor `8` ou maior que tamb\xE9m foram selecionados pela regra de pares. Observe que o ID da regra \xE9 `pairs`, e o ID do grupo \xE9 `high-pairs`; express\xF5es precisam usar esses IDs exatamente.\n\n### 10.1 Exemplo de classifica\xE7\xE3o por composi\xE7\xE3o do par\n\nSuponha que os dados possuam labels `normal` e `hunger`. Depois de criar uma regra anterior `matching-pairs`, duas express\xF5es podem separar os dados do par conforme exista ou n\xE3o algum dado `hunger` naquele mesmo par:\n\n**Par que cont\xE9m pelo menos um dado `hunger`:**\n\n```text\ndie.value == 10 &&\nruleSelected("matching-pairs") &&\nruleGroupCount("matching-pairs", "hunger") > 0\n```\n\n**Par sem dados `hunger`:**\n\n```text\ndie.value == 10 &&\nruleSelected("matching-pairs") &&\nruleGroupCount("matching-pairs", "hunger") == 0\n```\n\nAs duas express\xF5es classificam os dois dados do par, n\xE3o apenas o dado que cont\xE9m o label `hunger`. Elas n\xE3o decidem se o par \xE9 um cr\xEDtico bem-sucedido: para exigir um total de sucessos m\xEDnimo, acrescente uma compara\xE7\xE3o com `ruleResult()` e `fieldValue()` \xE0 express\xE3o.\n\n## 11. Roll Log e diagn\xF3stico\n\nCada regra produz uma trilha com:\n\n- ID e tipo;\n- descri\xE7\xE3o resumida (`detail`);\n- valor num\xE9rico produzido (`successes`);\n- quantidade de dados recebidos (`inputDice`);\n- quantidade considerada ap\xF3s grupo e filtros;\n- dados selecionados e consumidos;\n- quantidade restante para a pr\xF3xima regra;\n- grupos l\xF3gicos e os \xEDndices dos dados que os comp\xF5em;\n- rastreamento individual (`dieTrace`);\n- contadores de outcomes, pesos e modifica\xE7\xF5es, quando aplic\xE1vel;\n- estat\xEDsticas da busca para combina\xE7\xF5es por soma.\n\nO `dieTrace` registra um outcome por dado para aquela regra, al\xE9m de um motivo curto. Outcomes poss\xEDveis:\n\n| Trace | Interpreta\xE7\xE3o geral |\n|---|---|\n| `filtered-out` | Exclu\xEDdo pelo filtro local da regra. |\n| `neutral` | N\xE3o recebeu outcome de sucesso/falha na regra. |\n| `matched` / `not-matched` | Satisfez ou n\xE3o a condi\xE7\xE3o de `success-count`. |\n| `success` / `failure` | Satisfez a condi\xE7\xE3o de sucesso ou falha. |\n| `success-and-failure` | Satisfez as duas condi\xE7\xF5es de `cancel-successes`. |\n| `grouped` / `not-grouped` | Entrou ou n\xE3o em um conjunto, combina\xE7\xE3o ou sequ\xEAncia selecionada. |\n| `not-selected` | Estava no escopo, mas n\xE3o foi escolhido. |\n| `selected` | Foi escolhido por uma regra agregada/extremo. |\n| `below-threshold` | Contribuiu para um total que n\xE3o atingiu o limiar. |\n| `critical-success` / `critical-failure` | Outcome atribu\xEDdo por `critical-outcomes`. |\n| `group-excluded` | N\xE3o passou pelo filtro do grupo. |\n| `group-source-excluded` | N\xE3o passou pela fonte de pertencimento do grupo. |\n| `group-condition-excluded` | N\xE3o passou por `resultCondition` do grupo. |\n| `group-expression-excluded` | N\xE3o passou pela express\xE3o do grupo. |\n\nO trace \xE9 relativo a uma regra; o mesmo dado pode ser `grouped` em uma regra e `critical-success` em outra.\n\n### Problemas comuns\n\n| Sintoma | Verifica\xE7\xF5es |\n|---|---|\n| A regra retorna zero | Confirme a condi\xE7\xE3o, o filtro, o grupo selecionado e se dados anteriores consumiram os candidatos. |\n| Uma f\xF3rmula n\xE3o consegue ler uma regra | Confirme que a regra referenciada aparece antes e use o ID, n\xE3o o nome. |\n| `fieldValue()` n\xE3o funciona | Use a key exata de um Number/Rating num\xE9rico; um Field vazio sem WhenEmpty num\xE9rico resolv\xEDvel n\xE3o vira zero. |\n| `ruleSelected()` retorna falso | O helper verifica sele\xE7\xE3o individual da regra anterior; n\xE3o significa apenas que a regra teve resultado positivo. |\n| `ruleGroupCount()` retorna zero | O dado atual precisa pertencer a um conjunto da regra `matching-sets`; o label \xE9 contado somente nesse conjunto. |\n| Os pares aparecem, mas a cor n\xE3o | Verifique se a regra de pares seleciona esses dados e se a classifica\xE7\xE3o est\xE1 configurada nessa regra ou numa regra posterior que tamb\xE9m os seleciona. Confira prioridade e `outcomes`. |\n| Um dado some das regras seguintes | Confira `consumeDice` nas regras anteriores. |\n| O grupo est\xE1 vazio | Verifique Filter, Source, Result condition e Expression; todos s\xE3o combinados por AND. |\n| A regra \xE9 ignorada | Verifique par\xE2metros num\xE9ricos, inteiro exigido, divis\xE3o por zero, refer\xEAncia a regra posterior ou condi\xE7\xE3o que n\xE3o foi atendida. |\n| A busca por soma n\xE3o encontra o melhor conjunto | Veja `searchStats.optimal`; se for `false`, o or\xE7amento foi atingido antes de provar a solu\xE7\xE3o \xF3tima. |\n| Um modificador de outcome n\xE3o altera o dado | Confirme que o alvo \xE9 `critical-outcomes`, que o dado corresponde ao outcome de origem, n\xE3o est\xE1 protegido e a prioridade permite a mudan\xE7a. |\n\n## 12. Limites e valida\xE7\xE3o\n\n| Recurso | Limite |\n|---|---:|\n| Regras por Dice Field | 12 |\n| Grupos nomeados por Dice Field | 8 |\n| Presets por Template | 30 |\n| ID de regra/grupo | 1\u201340 caracteres; letras, n\xFAmeros, `_`, `-` |\n| Nome de grupo | 1\u201340 caracteres; \xFAnico sem diferenciar caixa |\n| Condi\xE7\xF5es em um grupo `all`/`any` | 2\u20138 |\n| Cl\xE1usulas em um n\xF3 `source` composto | 2\u20138 |\n| Profundidade m\xE1xima do `source` | 4 |\n| N\xF3s m\xE1ximos no `source` | 32 |\n| Express\xE3o Post-Roll | 500 caracteres |\n| Tokens por express\xE3o | 256 |\n| Resultado intermedi\xE1rio de express\xE3o | valor absoluto at\xE9 1.000.000.000 |\n| Comprimento de matching set | 2\u201320 dados |\n| Tamanho de sequ\xEAncia | 2\u201320 valores |\n| M\xE1ximo de grupos pontuados por regra | 1\u2013500 |\n| Search budget de soma | 100\u2013500.000 n\xF3s; padr\xE3o 50.000 |\n| Prioridade visual | inteiro de -100 a 100; padr\xE3o 0 |\n| Peso de sucesso/penalidade | 0\u20131000 |\n\nO Forge valida os dados antes de executar. Entre os motivos para uma configura\xE7\xE3o inv\xE1lida est\xE3o IDs duplicados, grupo inexistente, refer\xEAncia circular entre grupos, regra consultando uma regra futura, refer\xEAncia a outcome em regra que n\xE3o seja `critical-outcomes`, opera\xE7\xE3o incompat\xEDvel com o tipo de alvo, filtro malformado ou entrada num\xE9rica fora da faixa.\n\nTemplates antigos sem `postRollRules` ou `postRollGroups` continuam sem essas regras; ambas as propriedades s\xE3o opcionais. A propriedade legada `visualOutcome` \xE9 lida para compatibilidade, mas novos Templates devem usar `visualClassification`.\n\n## 13. Recomenda\xE7\xF5es de arquitetura\n\n- Comece com uma regra por fun\xE7\xE3o: contagem, agrupamento, outcomes e modificadores.\n- D\xEA IDs curtos e sem\xE2nticos: `successes`, `matching-pairs`, `outcomes`, `difficulty-adjustment`.\n- N\xE3o use o nome vis\xEDvel do grupo em express\xF5es; use o ID copiado do editor.\n- Mantenha `consumeDice` desativado at\xE9 ter certeza de que regras posteriores n\xE3o precisam daqueles dados.\n- Use grupos nomeados para centralizar crit\xE9rios compartilhados, em vez de copiar express\xF5es longas em v\xE1rias regras.\n- Use express\xF5es de grupo para l\xF3gica por dado; use entradas num\xE9ricas din\xE2micas para c\xE1lculos agregados.\n- Separe classifica\xE7\xE3o mec\xE2nica (`critical-outcomes`) de apresenta\xE7\xE3o (`visualClassification`) sempre que poss\xEDvel.\n- D\xEA prioridades visuais diferentes somente quando duas classifica\xE7\xF5es realmente puderem atingir o mesmo dado.\n- Salve configura\xE7\xF5es reutiliz\xE1veis como presets antes de aplic\xE1-las a v\xE1rios Dice Fields.\n- Teste com resultados simples e previs\xEDveis (por exemplo, dois dados com valores conhecidos) antes de testar pools grandes e f\xF3rmulas complexas.\n\n## Refer\xEAncias relacionadas\n\n- [[25 - F\xF3rmulas em Number e Rating]] \u2014 f\xF3rmulas de Fields e refer\xEAncias num\xE9ricas.\n- [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 Checkboxes como entradas de f\xF3rmulas.\n- [[27 - Dice Fields e Set Dice]] \u2014 constru\xE7\xE3o da f\xF3rmula e origem dos dados.\n- [[28 - Counters]] \u2014 valores din\xE2micos de recursos e usos.\n- [[34 - F\xF3rmulas em Tables]] \u2014 c\xE1lculos em c\xE9lulas e agregados.'
   },
   {
     "name": "36 - Compendium.md",
-    "content": '---\ntitle: Statblock Forge \u2014 Compendium\naliases:\n  - Comp\xEAndio do Statblock Forge\n  - Biblioteca de Collections\n  - Compendium do Forge\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o\n  - compendium\n  - collections\nforge-version: 0.9.7\n---\n\n# Compendium\n\nO **Compendium** \xE9 uma biblioteca reutiliz\xE1vel de conte\xFAdo vinculada a Fields da categoria **Collections** de um Template. Ele permite cadastrar habilidades, itens de lista, pares de valores e grupos de magias uma \xFAnica vez e inserir c\xF3pias desses conte\xFAdos em statblocks criados a partir do Template.\n\nO Compendium pertence ao Template e ao Field que o possui. Ele n\xE3o \xE9 uma biblioteca global do Vault, n\xE3o \xE9 uma lista compartilhada automaticamente entre Templates e n\xE3o sincroniza altera\xE7\xF5es feitas em uma ficha de volta para a biblioteca.\n\n## 1. Para que serve\n\nUse o Compendium quando v\xE1rios statblocks precisarem reutilizar entradas com a mesma estrutura. Exemplos:\n\n- Habilidades, a\xE7\xF5es, tra\xE7os, rea\xE7\xF5es e talentos em Fields `entries`.\n- Op\xE7\xF5es reutiliz\xE1veis em Fields `list`.\n- Ataques, per\xEDcias, defesas ou b\xF4nus em Fields `pairs`.\n- Grupos de magias, poderes ou capacidades em Fields `spells`.\n\nO fluxo normal \xE9:\n\n1. Configure um Field compat\xEDvel no Template.\n2. Abra a aba **Compendium** do Template Editor.\n3. Cadastre e organize os conte\xFAdos da biblioteca.\n4. Salve o Template como `.forgetemplate`.\n5. Abra um statblock criado com esse Template e entre em modo de edi\xE7\xE3o.\n6. Use o bot\xE3o **Compendium** do Field para inserir uma c\xF3pia do conte\xFAdo desejado.\n7. Edite a c\xF3pia na ficha sem alterar o item original da biblioteca.\n\nO Compendium \xE9 especialmente \xFAtil quando a mesma estrutura aparece em criaturas, personagens, equipamentos ou fichas de NPCs diferentes.\n\n## 2. Fields compat\xEDveis\n\nO Compendium s\xF3 \xE9 habilitado para Fields da categoria **Collections** cujo tipo nativo esteja entre os quatro tipos abaixo.\n\n| Tipo do Field | Conte\xFAdo de cada item | Exemplo de uso |\n|---|---|---|\n| `entries` | Uma entrada estruturada, normalmente uma habilidade com nome, descri\xE7\xE3o e Ability Parts. | A\xE7\xF5es, tra\xE7os, talentos, rea\xE7\xF5es e habilidades especiais. |\n| `list` | Um valor de texto por item. | Idiomas, resist\xEAncias, profici\xEAncias, equipamentos ou etiquetas. |\n| `pairs` | Um par nome/valor; o valor precisa ser num\xE9rico ou uma f\xF3rmula de dados reconhecida. | Ataques, b\xF4nus, per\xEDcias, CDs e dano. |\n| `spells` | Um ou mais grupos no formato de Groups compat\xEDvel com Atlas. | Magias organizadas por c\xEDrculo, uso, categoria ou frequ\xEAncia. |\n\nFields de outras categorias \u2014 como `number`, `rating`, `dice`, `checkboxes`, `choice`, `text`, `markdown`, `image` e `counters` \u2014 n\xE3o possuem uma biblioteca Compendium pr\xF3pria.\n\n> [!important] O tipo precisa corresponder\n> A biblioteca registra o tipo do Field (`fieldType`). Um item `entries` n\xE3o pode ser inserido em um Field `list`, por exemplo. Para compartilhar uma biblioteca entre Fields, os dois precisam ter exatamente o mesmo tipo nativo.\n\n## 3. Onde os dados ficam armazenados\n\nO Compendium \xE9 metadado do Forge armazenado no layout do Template. Cada Field recebe uma identidade est\xE1vel (`fieldId`) separada de sua `key` edit\xE1vel e de seu `label` vis\xEDvel.\n\nNo arquivo `.forgetemplate`, esses dados ficam dentro do objeto `statblockForge.layout`:\n\n- `fieldIds`: associa a `key` atual de cada Field a um ID est\xE1vel.\n- `compendiumByFieldId`: armazena os itens da biblioteca, indexados pelo ID est\xE1vel do Field propriet\xE1rio.\n- `compendiumSourceByFieldId`: registra Fields que usam a biblioteca pertencente a outro Field.\n\nExemplo estrutural simplificado:\n\n```json\n{\n  "statblockForge": {\n    "format": "statblock-forge-metadata",\n    "version": 1,\n    "layout": {\n      "format": "statblock-forge-layout",\n      "version": 1,\n      "templateId": "example-template-id",\n      "fieldIds": {\n        "abilities": "field_abilities_001"\n      },\n      "compendiumByFieldId": {\n        "field_abilities_001": [\n          {\n            "id": "fid_0123456789abcdef0123",\n            "name": "Second Wind",\n            "fieldType": "entries",\n            "category": "Features",\n            "value": {\n              "name": "Second Wind",\n              "desc": "Recover a small amount of stamina."\n            }\n          }\n        ]\n      },\n      "compendiumSourceByFieldId": {}\n    }\n  }\n}\n```\n\nO exemplo n\xE3o \xE9 um arquivo completo; ele mostra somente os campos relevantes para o Compendium. O restante do Template e do layout foi omitido.\n\n### 3.1 Identidade est\xE1vel do Field\n\nA biblioteca n\xE3o \xE9 indexada pelo texto do r\xF3tulo. Ela usa o ID est\xE1vel do Field. Por isso:\n\n- Alterar o `label` n\xE3o muda a biblioteca.\n- Renomear a `key` no editor do Field preserva o ID e mant\xE9m a biblioteca ligada ao Field.\n- Dois Fields com o mesmo `label` ainda podem ter bibliotecas independentes.\n- Duplicar um Field n\xE3o deve ser entendido como compartilhar sua biblioteca automaticamente; o compartilhamento precisa ser configurado na aba Compendium.\n\nN\xE3o edite manualmente `fieldIds`, `compendiumByFieldId` ou `compendiumSourceByFieldId` sem compreender as refer\xEAncias entre eles. Um ID removido ou uma refer\xEAncia incompat\xEDvel pode fazer a biblioteca deixar de aparecer para o Field.\n\n### 3.2 `.forgetemplate` e Templates nativos do Atlas\n\nA forma recomendada de preservar o Compendium \xE9 salvar o Template como arquivo Forge `.forgetemplate`. O formato incorpora os metadados Forge junto da estrutura nativa do Template.\n\nUm `.atlastemplate` \xE9 um formato nativo do Atlas e n\xE3o transforma o Compendium em uma biblioteca nativa do Atlas. O Forge pode importar um Template Atlas e criar uma c\xF3pia Forge; os recursos exclusivos do Forge, incluindo o Compendium, pertencem \xE0 c\xF3pia e aos metadados Forge. O espelho nativo publicado para compatibilidade com Atlas Roles n\xE3o torna a biblioteca Compendium dispon\xEDvel no editor nativo do Atlas.\n\n## 4. Abrir a aba Compendium\n\n1. Abra o Template no **Template Editor**.\n2. Na navega\xE7\xE3o lateral, selecione **Compendium**.\n3. Use o seletor **Field** para escolher o Field `entries`, `list`, `pairs` ou `spells` que deseja administrar.\n4. A lista mostra os itens da biblioteca efetiva daquele Field.\n\nSe nenhum Field compat\xEDvel existir, a aba informa que \xE9 necess\xE1rio adicionar um Field da categoria **Collections**.\n\nCada Field tem uma biblioteca pr\xF3pria por padr\xE3o. O seletor de Field n\xE3o muda o tipo nem a configura\xE7\xE3o do Field; apenas escolhe qual biblioteca ser\xE1 exibida e editada.\n\n## 5. Criar e organizar itens\n\nClique em **Novo** para abrir o formul\xE1rio. Todos os itens precisam de um **Nome** de biblioteca e aceitam uma **Categoria** opcional. Para alguns tipos, o formul\xE1rio pode sugerir/preencher o nome a partir do pr\xF3prio conte\xFAdo.\n\n### 5.1 Nome\n\nO nome identifica o item na biblioteca e aparece como t\xEDtulo no cart\xE3o do Compendium e no seletor do statblock.\n\n- O nome n\xE3o pode ficar vazio.\n- O nome \xE9 uma identifica\xE7\xE3o de biblioteca, n\xE3o necessariamente o texto que ser\xE1 inserido no Field.\n- Em `list`, se o nome ficar vazio, o texto do pr\xF3prio item \xE9 usado como nome.\n- Em `pairs`, se o nome ficar vazio, o r\xF3tulo do par \xE9 usado como nome.\n- Em `spells`, se o nome ficar vazio, o Forge tenta usar o cabe\xE7alho ou o primeiro valor como nome.\n\nN\xE3o h\xE1 uma exig\xEAncia de que todos os nomes da biblioteca sejam \xFAnicos; use nomes claros para facilitar a pesquisa.\n\n### 5.2 Categoria\n\nA categoria \xE9 um r\xF3tulo opcional de organiza\xE7\xE3o da biblioteca. Exemplos: `Actions`, `Traits`, `Reactions`, `Weapons`, `Defenses`, `Level 1`.\n\n- A categoria pertence ao item do Compendium, n\xE3o ao Field nem ao conte\xFAdo inserido.\n- Categorias existentes aparecem como sugest\xF5es no formul\xE1rio.\n- Tamb\xE9m \xE9 poss\xEDvel digitar uma categoria nova.\n- A lista agrupa os itens por categoria em ordem alfab\xE9tica.\n- Itens sem categoria aparecem no grupo **Sem categoria**.\n- A categoria n\xE3o \xE9 inserida no valor do Field.\n- Cada biblioteca tem suas pr\xF3prias categorias; elas n\xE3o s\xE3o globais nem sincronizadas entre bibliotecas independentes.\n\n### 5.3 Pesquisar e filtrar\n\nA lista do editor permite pesquisar por texto e filtrar por categoria.\n\nA pesquisa considera:\n\n- Nome do item.\n- Categoria.\n- Resumo leg\xEDvel do conte\xFAdo, de acordo com o tipo do Field.\n- Representa\xE7\xE3o JSON do valor armazenado, como fallback de pesquisa.\n\nA pesquisa n\xE3o diferencia mai\xFAsculas de min\xFAsculas e procura correspond\xEAncias de texto. O filtro de categoria permite mostrar todas, uma categoria espec\xEDfica ou **Sem categoria**.\n\nA pesquisa e o filtro afetam somente a visualiza\xE7\xE3o da lista; n\xE3o alteram nem removem itens.\n\n## 6. Formatos por tipo de Field\n\nOs formul\xE1rios s\xE3o espec\xEDficos para manter o conte\xFAdo no formato nativo esperado pelo Field.\n\n### 6.1 Entries \u2014 habilidades e entradas estruturadas\n\nUm item `entries` \xE9 uma entrada de habilidade. O formul\xE1rio oferece:\n\n- **Nome** da habilidade.\n- **Descri\xE7\xE3o**.\n- Campos para cada **Ability Part** configurada no Field.\n\nAs chaves do nome e da descri\xE7\xE3o s\xE3o configur\xE1veis no formato do Field. Quando n\xE3o h\xE1 personaliza\xE7\xE3o, o Forge usa `name` e `desc`.\n\nAs Ability Parts s\xE3o definidas na configura\xE7\xE3o do Field `entries` e podem ter os tipos suportados pelo editor de Parts, como `text`, `number`, `dice`, `list`, `tags`, `choice` e `counter`. O formul\xE1rio do Compendium exibe os controles de acordo com as Parts configuradas.\n\n| Ability Part | Como o conte\xFAdo \xE9 salvo |\n|---|---|\n| `text` | Texto. |\n| `number` | N\xFAmero quando o texto inteiro \xE9 num\xE9rico; caso contr\xE1rio, mant\xE9m o texto digitado. |\n| `dice` | Texto da f\xF3rmula de dados, para que o renderer do Field possa interpret\xE1-la. |\n| `list` | Lista separada por v\xEDrgulas ou quebras de linha, respeitando separadores dentro de par\xEAnteses, colchetes ou chaves. |\n| `tags` | Lista de tags separadas por v\xEDrgulas, cada uma exibida como uma tag independente. |\n| `choice` | Texto escolhido/digitado; as op\xE7\xF5es permitidas v\xEAm da configura\xE7\xE3o da Part. |\n| `counter` | Marcas booleanas e m\xE1ximo da linha. O m\xE1ximo pode ser individual por entrada. |\n\nO cart\xE3o de uma habilidade no Compendium apresenta uma pr\xE9via somente de leitura com nome, descri\xE7\xE3o e Parts. Counters s\xE3o apresentados como marcas e contagem.\n\nExemplo simplificado do valor de uma habilidade:\n\n```json\n{\n  "name": "Second Wind",\n  "desc": "Recover stamina during a short rest.",\n  "uses": [false, false, false],\n  "range": "Self"\n}\n```\n\n`uses` e `range` s\xE3o exemplos de chaves de Parts; no seu Template, use as keys que realmente foram configuradas. N\xE3o copie esse exemplo se as Parts do Field tiverem outros nomes ou tipos.\n\n### 6.2 List \u2014 itens de texto\n\nCada item da biblioteca armazena um \xFAnico texto. O formul\xE1rio pede o texto do item; o nome da biblioteca \xE9 opcional, pois pode ser preenchido automaticamente com o pr\xF3prio texto.\n\nExemplos:\n\n- `Darkvision 60 ft.`\n- `Resistance to fire`\n- `Thieves\' tools`\n\nAo inserir, o texto \xE9 acrescentado \xE0 lista atual do Field. Os valores atuais s\xE3o preservados. A inser\xE7\xE3o n\xE3o substitui toda a lista.\n\n### 6.3 Pairs \u2014 r\xF3tulo e valor\n\nCada item \xE9 um par com um r\xF3tulo e um valor. O r\xF3tulo identifica a linha; o valor aceita:\n\n- N\xFAmero, como `+5`, `12` ou `-2`.\n- F\xF3rmula de dados reconhecida pelo parser, como `2d8+3`.\n\nExemplos:\n\n| Nome | Valor |\n|---|---:|\n| Perception | `+5` |\n| Claw | `2d6+3` |\n| Difficulty | `15` |\n\nO valor num\xE9rico \xE9 armazenado como n\xFAmero. F\xF3rmulas v\xE1lidas permanecem como texto de f\xF3rmula para que a apresenta\xE7\xE3o nativa possa reconhec\xEA-las como rolagens. Texto arbitr\xE1rio que n\xE3o seja n\xFAmero nem f\xF3rmula v\xE1lida \xE9 rejeitado.\n\nAo inserir, o Forge acrescenta um novo par ao valor atual. N\xE3o substitui os pares j\xE1 existentes.\n\n### 6.4 Spells \u2014 grupos compat\xEDveis com Atlas\n\nO editor organiza o conte\xFAdo em **grupos**, e cada grupo cont\xE9m linhas de **Categoria / uso** e **Valores**.\n\n- **Nome do grupo** \xE9 opcional. Exemplo: `Arcane spells`.\n- Cada linha possui um r\xF3tulo, como `At will`, `3/day`, `1/day`, `Recharge 5\u20136`, `Circle 2` ou `Passive`.\n- O campo **Valores** aceita uma lista separada por v\xEDrgulas.\n- \xC9 poss\xEDvel adicionar/remover grupos e linhas.\n- Linhas sem valores s\xE3o ignoradas ao salvar.\n- Um r\xF3tulo de linha vazio recebe o padr\xE3o `Geral` em portugu\xEAs ou `General` em ingl\xEAs.\n\nO Forge serializa o conte\xFAdo no formato de Groups compat\xEDvel com Atlas: cabe\xE7alhos de grupo como strings terminadas em `:` e linhas como objetos de uma \xFAnica chave.\n\nExemplo simplificado:\n\n```json\n[\n  "Arcane spells:",\n  { "At will": "Light, Mage Hand" },\n  { "3/day": "Shield, Misty Step" },\n  "Special abilities:",\n  { "Recharge 5\u20136": "Arcane Burst" }\n]\n```\n\nO **Nome** do item Compendium \xE9 usado para localizar e identificar o pacote na biblioteca; os grupos e linhas acima s\xE3o o conte\xFAdo efetivamente inserido no Field.\n\n## 7. Compartilhar uma biblioteca entre Fields\n\nO Compendium pode ser compartilhado entre dois ou mais Fields compat\xEDveis do mesmo Template.\n\n1. Abra a aba **Compendium**.\n2. Selecione o Field que dever\xE1 reutilizar a biblioteca.\n3. Em **Origem do Compendium**, escolha outro Field compat\xEDvel.\n4. A biblioteca exibida passa a ser a do Field de origem.\n\nA lista de origens mostra somente Fields da categoria Collections que tenham exatamente o mesmo tipo nativo do Field selecionado. Por exemplo:\n\n- `entries` pode compartilhar com `entries`.\n- `list` pode compartilhar com `list`.\n- `pairs` pode compartilhar com `pairs`.\n- `spells` pode compartilhar com `spells`.\n- `entries` n\xE3o pode compartilhar com `list`, `pairs` ou `spells`.\n\n### 7.1 O que significa compartilhar\n\nO Field vinculado n\xE3o recebe uma c\xF3pia da biblioteca. Ele passa a usar a biblioteca efetiva do Field de origem.\n\nConsequ\xEAncias:\n\n- Adicionar um item por qualquer Field vinculado adiciona \xE0 mesma biblioteca.\n- Editar um item altera a vers\xE3o compartilhada.\n- Excluir um item remove-o da biblioteca compartilhada.\n- Os demais Fields vinculados veem as altera\xE7\xF5es quando consultam a biblioteca.\n- As categorias tamb\xE9m s\xE3o compartilhadas, pois pertencem aos itens da biblioteca.\n\nO v\xEDnculo \xE9 resolvido at\xE9 a biblioteca propriet\xE1ria efetiva. Se um Field j\xE1 compartilha uma biblioteca, outro Field pode usar essa mesma biblioteca sem criar uma cadeia independente. Refer\xEAncias circulares s\xE3o rejeitadas/descartadas durante a normaliza\xE7\xE3o.\n\nEscolher **Compendium pr\xF3prio** remove o v\xEDnculo e volta a usar uma biblioteca independente daquele Field. Isso n\xE3o copia automaticamente os itens compartilhados para a nova biblioteca pr\xF3pria.\n\n> [!warning] Edi\xE7\xF5es e exclus\xF5es s\xE3o compartilhadas\n> Se dois Fields usam a mesma biblioteca, n\xE3o edite ou exclua um item supondo que a mudan\xE7a afetar\xE1 somente o Field atualmente selecionado. A altera\xE7\xE3o \xE9 feita na biblioteca compartilhada.\n\n## 8. Inserir conte\xFAdo em um statblock\n\nO seletor aparece em Fields compat\xEDveis quando o statblock est\xE1 em um contexto edit\xE1vel.\n\n1. Abra um statblock criado com o Template que cont\xE9m o Compendium.\n2. Entre no modo de edi\xE7\xE3o permitido para esse statblock.\n3. Localize o Field `entries`, `list`, `pairs` ou `spells`.\n4. Clique em **Compendium**.\n5. Pesquise pelo nome, categoria ou conte\xFAdo, se necess\xE1rio.\n6. Clique em **Adicionar** no item desejado.\n\nO popover inclui:\n\n- Pesquisa de texto.\n- Filtro por categoria.\n- Contagem de itens.\n- Grupos de categorias.\n- Pr\xE9via de habilidade para Fields `entries`.\n- Mensagens para biblioteca vazia ou filtro sem resultado.\n\nO bot\xE3o n\xE3o aparece se o Field n\xE3o puder ser editado ou se o tipo n\xE3o for compat\xEDvel.\n\n### 8.1 A inser\xE7\xE3o \xE9 uma c\xF3pia\n\nO Forge clona profundamente o valor do item antes de acrescent\xE1-lo ao statblock. Isso protege a biblioteca: editar a c\xF3pia na ficha n\xE3o altera o conte\xFAdo armazenado no Template.\n\nO conte\xFAdo j\xE1 presente no Field \xE9 preservado. A nova entrada \xE9 acrescentada, n\xE3o mesclada automaticamente com um item existente e n\xE3o substitui o Field inteiro.\n\n### 8.2 O seletor trata Entries de forma especial\n\nPara Fields `entries`, o Forge rastreia qual item da biblioteca originou uma c\xF3pia. Se a mesma habilidade j\xE1 estiver presente sem ter sido modificada, ela fica indispon\xEDvel no seletor nos Fields que compartilham aquela biblioteca. Essa verifica\xE7\xE3o \xE9 feita em todos os Fields vinculados \xE0 mesma biblioteca.\n\nIsso evita inserir a mesma habilidade v\xE1rias vezes por engano em diferentes abas ou Fields que representam uma \xFAnica cole\xE7\xE3o l\xF3gica.\n\n- Remover a c\xF3pia do statblock torna o item dispon\xEDvel novamente.\n- Editar a c\xF3pia faz com que ela se torne uma habilidade personalizada daquele statblock; o v\xEDnculo com o item de origem \xE9 liberado e o item da biblioteca pode ser inserido novamente.\n- A c\xF3pia continua sendo independente da biblioteca, mesmo depois de editada.\n\nO rastreamento de Entries \xE9 um recurso de disponibilidade do seletor, n\xE3o uma sincroniza\xE7\xE3o em tempo real.\n\nPara `list`, `pairs` e `spells`, o seletor n\xE3o aplica a mesma regra de item \xFAnico usado. Esses tipos podem permitir inserir o mesmo item mais de uma vez, conforme o caso de uso.\n\n### 8.3 Conte\xFAdo personalizado\n\nItens adicionados diretamente \xE0 ficha n\xE3o entram automaticamente no Compendium.\n\n- `list`, `pairs` e `spells` apresentam a a\xE7\xE3o **Personalizado** para abrir o editor do Field e incluir conte\xFAdo exclusivo daquela ficha.\n- `entries` usa o editor de habilidades/entradas do pr\xF3prio Field para criar uma habilidade local.\n\nPara cadastrar algo reutiliz\xE1vel em outros statblocks, abra o Template Editor e adicione-o na aba **Compendium**.\n\n## 9. Editar e excluir itens da biblioteca\n\nNa aba Compendium do Template Editor, cada cart\xE3o tem a\xE7\xF5es **Editar** e **Excluir**.\n\n### Editar\n\n1. Selecione o Field propriet\xE1rio da biblioteca ou um Field vinculado a ela.\n2. Clique em **Editar** no item.\n3. Altere o nome, a categoria e os valores espec\xEDficos daquele tipo.\n4. Clique em **Salvar conte\xFAdo**.\n\nO ID do item \xE9 preservado durante a edi\xE7\xE3o. Isso mant\xE9m a identidade do item para o rastreamento de Entries.\n\n**Itens j\xE1 copiados para statblocks n\xE3o s\xE3o atualizados automaticamente.** A edi\xE7\xE3o muda a biblioteca para inser\xE7\xF5es futuras. Cada statblock continua com seu pr\xF3prio conte\xFAdo copiado.\n\n### Excluir\n\n1. Clique em **Excluir**.\n2. Confirme a opera\xE7\xE3o.\n\nA exclus\xE3o remove o item da biblioteca efetiva. N\xE3o remove as c\xF3pias que j\xE1 foram inseridas em statblocks. Uma c\xF3pia j\xE1 presente continua existindo como conte\xFAdo local.\n\n> [!warning] Fa\xE7a backup antes de altera\xE7\xF5es grandes\n> Excluir ou modificar itens em uma biblioteca compartilhada afeta todos os Fields que usam aquela biblioteca para inser\xE7\xF5es futuras. Fa\xE7a uma c\xF3pia do `.forgetemplate` antes de opera\xE7\xF5es em lote.\n\n## 10. O que acontece quando um Field \xE9 renomeado, removido ou muda de tipo\n\n### Renomear a key\n\nA identidade est\xE1vel do Field \xE9 mantida pelo editor. A biblioteca continua ligada ao Field mesmo se sua `key` for alterada.\n\n### Alterar o label\n\nO `label` \xE9 apenas texto de apresenta\xE7\xE3o. Alter\xE1-lo n\xE3o cria uma biblioteca nova nem altera o ID do Compendium.\n\n### Remover o Field\n\nA biblioteca pertencente ao Field removido tamb\xE9m \xE9 removida do layout. Os v\xEDnculos apontados diretamente para aquele Field s\xE3o limpos. Antes de excluir um Field que possui uma biblioteca compartilhada, verifique os outros Fields e fa\xE7a backup do Template.\n\n### Alterar o tipo\n\nOs itens armazenados carregam o `fieldType` original. O seletor de biblioteca s\xF3 mostra itens cujo tipo corresponde ao tipo atual do Field. Um v\xEDnculo de compartilhamento tamb\xE9m precisa continuar entre Fields do mesmo tipo. N\xE3o use uma altera\xE7\xE3o de tipo como m\xE9todo de convers\xE3o de uma biblioteca; crie ou configure um Field compat\xEDvel e revise o conte\xFAdo.\n\n## 11. Rela\xE7\xE3o com outros recursos\n\n| Recurso | Rela\xE7\xE3o com o Compendium |\n|---|---|\n| **Category Collections** | Define os tipos de Field que podem possuir biblioteca. |\n| **Entries** | Usa o Compendium para habilidades estruturadas e Ability Parts. |\n| **Ability Parts** | Define os campos que o formul\xE1rio de Entries exibe e salva. |\n| **Counters dentro de Entries** | Os estados e m\xE1ximos configurados para a habilidade s\xE3o parte do valor copiado. |\n| **Inline editing** | Permite editar a c\xF3pia no statblock; a edi\xE7\xE3o de uma Entry libera o v\xEDnculo com o item de biblioteca. |\n| **Template `.forgetemplate`** | Armazena a biblioteca e os v\xEDnculos de origem nos metadados Forge. |\n| **Atlas native mirror** | Mant\xE9m compatibilidade de Template/Role, mas n\xE3o exp\xF5e a biblioteca Forge como uma fun\xE7\xE3o nativa do Atlas. |\n\nO Compendium n\xE3o substitui `lookups` do Template. `lookups` s\xE3o tabelas de substitui\xE7\xE3o de texto para Patterns; o Compendium \xE9 uma biblioteca de itens completos inseridos em Fields Collection.\n\n## 12. Diagn\xF3stico e solu\xE7\xE3o de problemas\n\n| Sintoma | Causa prov\xE1vel | O que verificar |\n|---|---|---|\n| A aba Compendium informa que n\xE3o h\xE1 Fields | O Template n\xE3o possui `entries`, `list`, `pairs` ou `spells`. | Crie um Field da categoria **Collections** com um desses tipos. |\n| A biblioteca aparece vazia | O Field ainda n\xE3o tem itens, o ID est\xE1 ausente/incompat\xEDvel ou est\xE1 vinculado a outra biblioteca vazia. | Confira o Field selecionado e **Origem do Compendium**. Adicione um item ou selecione **Compendium pr\xF3prio**. |\n| Um Field n\xE3o aparece como origem poss\xEDvel | Os dois Fields n\xE3o t\xEAm o mesmo tipo nativo ou o Field n\xE3o \xE9 Collections. | Use dois Fields do mesmo tipo (`entries`, `list`, `pairs` ou `spells`). |\n| Um item n\xE3o pode ser salvo | Nome vazio ou valor espec\xEDfico inv\xE1lido. | Preencha o nome e confira o formato do valor de acordo com o tipo. |\n| Pairs rejeita o valor | O valor n\xE3o \xE9 n\xFAmero nem f\xF3rmula de dados reconhecida. | Use `+5`, `-2`, `12` ou uma f\xF3rmula como `2d8+3`. |\n| Spells n\xE3o exibe uma linha | A linha est\xE1 vazia ou n\xE3o tem valores. | Preencha **Valores**. Linhas sem valores s\xE3o descartadas ao salvar. |\n| O bot\xE3o Compendium n\xE3o aparece | O Field \xE9 incompat\xEDvel ou o statblock est\xE1 somente em leitura. | Confirme o tipo Collection e as permiss\xF5es de edi\xE7\xE3o. |\n| Um item Entries n\xE3o aparece no seletor | A habilidade j\xE1 est\xE1 presente em um Field vinculado \xE0 mesma biblioteca. | Edite ou remova a c\xF3pia existente; editar a c\xF3pia a desvincula da origem. |\n| Uma c\xF3pia n\xE3o mudou depois de editar a biblioteca | O Compendium insere c\xF3pias independentes. | Remova a c\xF3pia antiga e insira o item atualizado, ou atualize o conte\xFAdo local manualmente. |\n| Alterar item afeta outra Collection | Os Fields usam a mesma biblioteca compartilhada. | Confira **Origem do Compendium**; escolha **Compendium pr\xF3prio** para separar a biblioteca. |\n| Biblioteca desapareceu ap\xF3s excluir Field | A biblioteca pertencia ao Field removido. | Restaure o Template a partir do backup; a exclus\xE3o do Field remove sua biblioteca propriet\xE1ria. |\n| Biblioteca n\xE3o aparece no Atlas nativo | O Compendium \xE9 metadado exclusivo do Forge. | Abra/salve a c\xF3pia `.forgetemplate` no Forge; o espelho `.atlastemplate` n\xE3o disponibiliza esse recurso nativamente. |\n\n## 13. Boas pr\xE1ticas\n\n- Configure primeiro o Field e suas Parts; depois cadastre as entradas.\n- Use nomes curtos, descritivos e consistentes.\n- Use categorias para separar a\xE7\xF5es, tra\xE7os, rea\xE7\xF5es, equipamentos ou n\xEDveis.\n- Compartilhe uma biblioteca somente quando os Fields realmente representarem o mesmo cat\xE1logo.\n- N\xE3o compartilhe Fields com formatos diferentes.\n- Lembre-se de que edi\xE7\xE3o/exclus\xE3o em uma biblioteca compartilhada afeta todos os Fields vinculados.\n- Trate itens inseridos como c\xF3pias locais; atualiza\xE7\xF5es do Compendium n\xE3o atualizam fichas antigas.\n- Use **Personalizado** para exce\xE7\xF5es espec\xEDficas de uma ficha e **Compendium** para conte\xFAdo reutiliz\xE1vel.\n- Fa\xE7a backup do `.forgetemplate` antes de excluir Fields ou reorganizar bibliotecas.\n- Para Entries, verifique se uma habilidade j\xE1 existe em uma aba vinculada antes de tentar inseri-la novamente.\n\n## Refer\xEAncias relacionadas\n\n- [[05 - Fields]] \u2014 tipos de Fields e categoria Collections.\n- [[06 - Criar e preencher statblocks]] \u2014 edi\xE7\xE3o de Values por statblock.\n- [[04 - Criar e editar templates]] \u2014 cria\xE7\xE3o, salvamento e c\xF3pia de Templates.\n- [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 campos de escolha que podem complementar habilidades.\n- [[28 - Counters]] \u2014 Counters de Fields e recursos; Counters em Ability Parts t\xEAm configura\xE7\xE3o por entrada.\n- [[36 - Compendium]] \u2014 esta refer\xEAncia.'
+    "content": '---\ntitle: Statblock Forge \u2014 Compendium\naliases:\n  - Comp\xEAndio do Statblock Forge\n  - Biblioteca de Collections\n  - Compendium do Forge\ntags:\n  - statblock-forge\n  - documenta\xE7\xE3o\n  - compendium\n  - collections\nforge-version: 0.9.8\n---\n\n# Compendium\n\nO **Compendium** \xE9 uma biblioteca reutiliz\xE1vel de conte\xFAdo vinculada a Fields da categoria **Collections** de um Template. Ele permite cadastrar habilidades, itens de lista, pares de valores e grupos de magias uma \xFAnica vez e inserir c\xF3pias desses conte\xFAdos em statblocks criados a partir do Template.\n\nO Compendium pertence ao Template e ao Field que o possui. Ele n\xE3o \xE9 uma biblioteca global do Vault, n\xE3o \xE9 uma lista compartilhada automaticamente entre Templates e n\xE3o sincroniza altera\xE7\xF5es feitas em uma ficha de volta para a biblioteca.\n\n## 1. Para que serve\n\nUse o Compendium quando v\xE1rios statblocks precisarem reutilizar entradas com a mesma estrutura. Exemplos:\n\n- Habilidades, a\xE7\xF5es, tra\xE7os, rea\xE7\xF5es e talentos em Fields `entries`.\n- Op\xE7\xF5es reutiliz\xE1veis em Fields `list`.\n- Ataques, per\xEDcias, defesas ou b\xF4nus em Fields `pairs`.\n- Grupos de magias, poderes ou capacidades em Fields `spells`.\n\nO fluxo normal \xE9:\n\n1. Configure um Field compat\xEDvel no Template.\n2. Abra a aba **Compendium** do Template Editor.\n3. Cadastre e organize os conte\xFAdos da biblioteca.\n4. Salve o Template como `.forgetemplate`.\n5. Abra um statblock criado com esse Template e entre em modo de edi\xE7\xE3o.\n6. Use o bot\xE3o **Compendium** do Field para inserir uma c\xF3pia do conte\xFAdo desejado.\n7. Edite a c\xF3pia na ficha sem alterar o item original da biblioteca.\n\nO Compendium \xE9 especialmente \xFAtil quando a mesma estrutura aparece em criaturas, personagens, equipamentos ou fichas de NPCs diferentes.\n\n## 2. Fields compat\xEDveis\n\nO Compendium s\xF3 \xE9 habilitado para Fields da categoria **Collections** cujo tipo nativo esteja entre os quatro tipos abaixo.\n\n| Tipo do Field | Conte\xFAdo de cada item | Exemplo de uso |\n|---|---|---|\n| `entries` | Uma entrada estruturada, normalmente uma habilidade com nome, descri\xE7\xE3o e Ability Parts. | A\xE7\xF5es, tra\xE7os, talentos, rea\xE7\xF5es e habilidades especiais. |\n| `list` | Um valor de texto por item. | Idiomas, resist\xEAncias, profici\xEAncias, equipamentos ou etiquetas. |\n| `pairs` | Um par nome/valor; o valor precisa ser num\xE9rico ou uma f\xF3rmula de dados reconhecida. | Ataques, b\xF4nus, per\xEDcias, CDs e dano. |\n| `spells` | Um ou mais grupos no formato de Groups compat\xEDvel com Atlas. | Magias organizadas por c\xEDrculo, uso, categoria ou frequ\xEAncia. |\n\nFields de outras categorias \u2014 como `number`, `rating`, `dice`, `checkboxes`, `choice`, `text`, `markdown`, `image` e `counters` \u2014 n\xE3o possuem uma biblioteca Compendium pr\xF3pria.\n\n> [!important] O tipo precisa corresponder\n> A biblioteca registra o tipo do Field (`fieldType`). Um item `entries` n\xE3o pode ser inserido em um Field `list`, por exemplo. Para compartilhar uma biblioteca entre Fields, os dois precisam ter exatamente o mesmo tipo nativo.\n\n## 3. Onde os dados ficam armazenados\n\nO Compendium \xE9 metadado do Forge armazenado no layout do Template. Cada Field recebe uma identidade est\xE1vel (`fieldId`) separada de sua `key` edit\xE1vel e de seu `label` vis\xEDvel.\n\nNo arquivo `.forgetemplate`, esses dados ficam dentro do objeto `statblockForge.layout`:\n\n- `fieldIds`: associa a `key` atual de cada Field a um ID est\xE1vel.\n- `compendiumByFieldId`: armazena os itens da biblioteca, indexados pelo ID est\xE1vel do Field propriet\xE1rio.\n- `compendiumSourceByFieldId`: registra Fields que usam a biblioteca pertencente a outro Field.\n\nExemplo estrutural simplificado:\n\n```json\n{\n  "statblockForge": {\n    "format": "statblock-forge-metadata",\n    "version": 1,\n    "layout": {\n      "format": "statblock-forge-layout",\n      "version": 1,\n      "templateId": "example-template-id",\n      "fieldIds": {\n        "abilities": "field_abilities_001"\n      },\n      "compendiumByFieldId": {\n        "field_abilities_001": [\n          {\n            "id": "fid_0123456789abcdef0123",\n            "name": "Second Wind",\n            "fieldType": "entries",\n            "category": "Features",\n            "value": {\n              "name": "Second Wind",\n              "desc": "Recover a small amount of stamina."\n            }\n          }\n        ]\n      },\n      "compendiumSourceByFieldId": {}\n    }\n  }\n}\n```\n\nO exemplo n\xE3o \xE9 um arquivo completo; ele mostra somente os campos relevantes para o Compendium. O restante do Template e do layout foi omitido.\n\n### 3.1 Identidade est\xE1vel do Field\n\nA biblioteca n\xE3o \xE9 indexada pelo texto do r\xF3tulo. Ela usa o ID est\xE1vel do Field. Por isso:\n\n- Alterar o `label` n\xE3o muda a biblioteca.\n- Renomear a `key` no editor do Field preserva o ID e mant\xE9m a biblioteca ligada ao Field.\n- Dois Fields com o mesmo `label` ainda podem ter bibliotecas independentes.\n- Duplicar um Field n\xE3o deve ser entendido como compartilhar sua biblioteca automaticamente; o compartilhamento precisa ser configurado na aba Compendium.\n\nN\xE3o edite manualmente `fieldIds`, `compendiumByFieldId` ou `compendiumSourceByFieldId` sem compreender as refer\xEAncias entre eles. Um ID removido ou uma refer\xEAncia incompat\xEDvel pode fazer a biblioteca deixar de aparecer para o Field.\n\n### 3.2 `.forgetemplate` e Templates nativos do Atlas\n\nA forma recomendada de preservar o Compendium \xE9 salvar o Template como arquivo Forge `.forgetemplate`. O formato incorpora os metadados Forge junto da estrutura nativa do Template.\n\nUm `.atlastemplate` \xE9 um formato nativo do Atlas e n\xE3o transforma o Compendium em uma biblioteca nativa do Atlas. O Forge pode importar um Template Atlas e criar uma c\xF3pia Forge; os recursos exclusivos do Forge, incluindo o Compendium, pertencem \xE0 c\xF3pia e aos metadados Forge. O espelho nativo publicado para compatibilidade com Atlas Roles n\xE3o torna a biblioteca Compendium dispon\xEDvel no editor nativo do Atlas.\n\n## 4. Abrir a aba Compendium\n\n1. Abra o Template no **Template Editor**.\n2. Na navega\xE7\xE3o lateral, selecione **Compendium**.\n3. Use o seletor **Field** para escolher o Field `entries`, `list`, `pairs` ou `spells` que deseja administrar.\n4. A lista mostra os itens da biblioteca efetiva daquele Field.\n\nSe nenhum Field compat\xEDvel existir, a aba informa que \xE9 necess\xE1rio adicionar um Field da categoria **Collections**.\n\nCada Field tem uma biblioteca pr\xF3pria por padr\xE3o. O seletor de Field n\xE3o muda o tipo nem a configura\xE7\xE3o do Field; apenas escolhe qual biblioteca ser\xE1 exibida e editada.\n\n## 5. Criar e organizar itens\n\nClique em **Novo** para abrir o formul\xE1rio. Todos os itens precisam de um **Nome** de biblioteca e aceitam uma **Categoria** opcional. Para alguns tipos, o formul\xE1rio pode sugerir/preencher o nome a partir do pr\xF3prio conte\xFAdo.\n\n### 5.1 Nome\n\nO nome identifica o item na biblioteca e aparece como t\xEDtulo no cart\xE3o do Compendium e no seletor do statblock.\n\n- O nome n\xE3o pode ficar vazio.\n- O nome \xE9 uma identifica\xE7\xE3o de biblioteca, n\xE3o necessariamente o texto que ser\xE1 inserido no Field.\n- Em `list`, se o nome ficar vazio, o texto do pr\xF3prio item \xE9 usado como nome.\n- Em `pairs`, se o nome ficar vazio, o r\xF3tulo do par \xE9 usado como nome.\n- Em `spells`, se o nome ficar vazio, o Forge tenta usar o cabe\xE7alho ou o primeiro valor como nome.\n\nN\xE3o h\xE1 uma exig\xEAncia de que todos os nomes da biblioteca sejam \xFAnicos; use nomes claros para facilitar a pesquisa.\n\n### 5.2 Categoria\n\nA categoria \xE9 um r\xF3tulo opcional de organiza\xE7\xE3o da biblioteca. Exemplos: `Actions`, `Traits`, `Reactions`, `Weapons`, `Defenses`, `Level 1`.\n\n- A categoria pertence ao item do Compendium, n\xE3o ao Field nem ao conte\xFAdo inserido.\n- Categorias existentes aparecem como sugest\xF5es no formul\xE1rio.\n- Tamb\xE9m \xE9 poss\xEDvel digitar uma categoria nova.\n- A lista agrupa os itens por categoria em ordem alfab\xE9tica.\n- Itens sem categoria aparecem no grupo **Sem categoria**.\n- A categoria n\xE3o \xE9 inserida no valor do Field.\n- Cada biblioteca tem suas pr\xF3prias categorias; elas n\xE3o s\xE3o globais nem sincronizadas entre bibliotecas independentes.\n\n### 5.3 Pesquisar e filtrar\n\nA lista do editor permite pesquisar por texto e filtrar por categoria.\n\nA pesquisa considera:\n\n- Nome do item.\n- Categoria.\n- Resumo leg\xEDvel do conte\xFAdo, de acordo com o tipo do Field.\n- Representa\xE7\xE3o JSON do valor armazenado, como fallback de pesquisa.\n\nA pesquisa n\xE3o diferencia mai\xFAsculas de min\xFAsculas e procura correspond\xEAncias de texto. O filtro de categoria permite mostrar todas, uma categoria espec\xEDfica ou **Sem categoria**.\n\nA pesquisa e o filtro afetam somente a visualiza\xE7\xE3o da lista; n\xE3o alteram nem removem itens.\n\n## 6. Formatos por tipo de Field\n\nOs formul\xE1rios s\xE3o espec\xEDficos para manter o conte\xFAdo no formato nativo esperado pelo Field.\n\n### 6.1 Entries \u2014 habilidades e entradas estruturadas\n\nUm item `entries` \xE9 uma entrada de habilidade. O formul\xE1rio oferece:\n\n- **Nome** da habilidade.\n- **Descri\xE7\xE3o**.\n- Campos para cada **Ability Part** configurada no Field.\n\nAs chaves do nome e da descri\xE7\xE3o s\xE3o configur\xE1veis no formato do Field. Quando n\xE3o h\xE1 personaliza\xE7\xE3o, o Forge usa `name` e `desc`.\n\nAs Ability Parts s\xE3o definidas na configura\xE7\xE3o do Field `entries` e podem ter os tipos suportados pelo editor de Parts, como `text`, `number`, `dice`, `list`, `tags`, `choice` e `counter`. O formul\xE1rio do Compendium exibe os controles de acordo com as Parts configuradas.\n\n| Ability Part | Como o conte\xFAdo \xE9 salvo |\n|---|---|\n| `text` | Texto. |\n| `number` | N\xFAmero quando o texto inteiro \xE9 num\xE9rico; caso contr\xE1rio, mant\xE9m o texto digitado. |\n| `dice` | Texto da f\xF3rmula de dados, para que o renderer do Field possa interpret\xE1-la. |\n| `list` | Lista separada por v\xEDrgulas ou quebras de linha, respeitando separadores dentro de par\xEAnteses, colchetes ou chaves. |\n| `tags` | Lista de tags separadas por v\xEDrgulas, cada uma exibida como uma tag independente. |\n| `choice` | Texto escolhido/digitado; as op\xE7\xF5es permitidas v\xEAm da configura\xE7\xE3o da Part. |\n| `counter` | Marcas booleanas e m\xE1ximo da linha. O m\xE1ximo pode ser individual por entrada. |\n\nO cart\xE3o de uma habilidade no Compendium apresenta uma pr\xE9via somente de leitura com nome, descri\xE7\xE3o e Parts. Counters s\xE3o apresentados como marcas e contagem.\n\nExemplo simplificado do valor de uma habilidade:\n\n```json\n{\n  "name": "Second Wind",\n  "desc": "Recover stamina during a short rest.",\n  "uses": [false, false, false],\n  "range": "Self"\n}\n```\n\n`uses` e `range` s\xE3o exemplos de chaves de Parts; no seu Template, use as keys que realmente foram configuradas. N\xE3o copie esse exemplo se as Parts do Field tiverem outros nomes ou tipos.\n\n### 6.2 List \u2014 itens de texto\n\nCada item da biblioteca armazena um \xFAnico texto. O formul\xE1rio pede o texto do item; o nome da biblioteca \xE9 opcional, pois pode ser preenchido automaticamente com o pr\xF3prio texto.\n\nExemplos:\n\n- `Darkvision 60 ft.`\n- `Resistance to fire`\n- `Thieves\' tools`\n\nAo inserir, o texto \xE9 acrescentado \xE0 lista atual do Field. Os valores atuais s\xE3o preservados. A inser\xE7\xE3o n\xE3o substitui toda a lista.\n\n### 6.3 Pairs \u2014 r\xF3tulo e valor\n\nCada item \xE9 um par com um r\xF3tulo e um valor. O r\xF3tulo identifica a linha; o valor aceita:\n\n- N\xFAmero, como `+5`, `12` ou `-2`.\n- F\xF3rmula de dados reconhecida pelo parser, como `2d8+3`.\n\nExemplos:\n\n| Nome | Valor |\n|---|---:|\n| Perception | `+5` |\n| Claw | `2d6+3` |\n| Difficulty | `15` |\n\nO valor num\xE9rico \xE9 armazenado como n\xFAmero. F\xF3rmulas v\xE1lidas permanecem como texto de f\xF3rmula para que a apresenta\xE7\xE3o nativa possa reconhec\xEA-las como rolagens. Texto arbitr\xE1rio que n\xE3o seja n\xFAmero nem f\xF3rmula v\xE1lida \xE9 rejeitado.\n\nAo inserir, o Forge acrescenta um novo par ao valor atual. N\xE3o substitui os pares j\xE1 existentes.\n\n### 6.4 Spells \u2014 grupos compat\xEDveis com Atlas\n\nO editor organiza o conte\xFAdo em **grupos**, e cada grupo cont\xE9m linhas de **Categoria / uso** e **Valores**.\n\n- **Nome do grupo** \xE9 opcional. Exemplo: `Arcane spells`.\n- Cada linha possui um r\xF3tulo, como `At will`, `3/day`, `1/day`, `Recharge 5\u20136`, `Circle 2` ou `Passive`.\n- O campo **Valores** aceita uma lista separada por v\xEDrgulas.\n- \xC9 poss\xEDvel adicionar/remover grupos e linhas.\n- Linhas sem valores s\xE3o ignoradas ao salvar.\n- Um r\xF3tulo de linha vazio recebe o padr\xE3o `Geral` em portugu\xEAs ou `General` em ingl\xEAs.\n\nO Forge serializa o conte\xFAdo no formato de Groups compat\xEDvel com Atlas: cabe\xE7alhos de grupo como strings terminadas em `:` e linhas como objetos de uma \xFAnica chave.\n\nExemplo simplificado:\n\n```json\n[\n  "Arcane spells:",\n  { "At will": "Light, Mage Hand" },\n  { "3/day": "Shield, Misty Step" },\n  "Special abilities:",\n  { "Recharge 5\u20136": "Arcane Burst" }\n]\n```\n\nO **Nome** do item Compendium \xE9 usado para localizar e identificar o pacote na biblioteca; os grupos e linhas acima s\xE3o o conte\xFAdo efetivamente inserido no Field.\n\n## 7. Compartilhar uma biblioteca entre Fields\n\nO Compendium pode ser compartilhado entre dois ou mais Fields compat\xEDveis do mesmo Template.\n\n1. Abra a aba **Compendium**.\n2. Selecione o Field que dever\xE1 reutilizar a biblioteca.\n3. Em **Origem do Compendium**, escolha outro Field compat\xEDvel.\n4. A biblioteca exibida passa a ser a do Field de origem.\n\nA lista de origens mostra somente Fields da categoria Collections que tenham exatamente o mesmo tipo nativo do Field selecionado. Por exemplo:\n\n- `entries` pode compartilhar com `entries`.\n- `list` pode compartilhar com `list`.\n- `pairs` pode compartilhar com `pairs`.\n- `spells` pode compartilhar com `spells`.\n- `entries` n\xE3o pode compartilhar com `list`, `pairs` ou `spells`.\n\n### 7.1 O que significa compartilhar\n\nO Field vinculado n\xE3o recebe uma c\xF3pia da biblioteca. Ele passa a usar a biblioteca efetiva do Field de origem.\n\nConsequ\xEAncias:\n\n- Adicionar um item por qualquer Field vinculado adiciona \xE0 mesma biblioteca.\n- Editar um item altera a vers\xE3o compartilhada.\n- Excluir um item remove-o da biblioteca compartilhada.\n- Os demais Fields vinculados veem as altera\xE7\xF5es quando consultam a biblioteca.\n- As categorias tamb\xE9m s\xE3o compartilhadas, pois pertencem aos itens da biblioteca.\n\nO v\xEDnculo \xE9 resolvido at\xE9 a biblioteca propriet\xE1ria efetiva. Se um Field j\xE1 compartilha uma biblioteca, outro Field pode usar essa mesma biblioteca sem criar uma cadeia independente. Refer\xEAncias circulares s\xE3o rejeitadas/descartadas durante a normaliza\xE7\xE3o.\n\nEscolher **Compendium pr\xF3prio** remove o v\xEDnculo e volta a usar uma biblioteca independente daquele Field. Isso n\xE3o copia automaticamente os itens compartilhados para a nova biblioteca pr\xF3pria.\n\n> [!warning] Edi\xE7\xF5es e exclus\xF5es s\xE3o compartilhadas\n> Se dois Fields usam a mesma biblioteca, n\xE3o edite ou exclua um item supondo que a mudan\xE7a afetar\xE1 somente o Field atualmente selecionado. A altera\xE7\xE3o \xE9 feita na biblioteca compartilhada.\n\n## 8. Inserir conte\xFAdo em um statblock\n\nO seletor aparece em Fields compat\xEDveis quando o statblock est\xE1 em um contexto edit\xE1vel.\n\n1. Abra um statblock criado com o Template que cont\xE9m o Compendium.\n2. Entre no modo de edi\xE7\xE3o permitido para esse statblock.\n3. Localize o Field `entries`, `list`, `pairs` ou `spells`.\n4. Clique em **Compendium**.\n5. Pesquise pelo nome, categoria ou conte\xFAdo, se necess\xE1rio.\n6. Clique em **Adicionar** no item desejado.\n\nO popover inclui:\n\n- Pesquisa de texto.\n- Filtro por categoria.\n- Contagem de itens.\n- Grupos de categorias.\n- Pr\xE9via de habilidade para Fields `entries`.\n- Mensagens para biblioteca vazia ou filtro sem resultado.\n\nO bot\xE3o n\xE3o aparece se o Field n\xE3o puder ser editado ou se o tipo n\xE3o for compat\xEDvel.\n\n### 8.1 A inser\xE7\xE3o \xE9 uma c\xF3pia\n\nO Forge clona profundamente o valor do item antes de acrescent\xE1-lo ao statblock. Isso protege a biblioteca: editar a c\xF3pia na ficha n\xE3o altera o conte\xFAdo armazenado no Template.\n\nO conte\xFAdo j\xE1 presente no Field \xE9 preservado. A nova entrada \xE9 acrescentada, n\xE3o mesclada automaticamente com um item existente e n\xE3o substitui o Field inteiro.\n\n### 8.2 O seletor trata Entries de forma especial\n\nPara Fields `entries`, o Forge rastreia qual item da biblioteca originou uma c\xF3pia. Se a mesma habilidade j\xE1 estiver presente sem ter sido modificada, ela fica indispon\xEDvel no seletor nos Fields que compartilham aquela biblioteca. Essa verifica\xE7\xE3o \xE9 feita em todos os Fields vinculados \xE0 mesma biblioteca.\n\nIsso evita inserir a mesma habilidade v\xE1rias vezes por engano em diferentes abas ou Fields que representam uma \xFAnica cole\xE7\xE3o l\xF3gica.\n\n- Remover a c\xF3pia do statblock torna o item dispon\xEDvel novamente.\n- Editar a c\xF3pia faz com que ela se torne uma habilidade personalizada daquele statblock; o v\xEDnculo com o item de origem \xE9 liberado e o item da biblioteca pode ser inserido novamente.\n- A c\xF3pia continua sendo independente da biblioteca, mesmo depois de editada.\n\nO rastreamento de Entries \xE9 um recurso de disponibilidade do seletor, n\xE3o uma sincroniza\xE7\xE3o em tempo real.\n\nPara `list`, `pairs` e `spells`, o seletor n\xE3o aplica a mesma regra de item \xFAnico usado. Esses tipos podem permitir inserir o mesmo item mais de uma vez, conforme o caso de uso.\n\n### 8.3 Conte\xFAdo personalizado\n\nItens adicionados diretamente \xE0 ficha n\xE3o entram automaticamente no Compendium.\n\n- `list`, `pairs` e `spells` apresentam a a\xE7\xE3o **Personalizado** para abrir o editor do Field e incluir conte\xFAdo exclusivo daquela ficha.\n- `entries` usa o editor de habilidades/entradas do pr\xF3prio Field para criar uma habilidade local.\n\nPara cadastrar algo reutiliz\xE1vel em outros statblocks, abra o Template Editor e adicione-o na aba **Compendium**.\n\n## 9. Editar e excluir itens da biblioteca\n\nNa aba Compendium do Template Editor, cada cart\xE3o tem a\xE7\xF5es **Editar** e **Excluir**.\n\n### Editar\n\n1. Selecione o Field propriet\xE1rio da biblioteca ou um Field vinculado a ela.\n2. Clique em **Editar** no item.\n3. Altere o nome, a categoria e os valores espec\xEDficos daquele tipo.\n4. Clique em **Salvar conte\xFAdo**.\n\nO ID do item \xE9 preservado durante a edi\xE7\xE3o. Isso mant\xE9m a identidade do item para o rastreamento de Entries.\n\n**Itens j\xE1 copiados para statblocks n\xE3o s\xE3o atualizados automaticamente.** A edi\xE7\xE3o muda a biblioteca para inser\xE7\xF5es futuras. Cada statblock continua com seu pr\xF3prio conte\xFAdo copiado.\n\n### Excluir\n\n1. Clique em **Excluir**.\n2. Confirme a opera\xE7\xE3o.\n\nA exclus\xE3o remove o item da biblioteca efetiva. N\xE3o remove as c\xF3pias que j\xE1 foram inseridas em statblocks. Uma c\xF3pia j\xE1 presente continua existindo como conte\xFAdo local.\n\n> [!warning] Fa\xE7a backup antes de altera\xE7\xF5es grandes\n> Excluir ou modificar itens em uma biblioteca compartilhada afeta todos os Fields que usam aquela biblioteca para inser\xE7\xF5es futuras. Fa\xE7a uma c\xF3pia do `.forgetemplate` antes de opera\xE7\xF5es em lote.\n\n## 10. O que acontece quando um Field \xE9 renomeado, removido ou muda de tipo\n\n### Renomear a key\n\nA identidade est\xE1vel do Field \xE9 mantida pelo editor. A biblioteca continua ligada ao Field mesmo se sua `key` for alterada.\n\n### Alterar o label\n\nO `label` \xE9 apenas texto de apresenta\xE7\xE3o. Alter\xE1-lo n\xE3o cria uma biblioteca nova nem altera o ID do Compendium.\n\n### Remover o Field\n\nA biblioteca pertencente ao Field removido tamb\xE9m \xE9 removida do layout. Os v\xEDnculos apontados diretamente para aquele Field s\xE3o limpos. Antes de excluir um Field que possui uma biblioteca compartilhada, verifique os outros Fields e fa\xE7a backup do Template.\n\n### Alterar o tipo\n\nOs itens armazenados carregam o `fieldType` original. O seletor de biblioteca s\xF3 mostra itens cujo tipo corresponde ao tipo atual do Field. Um v\xEDnculo de compartilhamento tamb\xE9m precisa continuar entre Fields do mesmo tipo. N\xE3o use uma altera\xE7\xE3o de tipo como m\xE9todo de convers\xE3o de uma biblioteca; crie ou configure um Field compat\xEDvel e revise o conte\xFAdo.\n\n## 11. Rela\xE7\xE3o com outros recursos\n\n| Recurso | Rela\xE7\xE3o com o Compendium |\n|---|---|\n| **Category Collections** | Define os tipos de Field que podem possuir biblioteca. |\n| **Entries** | Usa o Compendium para habilidades estruturadas e Ability Parts. |\n| **Ability Parts** | Define os campos que o formul\xE1rio de Entries exibe e salva. |\n| **Counters dentro de Entries** | Os estados e m\xE1ximos configurados para a habilidade s\xE3o parte do valor copiado. |\n| **Inline editing** | Permite editar a c\xF3pia no statblock; a edi\xE7\xE3o de uma Entry libera o v\xEDnculo com o item de biblioteca. |\n| **Template `.forgetemplate`** | Armazena a biblioteca e os v\xEDnculos de origem nos metadados Forge. |\n| **Atlas native mirror** | Mant\xE9m compatibilidade de Template/Role, mas n\xE3o exp\xF5e a biblioteca Forge como uma fun\xE7\xE3o nativa do Atlas. |\n\nO Compendium n\xE3o substitui `lookups` do Template. `lookups` s\xE3o tabelas de substitui\xE7\xE3o de texto para Patterns; o Compendium \xE9 uma biblioteca de itens completos inseridos em Fields Collection.\n\n## 12. Diagn\xF3stico e solu\xE7\xE3o de problemas\n\n| Sintoma | Causa prov\xE1vel | O que verificar |\n|---|---|---|\n| A aba Compendium informa que n\xE3o h\xE1 Fields | O Template n\xE3o possui `entries`, `list`, `pairs` ou `spells`. | Crie um Field da categoria **Collections** com um desses tipos. |\n| A biblioteca aparece vazia | O Field ainda n\xE3o tem itens, o ID est\xE1 ausente/incompat\xEDvel ou est\xE1 vinculado a outra biblioteca vazia. | Confira o Field selecionado e **Origem do Compendium**. Adicione um item ou selecione **Compendium pr\xF3prio**. |\n| Um Field n\xE3o aparece como origem poss\xEDvel | Os dois Fields n\xE3o t\xEAm o mesmo tipo nativo ou o Field n\xE3o \xE9 Collections. | Use dois Fields do mesmo tipo (`entries`, `list`, `pairs` ou `spells`). |\n| Um item n\xE3o pode ser salvo | Nome vazio ou valor espec\xEDfico inv\xE1lido. | Preencha o nome e confira o formato do valor de acordo com o tipo. |\n| Pairs rejeita o valor | O valor n\xE3o \xE9 n\xFAmero nem f\xF3rmula de dados reconhecida. | Use `+5`, `-2`, `12` ou uma f\xF3rmula como `2d8+3`. |\n| Spells n\xE3o exibe uma linha | A linha est\xE1 vazia ou n\xE3o tem valores. | Preencha **Valores**. Linhas sem valores s\xE3o descartadas ao salvar. |\n| O bot\xE3o Compendium n\xE3o aparece | O Field \xE9 incompat\xEDvel ou o statblock est\xE1 somente em leitura. | Confirme o tipo Collection e as permiss\xF5es de edi\xE7\xE3o. |\n| Um item Entries n\xE3o aparece no seletor | A habilidade j\xE1 est\xE1 presente em um Field vinculado \xE0 mesma biblioteca. | Edite ou remova a c\xF3pia existente; editar a c\xF3pia a desvincula da origem. |\n| Uma c\xF3pia n\xE3o mudou depois de editar a biblioteca | O Compendium insere c\xF3pias independentes. | Remova a c\xF3pia antiga e insira o item atualizado, ou atualize o conte\xFAdo local manualmente. |\n| Alterar item afeta outra Collection | Os Fields usam a mesma biblioteca compartilhada. | Confira **Origem do Compendium**; escolha **Compendium pr\xF3prio** para separar a biblioteca. |\n| Biblioteca desapareceu ap\xF3s excluir Field | A biblioteca pertencia ao Field removido. | Restaure o Template a partir do backup; a exclus\xE3o do Field remove sua biblioteca propriet\xE1ria. |\n| Biblioteca n\xE3o aparece no Atlas nativo | O Compendium \xE9 metadado exclusivo do Forge. | Abra/salve a c\xF3pia `.forgetemplate` no Forge; o espelho `.atlastemplate` n\xE3o disponibiliza esse recurso nativamente. |\n\n## 13. Boas pr\xE1ticas\n\n- Configure primeiro o Field e suas Parts; depois cadastre as entradas.\n- Use nomes curtos, descritivos e consistentes.\n- Use categorias para separar a\xE7\xF5es, tra\xE7os, rea\xE7\xF5es, equipamentos ou n\xEDveis.\n- Compartilhe uma biblioteca somente quando os Fields realmente representarem o mesmo cat\xE1logo.\n- N\xE3o compartilhe Fields com formatos diferentes.\n- Lembre-se de que edi\xE7\xE3o/exclus\xE3o em uma biblioteca compartilhada afeta todos os Fields vinculados.\n- Trate itens inseridos como c\xF3pias locais; atualiza\xE7\xF5es do Compendium n\xE3o atualizam fichas antigas.\n- Use **Personalizado** para exce\xE7\xF5es espec\xEDficas de uma ficha e **Compendium** para conte\xFAdo reutiliz\xE1vel.\n- Fa\xE7a backup do `.forgetemplate` antes de excluir Fields ou reorganizar bibliotecas.\n- Para Entries, verifique se uma habilidade j\xE1 existe em uma aba vinculada antes de tentar inseri-la novamente.\n\n## Refer\xEAncias relacionadas\n\n- [[05 - Fields]] \u2014 tipos de Fields e categoria Collections.\n- [[06 - Criar e preencher statblocks]] \u2014 edi\xE7\xE3o de Values por statblock.\n- [[04 - Criar e editar templates]] \u2014 cria\xE7\xE3o, salvamento e c\xF3pia de Templates.\n- [[26 - Checkboxes e refer\xEAncias booleanas]] \u2014 campos de escolha que podem complementar habilidades.\n- [[28 - Counters]] \u2014 Counters de Fields e recursos; Counters em Ability Parts t\xEAm configura\xE7\xE3o por entrada.\n- [[36 - Compendium]] \u2014 esta refer\xEAncia.'
   }
 ];
 function normalizeDocumentationFolder(value) {
@@ -47048,7 +48638,7 @@ var FORGE_STYLE_PACKAGE_VERSION = 1;
 var FORGE_STYLE_PACKAGE_EXTENSION = "forgestyle";
 var MAX_FORGE_STYLE_PACKAGE_BYTES = 512 * 1024;
 var MAX_FORGE_STYLES_PER_PACKAGE = 100;
-function isRecord26(value) {
+function isRecord30(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 var PACKAGE_KEYS = ["format", "version", "kind", "name", "themes", "borders"];
@@ -47084,11 +48674,11 @@ function safePackageName(value) {
   return value.trim();
 }
 function isValidPackageTheme(value) {
-  if (!isRecord26(value)) return false;
+  if (!isRecord30(value)) return false;
   assertExactKeys(value, THEME_KEYS, "theme");
   assertSafeText(value.name, "theme name", 64);
   const palette = value.palette;
-  if (!isRecord26(palette)) return false;
+  if (!isRecord30(palette)) return false;
   assertExactKeys(palette, PALETTE_KEYS2, "palette");
   return normalizeForgeCustomTheme(value) !== null;
 }
@@ -47096,7 +48686,7 @@ function isBoundedNumber(value, min, max) {
   return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
 }
 function isValidPackageBorder(value) {
-  if (!isRecord26(value)) return false;
+  if (!isRecord30(value)) return false;
   assertExactKeys(value, BORDER_KEYS, "border");
   assertSafeText(value.name, "border name", 64);
   if (!["none", "solid", "double", "dashed", "dotted", "groove", "ridge"].includes(String(value.style))) return false;
@@ -47147,7 +48737,7 @@ function parseForgeStylePackage(source) {
   } catch {
     throw new Error("The selected .forgestyle file is not valid JSON.");
   }
-  if (!isRecord26(parsed) || parsed.format !== FORGE_STYLE_PACKAGE_FORMAT) {
+  if (!isRecord30(parsed) || parsed.format !== FORGE_STYLE_PACKAGE_FORMAT) {
     throw new Error("This file is not a Statblock Forge style package.");
   }
   assertExactKeys(parsed, PACKAGE_KEYS, "package");
@@ -47310,7 +48900,7 @@ function downloadForgeStylePackage(stylePackage, suggestedName) {
 }
 
 // src/views/StylePackageImportModal.ts
-var import_obsidian24 = require("obsidian");
+var import_obsidian25 = require("obsidian");
 function normalizedName2(value) {
   return value.trim().toLocaleLowerCase();
 }
@@ -47388,7 +48978,7 @@ function createImportRow(container, typeLabel, source, conflict, language) {
   container.append(row);
   return { source, nameInput, choiceSelect, hasConflict: conflict };
 }
-var StylePackageImportModal = class extends import_obsidian24.Modal {
+var StylePackageImportModal = class extends import_obsidian25.Modal {
   constructor(app, stylePackage, currentThemes, currentBorders, language, onImport) {
     super(app);
     this.stylePackage = stylePackage;
@@ -47432,7 +49022,7 @@ var StylePackageImportModal = class extends import_obsidian24.Modal {
         });
         const imported = result.addedThemes + result.replacedThemes + result.addedBorders + result.replacedBorders;
         if (imported === 0) {
-          new import_obsidian24.Notice(translateForgeText("No styles were imported.", this.language));
+          new import_obsidian25.Notice(translateForgeText("No styles were imported.", this.language));
           this.close();
           return;
         }
@@ -47440,7 +49030,7 @@ var StylePackageImportModal = class extends import_obsidian24.Modal {
         this.close();
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        new import_obsidian24.Notice(`${translateForgeText("Could not import selected styles:", this.language)} ${translateForgeText(message, this.language)}`);
+        new import_obsidian25.Notice(`${translateForgeText("Could not import selected styles:", this.language)} ${translateForgeText(message, this.language)}`);
       }
     });
   }
@@ -47450,21 +49040,21 @@ var StylePackageImportModal = class extends import_obsidian24.Modal {
 };
 
 // src/templates/templateEditorDraftStorage.ts
-function isRecord27(value) {
+function isRecord31(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isStringOrNull(value) {
   return value === null || typeof value === "string";
 }
 function isDraft(value) {
-  if (!isRecord27(value) || !isRecord27(value.template) || !isRecord27(value.layout)) return false;
-  if (value.template.format !== "atlas-statblock-template" || typeof value.template.id !== "string" || !Array.isArray(value.template.fields) || !isRecord27(value.template.layout) || !Array.isArray(value.template.layout.blocks)) return false;
-  if (value.layout.format !== "statblock-forge-layout" || value.layout.version !== 1 || value.layout.templateId !== value.template.id || !isRecord27(value.layout.blocks)) return false;
+  if (!isRecord31(value) || !isRecord31(value.template) || !isRecord31(value.layout)) return false;
+  if (value.template.format !== "atlas-statblock-template" || typeof value.template.id !== "string" || !Array.isArray(value.template.fields) || !isRecord31(value.template.layout) || !Array.isArray(value.template.layout.blocks)) return false;
+  if (value.layout.format !== "statblock-forge-layout" || value.layout.version !== 1 || value.layout.templateId !== value.template.id || !isRecord31(value.layout.blocks)) return false;
   if (typeof value.recoveryDraftId !== "string" || !value.recoveryDraftId) return false;
   if (typeof value.displayName !== "string" || !value.displayName) return false;
   if (!isStringOrNull(value.filePath) || !isStringOrNull(value.originalText)) return false;
   if (typeof value.canOverwriteCurrentFile !== "boolean") return false;
-  if (!isRecord27(value.dirtyBaseline) || typeof value.dirtyBaseline.templateJson !== "string" || typeof value.dirtyBaseline.layoutJson !== "string") return false;
+  if (!isRecord31(value.dirtyBaseline) || typeof value.dirtyBaseline.templateJson !== "string" || typeof value.dirtyBaseline.layoutJson !== "string") return false;
   if (!isStringOrNull(value.jsonDraftText) || !isStringOrNull(value.jsonAppliedText)) return false;
   if (typeof value.jsonStatus !== "string") return false;
   if (!["fields", "field", "options", "json", "rests", "dice"].includes(String(value.sidebarMode))) return false;
@@ -47478,7 +49068,7 @@ function readPersistedTemplateEditorDrafts(value) {
   if (!Array.isArray(value)) return [];
   const drafts = [];
   for (const item of value) {
-    if (!isRecord27(item) || item.schemaVersion !== 1 || typeof item.savedAt !== "number" || !Number.isFinite(item.savedAt)) continue;
+    if (!isRecord31(item) || item.schemaVersion !== 1 || typeof item.savedAt !== "number" || !Number.isFinite(item.savedAt)) continue;
     if (!isDraft(item.draft)) continue;
     drafts.push({
       schemaVersion: 1,
@@ -47503,27 +49093,27 @@ var FORGE_DICE_HISTORY_TOTAL_LIMIT = 500;
 function isForgeDiceHistorySnapshotCurrent(snapshotRevision, currentRevision) {
   return Number.isSafeInteger(snapshotRevision) && Number.isSafeInteger(currentRevision) && snapshotRevision === currentRevision;
 }
-function isRecord28(value) {
+function isRecord32(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function text2(value, maximum = 1e3) {
+function text3(value, maximum = 1e3) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maximum ? value : null;
 }
 function sourceOf(value) {
-  if (!isRecord28(value)) return null;
-  const statblockPath = text2(value.statblockPath, 2048);
+  if (!isRecord32(value)) return null;
+  const statblockPath = text3(value.statblockPath, 2048);
   if (!statblockPath) return null;
   return {
     statblockPath,
-    ...text2(value.tokenId, 256) ? { tokenId: text2(value.tokenId, 256) } : {},
-    ...text2(value.tokenName, 256) ? { tokenName: text2(value.tokenName, 256) } : {},
-    ...text2(value.tokenImagePath, 2048) ? { tokenImagePath: text2(value.tokenImagePath, 2048) } : {},
-    ...text2(value.abilityName, 256) ? { abilityName: text2(value.abilityName, 256) } : {}
+    ...text3(value.tokenId, 256) ? { tokenId: text3(value.tokenId, 256) } : {},
+    ...text3(value.tokenName, 256) ? { tokenName: text3(value.tokenName, 256) } : {},
+    ...text3(value.tokenImagePath, 2048) ? { tokenImagePath: text3(value.tokenImagePath, 2048) } : {},
+    ...text3(value.abilityName, 256) ? { abilityName: text3(value.abilityName, 256) } : {}
   };
 }
 function diceSetOf(value) {
-  if (!isRecord28(value)) return null;
-  const id = text2(value.id, 256);
+  if (!isRecord32(value)) return null;
+  const id = text3(value.id, 256);
   if (id) {
     const builtIn = forgeRestDiceSetById(id);
     if (builtIn) return builtIn;
@@ -47531,13 +49121,13 @@ function diceSetOf(value) {
   return parseForgeRestDiceSet(value);
 }
 function recipeOf(value, statblockPath, engine) {
-  if (!isRecord28(value)) return null;
+  if (!isRecord32(value)) return null;
   const source = sourceOf(value.source);
   if (!source || source.statblockPath !== statblockPath) return null;
   const diceSet = diceSetOf(value.diceSet);
   const advantage = value.advantage === "advantage" || value.advantage === "disadvantage" ? value.advantage : void 0;
-  const mapPath = text2(value.mapPath, 2048) ?? void 0;
-  const viewId = text2(value.viewId, 256) ?? void 0;
+  const mapPath = text3(value.mapPath, 2048) ?? void 0;
+  const viewId = text3(value.viewId, 256) ?? void 0;
   return {
     engine,
     source,
@@ -47553,10 +49143,10 @@ function readForgeDiceHistory(value) {
   const ids = /* @__PURE__ */ new Set();
   const perPath = /* @__PURE__ */ new Map();
   for (const raw of value) {
-    if (!isRecord28(raw)) continue;
-    const id = text2(raw.id, 256);
-    const formula = text2(raw.formula, 512);
-    const statblockPath = text2(raw.statblockPath, 2048);
+    if (!isRecord32(raw)) continue;
+    const id = text3(raw.id, 256);
+    const formula = text3(raw.formula, 512);
+    const statblockPath = text3(raw.statblockPath, 2048);
     const timestamp = raw.timestamp;
     const total = raw.total;
     const engine = raw.engine === "atlas" || raw.engine === "forge" ? raw.engine : null;
@@ -47572,8 +49162,8 @@ function readForgeDiceHistory(value) {
       formula,
       total: Number(total),
       statblockPath,
-      ...text2(raw.tokenName, 256) ? { tokenName: text2(raw.tokenName, 256) } : {},
-      ...text2(raw.abilityName, 256) ? { abilityName: text2(raw.abilityName, 256) } : {},
+      ...text3(raw.tokenName, 256) ? { tokenName: text3(raw.tokenName, 256) } : {},
+      ...text3(raw.abilityName, 256) ? { abilityName: text3(raw.abilityName, 256) } : {},
       ...advantage ? { advantage } : {},
       repeatable,
       engine,
@@ -47596,7 +49186,7 @@ function upsertForgeDiceHistory(current, incoming) {
 // src/atlas/forgeTokenLinkModel.ts
 var FORGE_TOKEN_LINK_STORE_FORMAT = "statblock-forge-token-links";
 var FORGE_TOKEN_LINK_STORE_VERSION = 1;
-function isRecord29(value) {
+function isRecord33(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readString(value) {
@@ -47623,7 +49213,7 @@ function createDictionary() {
   return /* @__PURE__ */ Object.create(null);
 }
 function normalizeForgeTokenLinkTarget(value) {
-  if (!isRecord29(value)) return null;
+  if (!isRecord33(value)) return null;
   const statblockPath = normalizeVaultRelativePath(value.statblockPath);
   const templateId = readString(value.templateId);
   if (!statblockPath || !statblockPath.toLowerCase().endsWith(".md") || !templateId) return null;
@@ -47646,7 +49236,7 @@ function parseForgeTokenLinkStore(value) {
   if (value === null || value === void 0) {
     return { status: "empty", data: createEmptyForgeTokenLinkStore(), issues: [] };
   }
-  if (!isRecord29(value) || value.format !== FORGE_TOKEN_LINK_STORE_FORMAT) {
+  if (!isRecord33(value) || value.format !== FORGE_TOKEN_LINK_STORE_FORMAT) {
     return { status: "invalid", data: null, issues: ["O formato do armazenamento de v\xEDnculos Forge \xE9 inv\xE1lido."] };
   }
   if (value.version !== FORGE_TOKEN_LINK_STORE_VERSION) {
@@ -47659,7 +49249,7 @@ function parseForgeTokenLinkStore(value) {
   const issues = [];
   const assetLinks = createDictionary();
   const instanceOverrides = createDictionary();
-  if (!isRecord29(value.assetLinks)) {
+  if (!isRecord33(value.assetLinks)) {
     issues.push("A cole\xE7\xE3o assetLinks est\xE1 ausente ou inv\xE1lida.");
   } else {
     for (const [rawAssetId, rawTarget] of Object.entries(value.assetLinks)) {
@@ -47672,11 +49262,11 @@ function parseForgeTokenLinkStore(value) {
       assetLinks[assetId] = target;
     }
   }
-  if (!isRecord29(value.instanceOverrides)) {
+  if (!isRecord33(value.instanceOverrides)) {
     issues.push("A cole\xE7\xE3o instanceOverrides est\xE1 ausente ou inv\xE1lida.");
   } else {
     for (const [storedKey, rawOverride] of Object.entries(value.instanceOverrides)) {
-      if (!isRecord29(rawOverride)) {
+      if (!isRecord33(rawOverride)) {
         issues.push(`Exce\xE7\xE3o de inst\xE2ncia inv\xE1lida ignorada: ${storedKey}.`);
         continue;
       }
@@ -47919,7 +49509,7 @@ function sha256Hex(value) {
 }
 
 // src/integration/diceRollTogetherApi.ts
-var import_obsidian25 = require("obsidian");
+var import_obsidian26 = require("obsidian");
 var DICE_ROLL_TOGETHER_REST_STORE_KEY = "diceRollTogetherRestStore";
 var DICE_ROLL_TOGETHER_REST_MARKER_KEY = "statblockForgeRestTransaction";
 var MAX_STORED_RECEIPTS = 500;
@@ -47983,7 +49573,7 @@ function isMarkdownFile(value) {
 function isForgeTemplateFile(value) {
   return isPlainRecord(value) && typeof value.path === "string" && typeof value.extension === "string" && value.extension.toLowerCase() === "forgetemplate";
 }
-function text3(value, maximum) {
+function text4(value, maximum) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maximum;
 }
 function readStore(value) {
@@ -47994,8 +49584,8 @@ function readStore(value) {
   if (value.pending.length > MAX_PENDING_TRANSACTIONS) {
     throw new Error("The saved Dice Roll Together Rest store contains too many pending transactions. It was preserved for recovery.");
   }
-  const validReceipt = (item) => isPlainRecord(item) && text3(item.idempotencyKey, 128) && text3(item.characterId, 2048) && text3(item.revision, 128) && isPlainRecord(item.event) && text3(item.committedAt, 64) && text3(item.requestFingerprint, 128);
-  const validPending = (item) => isPlainRecord(item) && text3(item.idempotencyKey, 128) && text3(item.fingerprint, 128) && text3(item.characterId, 2048) && text3(item.expectedRevision, 128) && isPlainRecord(item.beforeValues) && isPlainRecord(item.afterValues) && isPlainRecord(item.event) && text3(item.preparedAt, 64);
+  const validReceipt = (item) => isPlainRecord(item) && text4(item.idempotencyKey, 128) && text4(item.characterId, 2048) && text4(item.revision, 128) && isPlainRecord(item.event) && text4(item.committedAt, 64) && text4(item.requestFingerprint, 128);
+  const validPending = (item) => isPlainRecord(item) && text4(item.idempotencyKey, 128) && text4(item.fingerprint, 128) && text4(item.characterId, 2048) && text4(item.expectedRevision, 128) && isPlainRecord(item.beforeValues) && isPlainRecord(item.afterValues) && isPlainRecord(item.event) && text4(item.preparedAt, 64);
   if (!value.receipts.every(validReceipt) || !value.pending.every(validPending)) {
     throw new Error("The saved Dice Roll Together Rest store contains invalid entries. It was preserved and will not be overwritten.");
   }
@@ -48004,21 +49594,21 @@ function readStore(value) {
   return { version: 1, receipts, pending };
 }
 function validateRestEvent(event, request) {
-  if (!text3(event.actorId, 128) || !text3(event.buttonId, 128) || !text3(event.buttonName, 256) || !text3(event.createdAt, 64) || !Array.isArray(event.picks) || event.picks.length > 48 || !isPlainRecord(event.spends) || Object.keys(event.spends).length > 128 || !Array.isArray(event.skipped) || event.skipped.length > 256 || event.formulaRolls.length > 256) {
+  if (!text4(event.actorId, 128) || !text4(event.buttonId, 128) || !text4(event.buttonName, 256) || !text4(event.createdAt, 64) || !Array.isArray(event.picks) || event.picks.length > 48 || !isPlainRecord(event.spends) || Object.keys(event.spends).length > 128 || !Array.isArray(event.skipped) || event.skipped.length > 256 || event.formulaRolls.length > 256) {
     throw new Error("The Rest event contains invalid metadata or exceeds the supported limits.");
   }
   for (const [key, amount] of Object.entries(event.spends)) {
-    if (!text3(key, 96) || !Number.isSafeInteger(amount) || amount < 0 || amount > 1e6) {
+    if (!text4(key, 96) || !Number.isSafeInteger(amount) || amount < 0 || amount > 1e6) {
       throw new Error("The Rest event contains an invalid Spend selection.");
     }
   }
   for (const pick of event.picks) {
-    if (!isPlainRecord(pick) || !text3(pick.choice, 128) || !text3(pick.action, 128) || pick.forOther !== void 0 && typeof pick.forOther !== "boolean") {
+    if (!isPlainRecord(pick) || !text4(pick.choice, 128) || !text4(pick.action, 128) || pick.forOther !== void 0 && typeof pick.forOther !== "boolean") {
       throw new Error("The Rest event contains an invalid Player Choice.");
     }
   }
   for (const roll of event.formulaRolls) {
-    if (!isPlainRecord(roll) || !text3(roll.formula, 500) || !text3(roll.label, 256) || !Number.isSafeInteger(roll.total)) {
+    if (!isPlainRecord(roll) || !text4(roll.formula, 500) || !text4(roll.label, 256) || !Number.isSafeInteger(roll.total)) {
       throw new Error("The Rest event contains an invalid formula roll.");
     }
   }
@@ -48030,7 +49620,7 @@ function eventChangedKeys(template, event) {
   const keys = /* @__PURE__ */ new Set();
   const counterRows2 = /* @__PURE__ */ new Set();
   for (const change of event.counterChanges) {
-    if (!text3(change.field, 128) || !Number.isSafeInteger(change.row) || change.row < 0 || !Number.isSafeInteger(change.from) || change.from < 0 || !Number.isSafeInteger(change.to) || change.to < 0 || change.from === change.to) {
+    if (!text4(change.field, 128) || !Number.isSafeInteger(change.row) || change.row < 0 || !Number.isSafeInteger(change.from) || change.from < 0 || !Number.isSafeInteger(change.to) || change.to < 0 || change.from === change.to) {
       throw new Error("The Rest event contains an invalid Counter change.");
     }
     const rowIdentity = `${change.field}:${change.row}`;
@@ -48042,7 +49632,7 @@ function eventChangedKeys(template, event) {
   }
   let selfTrackedResourceChanged = false;
   for (const change of event.resourceChanges) {
-    if (!text3(change.field, 128) || !Number.isSafeInteger(change.from) || !Number.isSafeInteger(change.to) || !Number.isSafeInteger(change.max) || change.max < 1 || change.from < 0 || change.from > change.max || change.to < 0 || change.to > change.max || change.from === change.to || change.direction !== "down" && change.direction !== "up") {
+    if (!text4(change.field, 128) || !Number.isSafeInteger(change.from) || !Number.isSafeInteger(change.to) || !Number.isSafeInteger(change.max) || change.max < 1 || change.from < 0 || change.from > change.max || change.to < 0 || change.to > change.max || change.from === change.to || change.direction !== "down" && change.direction !== "up") {
       throw new Error("The Rest event contains an invalid Resource change.");
     }
     const resource = forgeTrackedResourceForField(template, change.field);
@@ -48191,7 +49781,7 @@ var ForgeDiceRollTogetherApi = class {
     this.createRenderSurface = input.createRenderSurface;
   }
   async refreshCharacter(characterId) {
-    if (!text3(characterId, 2048)) return;
+    if (!text4(characterId, 2048)) return;
     await this.onRefreshCharacter?.(characterId);
     const surfaces = [...this.embeddedSurfaces.get(characterId) ?? []];
     await Promise.all(surfaces.map(async (surface) => {
@@ -48204,7 +49794,7 @@ var ForgeDiceRollTogetherApi = class {
   }
   /** Mounts the same canonical statblock renderer used by Forge views into the DRT player sheet tab. */
   async mountCharacterStatblock(characterId, container) {
-    if (!text3(characterId, 2048)) throw new Error("The selected Forge character ID is invalid.");
+    if (!text4(characterId, 2048)) throw new Error("The selected Forge character ID is invalid.");
     if (!container || typeof container.replaceChildren !== "function") throw new Error("A valid statblock render container is required.");
     if (!this.createRenderSurface) throw new Error("This Statblock Forge build does not expose embedded statblock rendering.");
     const context = await this.loadContext(characterId);
@@ -48236,7 +49826,7 @@ var ForgeDiceRollTogetherApi = class {
   }
   /** Export one trusted Forge Template without including character data or local Dice Set files. */
   async exportSessionTemplatePackage(templateId) {
-    if (!text3(templateId, 128)) return null;
+    if (!text4(templateId, 128)) return null;
     const matches = [];
     for (const file2 of this.app.vault.getFiles()) {
       if (file2.extension.toLowerCase() !== "forgetemplate") continue;
@@ -48283,8 +49873,8 @@ var ForgeDiceRollTogetherApi = class {
     if (byId.length > 1) throw new Error(`Multiple installed Templates use ID ${pkg.templateId}; resolve the duplicate before downloading.`);
     const sameIdFile = byId[0] ?? null;
     const targetItem = this.app.vault.getAbstractFileByPath(targetPath);
-    const existingFile = sameIdFile ?? (targetItem instanceof import_obsidian25.TFile ? targetItem : null);
-    if (targetItem instanceof import_obsidian25.TFolder && !sameIdFile) throw new Error("A folder already occupies the Template destination path.");
+    const existingFile = sameIdFile ?? (targetItem instanceof import_obsidian26.TFile ? targetItem : null);
+    if (targetItem instanceof import_obsidian26.TFolder && !sameIdFile) throw new Error("A folder already occupies the Template destination path.");
     if (!existingFile) {
       return { status: "new", targetPath };
     }
@@ -48315,7 +49905,7 @@ var ForgeDiceRollTogetherApi = class {
         throw new Error("Replacing an existing Template requires an explicit confirmation for the current file version.");
       }
       const existing = this.app.vault.getAbstractFileByPath(inspection.existingPath ?? "");
-      if (!(existing instanceof import_obsidian25.TFile)) throw new Error("The existing Template changed before replacement. Nothing was modified.");
+      if (!(existing instanceof import_obsidian26.TFile)) throw new Error("The existing Template changed before replacement. Nothing was modified.");
       const previousContents = await this.app.vault.read(existing);
       if (hash(previousContents) !== overwrite.sha256) throw new Error("The existing Template changed after confirmation. Nothing was modified.");
       const backupDirectory = `${folder}/.statblock-forge/backups`;
@@ -48350,7 +49940,7 @@ var ForgeDiceRollTogetherApi = class {
     return { path: created.path, replaced: false };
   }
   async validateSessionTemplatePackage(pkg) {
-    if (!pkg || pkg.version !== 1 || !text3(pkg.templateId, 128) || !text3(pkg.templateName, 120) || !text3(pkg.fileName, 160) || !/^[a-f0-9]{64}$/.test(pkg.templateFingerprint) || !/^[a-f0-9]{64}$/.test(pkg.sha256) || typeof pkg.contents !== "string") {
+    if (!pkg || pkg.version !== 1 || !text4(pkg.templateId, 128) || !text4(pkg.templateName, 120) || !text4(pkg.fileName, 160) || !/^[a-f0-9]{64}$/.test(pkg.templateFingerprint) || !/^[a-f0-9]{64}$/.test(pkg.sha256) || typeof pkg.contents !== "string") {
       throw new Error("The downloaded session Template package is invalid.");
     }
     const bytes = new TextEncoder().encode(pkg.contents).byteLength;
@@ -48368,7 +49958,7 @@ var ForgeDiceRollTogetherApi = class {
     for (const part of parts) {
       current = current ? `${current}/${part}` : part;
       const item = this.app.vault.getAbstractFileByPath(current);
-      if (item instanceof import_obsidian25.TFolder) continue;
+      if (item instanceof import_obsidian26.TFolder) continue;
       if (item) throw new Error(`A file blocks the Template folder path: ${current}`);
       await this.app.vault.createFolder(current);
     }
@@ -48445,7 +50035,7 @@ var ForgeDiceRollTogetherApi = class {
     return contracts.sort((a, b) => a.templateName.localeCompare(b.templateName));
   }
   async getTemplateRollContract(templateId, options = {}) {
-    if (!text3(templateId, 128)) return null;
+    if (!text4(templateId, 128)) return null;
     const matches = [];
     for (const file of this.app.vault.getFiles()) {
       if (file.extension.toLowerCase() !== "forgetemplate") continue;
@@ -48593,7 +50183,7 @@ var ForgeDiceRollTogetherApi = class {
     const context = await this.loadContext(characterId);
     if (!context) return null;
     const templateId = typeof context.template.id === "string" ? context.template.id.trim() : "";
-    if (!templateId || templateId.length > 128 || !text3(context.snapshot.revision, 128)) return null;
+    if (!templateId || templateId.length > 128 || !text4(context.snapshot.revision, 128)) return null;
     return { templateId, revision: context.snapshot.revision };
   }
   async resolveRestNumericFields(characterId, snapshot) {
@@ -48706,7 +50296,7 @@ var ForgeDiceRollTogetherApi = class {
     };
   }
   async rollOnAtlas(request) {
-    if (!text3(request.formula, 500) || !text3(request.characterName, 80) || !text3(request.fieldLabel, 80)) {
+    if (!text4(request.formula, 500) || !text4(request.characterName, 80) || !text4(request.fieldLabel, 80)) {
       throw new Error("The Atlas Dice Field roll request is invalid.");
     }
     const rawSet = request.diceSet;
@@ -48742,10 +50332,10 @@ var ForgeDiceRollTogetherApi = class {
     };
   }
   showDiceRollTogetherResult(request) {
-    if (request.characterPath !== void 0 && !text3(request.characterPath, 2048) || !text3(request.characterName, 80) || !text3(request.playerName, 80) || !text3(request.fieldLabel, 100) || !isRecord4(request.result) || !text3(request.result.id, 128) || !Number.isFinite(request.result.timestamp) || !text3(request.result.formula, 500) || !Array.isArray(request.result.rolls) || request.result.rolls.length > 120 || !Number.isFinite(request.result.total) || !Number.isFinite(request.result.modifiers)) {
+    if (request.characterPath !== void 0 && !text4(request.characterPath, 2048) || !text4(request.characterName, 80) || !text4(request.playerName, 80) || !text4(request.fieldLabel, 100) || !isRecord4(request.result) || !text4(request.result.id, 128) || !Number.isFinite(request.result.timestamp) || !text4(request.result.formula, 500) || !Array.isArray(request.result.rolls) || request.result.rolls.length > 120 || !Number.isFinite(request.result.total) || !Number.isFinite(request.result.modifiers)) {
       throw new Error("The shared Forge dice result cannot be displayed because its data is invalid.");
     }
-    const diceSet = request.result.diceSet && text3(request.result.diceSet.id, 128) && text3(request.result.diceSet.name, 80) ? { id: request.result.diceSet.id, name: request.result.diceSet.name } : { id: "dice-roll-together", name: "Dice Roll Together" };
+    const diceSet = request.result.diceSet && text4(request.result.diceSet.id, 128) && text4(request.result.diceSet.name, 80) ? { id: request.result.diceSet.id, name: request.result.diceSet.name } : { id: "dice-roll-together", name: "Dice Roll Together" };
     const result = {
       id: request.result.id,
       timestamp: request.result.timestamp,
@@ -48771,13 +50361,13 @@ var ForgeDiceRollTogetherApi = class {
     this.presentSharedRollResult(result, footer);
   }
   async findRestReceipt(idempotencyKey) {
-    if (!text3(idempotencyKey, 128)) return null;
+    if (!text4(idempotencyKey, 128)) return null;
     await this.ensureRecovered();
     const receipt = this.store.receipts.find((entry) => entry.idempotencyKey === idempotencyKey);
     return receipt ? clone(receipt) : null;
   }
   async commitRest(request) {
-    if (!text3(request.idempotencyKey, 128) || !text3(request.characterId, 2048) || !text3(request.expectedRevision, 128) || !isPlainRecord(request.nextData) || !isPlainRecord(request.event) || request.event.type !== "rest.completed" || !Array.isArray(request.event.counterChanges) || !Array.isArray(request.event.resourceChanges) || !Array.isArray(request.event.picks) || !Array.isArray(request.event.formulaRolls) || request.event.id !== request.idempotencyKey || request.event.characterId !== request.characterId) {
+    if (!text4(request.idempotencyKey, 128) || !text4(request.characterId, 2048) || !text4(request.expectedRevision, 128) || !isPlainRecord(request.nextData) || !isPlainRecord(request.event) || request.event.type !== "rest.completed" || !Array.isArray(request.event.counterChanges) || !Array.isArray(request.event.resourceChanges) || !Array.isArray(request.event.picks) || !Array.isArray(request.event.formulaRolls) || request.event.id !== request.idempotencyKey || request.event.characterId !== request.characterId) {
       throw new Error("The Rest commit request is invalid.");
     }
     validateRestEvent(request.event, request);
@@ -48840,7 +50430,7 @@ var ForgeDiceRollTogetherApi = class {
     });
   }
   async loadContext(characterId) {
-    if (!text3(characterId, 2048)) return null;
+    if (!text4(characterId, 2048)) return null;
     const candidate = this.app.vault.getAbstractFileByPath(characterId);
     if (!isMarkdownFile(candidate)) return null;
     const frontmatter = await readMarkdownFrontmatter(this.app, candidate);
@@ -48971,7 +50561,7 @@ var DEFAULT_SETTINGS = {
   templateEditorSidebarWidth: 300,
   toggleStatblockModeShortcut: DEFAULT_TOGGLE_STATBLOCK_MODE_SHORTCUT
 };
-var StatblockForgePlugin = class extends import_obsidian26.Plugin {
+var StatblockForgePlugin = class extends import_obsidian27.Plugin {
   constructor() {
     super(...arguments);
     this.settings = { ...DEFAULT_SETTINGS };
@@ -48991,6 +50581,12 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
     this.hasPersistedDiceRollTogetherRestStore = false;
     this.diceRollTogetherRestStoreDirty = false;
     this.diceRollTogetherApi = null;
+    this.forgeDMScreenTokenResourceStore = emptyForgeDMScreenTokenResourceStore();
+    this.persistedForgeDMScreenTokenResourceStoreRaw = void 0;
+    this.hasPersistedForgeDMScreenTokenResourceStore = false;
+    this.forgeDMScreenTokenResourceStoreDirty = false;
+    this.forgeDMScreenTokenResourceStoreRevision = 0;
+    this.forgeDMScreenLocalSourceWrites = /* @__PURE__ */ new Map();
     this.hasPersistedForgeTokenLinks = false;
     this.forgeTokenLinkStoreDirty = false;
     this.dataWriteQueue = Promise.resolve();
@@ -48999,12 +50595,22 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
   }
   async onload() {
     const storedData = await this.loadData();
-    const { editorDrafts, forgeTokenLinks: storedForgeTokenLinks, forgeDiceHistory: storedForgeDiceHistory, diceRollTogetherRestStore: storedDiceRollTogetherRestStore, ...storedSettings } = storedData ?? {};
+    const {
+      editorDrafts,
+      forgeTokenLinks: storedForgeTokenLinks,
+      forgeDiceHistory: storedForgeDiceHistory,
+      diceRollTogetherRestStore: storedDiceRollTogetherRestStore,
+      forgeDMScreenTokenResources: storedForgeDMScreenTokenResources,
+      ...storedSettings
+    } = storedData ?? {};
     this.hasPersistedDiceRollTogetherRestStore = Object.prototype.hasOwnProperty.call(storedData ?? {}, DICE_ROLL_TOGETHER_REST_STORE_KEY);
     this.persistedDiceRollTogetherRestStoreRaw = storedDiceRollTogetherRestStore;
     if (isRecord4(storedDiceRollTogetherRestStore) && storedDiceRollTogetherRestStore.version === 1 && Array.isArray(storedDiceRollTogetherRestStore.receipts) && Array.isArray(storedDiceRollTogetherRestStore.pending)) {
       this.diceRollTogetherRestStore = storedDiceRollTogetherRestStore;
     }
+    this.hasPersistedForgeDMScreenTokenResourceStore = Object.prototype.hasOwnProperty.call(storedData ?? {}, "forgeDMScreenTokenResources");
+    this.persistedForgeDMScreenTokenResourceStoreRaw = storedForgeDMScreenTokenResources;
+    this.forgeDMScreenTokenResourceStore = readForgeDMScreenTokenResourceStore(storedForgeDMScreenTokenResources);
     this.editorRecoveryDrafts = readPersistedTemplateEditorDrafts(editorDrafts);
     this.hasPersistedForgeTokenLinks = Object.prototype.hasOwnProperty.call(storedData ?? {}, FORGE_TOKEN_LINKS_DATA_KEY);
     this.persistedForgeTokenLinksRaw = storedForgeTokenLinks;
@@ -49028,13 +50634,13 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
       templateEditorSidebarWidth: Number.isFinite(Number(storedSettings.templateEditorSidebarWidth)) ? Math.max(220, Math.min(560, Math.round(Number(storedSettings.templateEditorSidebarWidth)))) : DEFAULT_SETTINGS.templateEditorSidebarWidth,
       toggleStatblockModeShortcut: normalizeForgeShortcut(storedSettings.toggleStatblockModeShortcut)
     };
-    this.statblockNotePanels = new StatblockNotePanels(this.app, this, { syncAtlasPicker: !import_obsidian26.Platform.isMobile });
+    this.statblockNotePanels = new StatblockNotePanels(this.app, this, { syncAtlasPicker: !import_obsidian27.Platform.isMobile });
     this.statblockNotePanels.start();
     this.register(() => {
       void this.statblockNotePanels?.stop();
       this.statblockNotePanels = null;
     });
-    if (!import_obsidian26.Platform.isMobile) {
+    if (!import_obsidian27.Platform.isMobile) {
       try {
         startForgeAtlasPreviewBridge(this.app, this);
       } catch (error) {
@@ -49053,6 +50659,12 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
         this.register(() => atlasResourceTokenSync.stop());
       } catch (error) {
         console.error("[Statblock Forge] Atlas Resource/token synchronization could not start:", error);
+      }
+      try {
+        const stopAtlasDMScreenBridge = startForgeAtlasDMScreenBridge(this.app, this);
+        this.register(stopAtlasDMScreenBridge);
+      } catch (error) {
+        console.error("[Statblock Forge] Atlas GM Screen integration could not start:", error);
       }
       this.registerView(STATBLOCK_FORGE_EDITOR_VIEW, (leaf) => new TemplateEditorView(leaf, this));
       this.registerExtensions([FORGE_TEMPLATE_EXTENSION], STATBLOCK_FORGE_EDITOR_VIEW);
@@ -49076,7 +50688,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
         })),
         updateNoteLink: async (notePath2, update) => {
           const note = this.app.vault.getAbstractFileByPath(notePath2);
-          if (!(note instanceof import_obsidian26.TFile) || note.extension.toLowerCase() !== "md") return false;
+          if (!(note instanceof import_obsidian27.TFile) || note.extension.toLowerCase() !== "md") return false;
           let changed = false;
           await this.app.fileManager.processFrontMatter(note, (frontmatter) => {
             if (isRecord4(frontmatter)) changed = update(frontmatter);
@@ -49085,7 +50697,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
         },
         onTemplateTreeChanged: (callback) => {
           const shouldRefresh = (file) => {
-            if (file instanceof import_obsidian26.TFolder || file.extension.toLowerCase() === FORGE_TEMPLATE_EXTENSION) callback();
+            if (file instanceof import_obsidian27.TFolder || file.extension.toLowerCase() === FORGE_TEMPLATE_EXTENSION) callback();
           };
           const created = this.app.vault.on("create", shouldRefresh);
           const renamed = this.app.vault.on("rename", shouldRefresh);
@@ -49094,13 +50706,13 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
             const link = readForgeTemplateLink(this.app, file);
             if (!link) return;
             const linkedTemplate = this.app.vault.getAbstractFileByPath(link.templatePath);
-            if (!(linkedTemplate instanceof import_obsidian26.TFile) || linkedTemplate.extension.toLowerCase() !== FORGE_TEMPLATE_EXTENSION) {
+            if (!(linkedTemplate instanceof import_obsidian27.TFile) || linkedTemplate.extension.toLowerCase() !== FORGE_TEMPLATE_EXTENSION) {
               callback();
               return;
             }
-            void this.app.vault.cachedRead(linkedTemplate).then((text4) => {
+            void this.app.vault.cachedRead(linkedTemplate).then((text5) => {
               try {
-                const parsed = parseTemplateFileText(text4, linkedTemplate.extension);
+                const parsed = parseTemplateFileText(text5, linkedTemplate.extension);
                 if (parsed.fileFormat !== "forge" || parsed.template.id !== link.templateId) callback();
               } catch {
                 callback();
@@ -49129,7 +50741,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
         console.error("[Statblock Forge] Template link maintenance could not start:", error);
       }
     }
-    if (!import_obsidian26.Platform.isMobile) {
+    if (!import_obsidian27.Platform.isMobile) {
       this.addCommand({
         id: "new-forge-template",
         name: this.uiLabel("Create new Forge template", "Criar novo template Forge"),
@@ -49195,7 +50807,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
         const activeView = this.app.workspace.getActiveViewOfType(TemplateEditorView);
         if (!(activeView instanceof TemplateEditorView) || event.defaultPrevented || event.isComposing || event.repeat) return;
         if (isEditableKeyboardEvent(event, document)) return;
-        if (!matchesForgeShortcut(event, this.settings.toggleStatblockModeShortcut, import_obsidian26.Platform.isMacOS)) return;
+        if (!matchesForgeShortcut(event, this.settings.toggleStatblockModeShortcut, import_obsidian27.Platform.isMacOS)) return;
         event.preventDefault();
         event.stopPropagation();
         activeView.toggleStatblockMode();
@@ -49212,7 +50824,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
     this.registerEvent(this.app.vault.on("modify", refreshIfOpen));
     this.registerEvent(this.app.vault.on("delete", refreshIfOpen));
     this.registerEvent(this.app.vault.on("rename", refreshIfOpen));
-    if (!import_obsidian26.Platform.isMobile) {
+    if (!import_obsidian27.Platform.isMobile) {
       let fileMenuRegistrationActive = true;
       this.register(() => {
         fileMenuRegistrationActive = false;
@@ -49220,11 +50832,11 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
       this.app.workspace.onLayoutReady(() => {
         if (!fileMenuRegistrationActive) return;
         this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
-          if (file instanceof import_obsidian26.TFolder) {
+          if (file instanceof import_obsidian27.TFolder) {
             menu.addItem((item) => item.setTitle(this.uiLabel("Statblock Forge: Add statblock here", "Statblock Forge: Adicionar statblock aqui")).setIcon("file-plus").onClick(() => this.openForgeTemplatePickerForFolder(file)));
             return;
           }
-          if (!(file instanceof import_obsidian26.TFile) || file.extension.toLowerCase() !== "md") return;
+          if (!(file instanceof import_obsidian27.TFile) || file.extension.toLowerCase() !== "md") return;
           const tokenAssessment = assessAtlasTokenCreation(this.app, file);
           if (tokenAssessment.status === "ready") {
             menu.addItem((item) => item.setTitle(this.uiLabel("Statblock Forge: Create Atlas token from this statblock", "Statblock Forge: Criar token Atlas a partir deste statblock")).setIcon("user-round-plus").onClick(() => {
@@ -49250,7 +50862,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
         name: this.uiLabel("Create Atlas token from current Forge statblock note", "Criar token Atlas a partir da nota atual"),
         checkCallback: (checking) => {
           const active = this.app.workspace.getActiveFile();
-          if (!(active instanceof import_obsidian26.TFile)) return false;
+          if (!(active instanceof import_obsidian27.TFile)) return false;
           const assessment = assessAtlasTokenCreation(this.app, active);
           if (assessment.status !== "ready") return false;
           if (!checking) void this.createAtlasTokenFromStatblock(active);
@@ -49268,7 +50880,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
         window.setTimeout(() => this.promptForNextEditorRecoveryDraft(false), 250);
       });
     }
-    if (import_obsidian26.Platform.isMobile) {
+    if (import_obsidian27.Platform.isMobile) {
       const createStatblockRibbon = this.addRibbonIcon(
         "scroll-text",
         this.uiLabel("Create statblock", "Criar statblock"),
@@ -49280,14 +50892,14 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
   }
   showNotice(message, duration) {
     const language = normalizeForgeLanguage(this.settings.language);
-    new import_obsidian26.Notice(translateForgeText(message, language), duration);
+    new import_obsidian27.Notice(translateForgeText(message, language), duration);
   }
   uiLabel(en, pt) {
     return normalizeForgeLanguage(this.settings.language) === "pt-BR" ? pt : en;
   }
   renderCurrentNote() {
     const source = this.app.workspace.getActiveFile();
-    if (!(source instanceof import_obsidian26.TFile) || !["md", "json"].includes(source.extension.toLowerCase())) {
+    if (!(source instanceof import_obsidian27.TFile) || !["md", "json"].includes(source.extension.toLowerCase())) {
       this.showNotice("Abra uma nota Markdown ou um arquivo JSON antes de renderizar.");
       return;
     }
@@ -49295,14 +50907,14 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
   }
   editLinkedForgeTemplateForCurrentNote() {
     const active = this.app.workspace.getActiveFile();
-    if (!(active instanceof import_obsidian26.TFile) || active.extension.toLowerCase() !== "md") {
+    if (!(active instanceof import_obsidian27.TFile) || active.extension.toLowerCase() !== "md") {
       this.showNotice("Abra uma nota Markdown publicada pelo Forge/Atlas primeiro.");
       return;
     }
     void this.openLinkedForgeTemplate(active);
   }
   openRibbonMenu(event) {
-    const menu = new import_obsidian26.Menu();
+    const menu = new import_obsidian27.Menu();
     menu.addItem((item) => item.setTitle(this.uiLabel("Create new template", "Criar novo template")).setIcon("file-plus").onClick(() => {
       void this.openTemplateEditor(null);
     }));
@@ -49317,14 +50929,14 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
     }));
     menu.addItem((item) => item.setTitle(this.uiLabel("Create statblock", "Criar statblock")).setIcon("scroll-text").onClick(() => this.openCreateStatblockPicker()));
     const active = this.app.workspace.getActiveFile();
-    if (active instanceof import_obsidian26.TFile && ["md", "json"].includes(active.extension.toLowerCase())) {
+    if (active instanceof import_obsidian27.TFile && ["md", "json"].includes(active.extension.toLowerCase())) {
       menu.addSeparator();
       menu.addItem((item) => item.setTitle(this.uiLabel("Render current note", "Visualizar nota atual")).setIcon("eye").onClick(() => this.renderCurrentNote()));
     }
-    if (active instanceof import_obsidian26.TFile && active.extension.toLowerCase() === "md" && readForgeTemplateLink(this.app, active)) {
+    if (active instanceof import_obsidian27.TFile && active.extension.toLowerCase() === "md" && readForgeTemplateLink(this.app, active)) {
       menu.addItem((item) => item.setTitle(this.uiLabel("Edit linked template", "Editar template vinculado")).setIcon("layout-template").onClick(() => this.editLinkedForgeTemplateForCurrentNote()));
     }
-    if (active instanceof import_obsidian26.TFile && active.extension.toLowerCase() === "md" && assessAtlasTokenCreation(this.app, active).status === "ready") {
+    if (active instanceof import_obsidian27.TFile && active.extension.toLowerCase() === "md" && assessAtlasTokenCreation(this.app, active).status === "ready") {
       menu.addItem((item) => item.setTitle(this.uiLabel("Create Atlas token", "Criar token Atlas")).setIcon("user-round-plus").onClick(() => {
         void this.createAtlasTokenFromStatblock(active);
       }));
@@ -49368,7 +50980,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
       this.app,
       (file) => {
         const currentFolder = folder.path ? this.app.vault.getAbstractFileByPath(folder.path) : this.app.vault.getRoot();
-        if (!(currentFolder instanceof import_obsidian26.TFolder)) {
+        if (!(currentFolder instanceof import_obsidian27.TFolder)) {
           this.showNotice("A pasta selecionada n\xE3o existe mais no Vault.");
           return;
         }
@@ -49385,10 +50997,10 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
     }
     try {
       const currentFile = this.app.vault.getAbstractFileByPath(file.path);
-      if (!(currentFile instanceof import_obsidian26.TFile) || currentFile.extension.toLowerCase() !== "forgetemplate") {
+      if (!(currentFile instanceof import_obsidian27.TFile) || currentFile.extension.toLowerCase() !== "forgetemplate") {
         throw new Error("O arquivo .forgetemplate selecionado n\xE3o existe mais no Vault.");
       }
-      await this.app.vault.cachedRead(currentFile).then((text4) => parseTemplateFileText(text4, currentFile.extension));
+      await this.app.vault.cachedRead(currentFile).then((text5) => parseTemplateFileText(text5, currentFile.extension));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.showNotice(`${this.uiLabel("Could not prepare statblock creation:", "N\xE3o foi poss\xEDvel preparar a cria\xE7\xE3o do statblock:")} ${message}`, 1e4);
@@ -49411,7 +51023,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
         targetFolderPath = destinationFolder.path;
       }
       const currentFile = this.app.vault.getAbstractFileByPath(file.path);
-      if (!(currentFile instanceof import_obsidian26.TFile) || currentFile.extension.toLowerCase() !== "forgetemplate") {
+      if (!(currentFile instanceof import_obsidian27.TFile) || currentFile.extension.toLowerCase() !== "forgetemplate") {
         throw new Error("O arquivo .forgetemplate selecionado n\xE3o existe mais no Vault.");
       }
       const parsed = parseTemplateFileText(await this.app.vault.cachedRead(currentFile), currentFile.extension);
@@ -49440,7 +51052,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
   }
   async createForgeCopyFromAtlas(source, overwrite) {
     const currentSource = this.app.vault.getAbstractFileByPath(source.path);
-    if (!(currentSource instanceof import_obsidian26.TFile) || currentSource.extension.toLowerCase() !== "atlastemplate") {
+    if (!(currentSource instanceof import_obsidian27.TFile) || currentSource.extension.toLowerCase() !== "atlastemplate") {
       throw new Error("O template Atlas de origem n\xE3o existe mais no Vault.");
     }
     const originalText = await this.app.vault.cachedRead(currentSource);
@@ -49451,7 +51063,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
       const configuredSidecarPath = `${this.settings.templateFolder}/.statblock-forge/layouts/${parsed.template.id}.json`;
       for (const sidecarPath of [.../* @__PURE__ */ new Set([sourceSidecarPath, configuredSidecarPath])]) {
         const sidecarFile = this.app.vault.getAbstractFileByPath(sidecarPath);
-        if (sidecarFile instanceof import_obsidian26.TFile) {
+        if (sidecarFile instanceof import_obsidian27.TFile) {
           sidecarText = await this.app.vault.cachedRead(sidecarFile);
           break;
         }
@@ -49473,7 +51085,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
       } : {}
     });
     const copiedFile = this.app.vault.getAbstractFileByPath(copied.file.path);
-    if (!(copiedFile instanceof import_obsidian26.TFile)) throw new Error("A c\xF3pia Forge n\xE3o foi encontrada no Vault.");
+    if (!(copiedFile instanceof import_obsidian27.TFile)) throw new Error("A c\xF3pia Forge n\xE3o foi encontrada no Vault.");
     const resultMessage = copied.overwrittenExisting ? `${this.uiLabel("Template replaced:", "Template substitu\xEDdo:")} ${copiedFile.path}. Backup: ${copied.backupPath ?? "indispon\xEDvel"}` : `${this.uiLabel("Created Forge copy:", "C\xF3pia Forge criada:")} ${copiedFile.path}`;
     this.showNotice(layoutResolution.warning ? `${resultMessage}. ${layoutResolution.warning}` : resultMessage, layoutResolution.warning ? 12e3 : 8e3);
     return copiedFile;
@@ -49634,13 +51246,13 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
   }
   async openStatblockView(source, template, initialData, options = {}) {
     if (source.extension.toLowerCase() === "md") {
-      const existing2 = this.app.workspace.getLeavesOfType("markdown").find((candidate) => candidate.view instanceof import_obsidian26.MarkdownView && candidate.view.file?.path === source.path);
+      const existing2 = this.app.workspace.getLeavesOfType("markdown").find((candidate) => candidate.view instanceof import_obsidian27.MarkdownView && candidate.view.file?.path === source.path);
       const leaf2 = existing2 ?? this.app.workspace.getLeaf("tab");
       if (!leaf2) {
         this.showNotice("Statblock Forge: n\xE3o foi poss\xEDvel abrir a nota do statblock.");
         return;
       }
-      if (!(leaf2.view instanceof import_obsidian26.MarkdownView && leaf2.view.file?.path === source.path)) {
+      if (!(leaf2.view instanceof import_obsidian27.MarkdownView && leaf2.view.file?.path === source.path)) {
         await leaf2.openFile(source, { active: true });
       }
       await leaf2.loadIfDeferred();
@@ -49725,6 +51337,42 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
     });
   }
   async saveSettings() {
+    await this.persistPluginData();
+  }
+  /** Mark a local source-note edit so the GM Screen bridge does not rebuild its feed for that same write. */
+  markForgeDMScreenLocalSourceWrite(path) {
+    if (!path) return;
+    this.forgeDMScreenLocalSourceWrites.set(path, {
+      metadataPending: true,
+      vaultPending: true,
+      expiresAt: Date.now() + 2500
+    });
+  }
+  /** Consume one corresponding local Vault/MetadataCache notification. */
+  consumeForgeDMScreenLocalSourceWrite(path, source) {
+    const pending = this.forgeDMScreenLocalSourceWrites.get(path);
+    if (!pending) return false;
+    if (pending.expiresAt < Date.now()) {
+      this.forgeDMScreenLocalSourceWrites.delete(path);
+      return false;
+    }
+    const key = source === "metadata" ? "metadataPending" : "vaultPending";
+    if (!pending[key]) return false;
+    pending[key] = false;
+    if (!pending.metadataPending && !pending.vaultPending) this.forgeDMScreenLocalSourceWrites.delete(path);
+    return true;
+  }
+  /** Read Forge-only tracked Resources saved for one Atlas map/token pair. */
+  getForgeDMScreenTokenResources(mapPath, tokenId) {
+    return readForgeDMScreenTokenResources(this.forgeDMScreenTokenResourceStore, mapPath, tokenId);
+  }
+  /** Persist Forge-only tracked Resources without placing private keys in Atlas' normalized Resource object. */
+  async updateForgeDMScreenTokenResources(mapPath, tokenId, changes) {
+    const next = updateForgeDMScreenTokenResources(this.forgeDMScreenTokenResourceStore, mapPath, tokenId, changes);
+    if (JSON.stringify(next) === JSON.stringify(this.forgeDMScreenTokenResourceStore)) return;
+    this.forgeDMScreenTokenResourceStore = next;
+    this.forgeDMScreenTokenResourceStoreDirty = true;
+    this.forgeDMScreenTokenResourceStoreRevision += 1;
     await this.persistPluginData();
   }
   /** Public, versioned integration provider consumed by Dice Roll Together. */
@@ -49841,10 +51489,16 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
   }
   persistPluginData() {
     const write = this.dataWriteQueue.then(async () => {
+      const resourceStoreRevisionAtSnapshot = this.forgeDMScreenTokenResourceStoreRevision;
       const snapshot = {
         ...this.settings,
         editorDrafts: this.editorRecoveryDrafts
       };
+      if (this.forgeDMScreenTokenResourceStoreDirty) {
+        snapshot.forgeDMScreenTokenResources = cloneForgeDMScreenTokenResourceStore(this.forgeDMScreenTokenResourceStore);
+      } else if (this.hasPersistedForgeDMScreenTokenResourceStore) {
+        snapshot.forgeDMScreenTokenResources = this.persistedForgeDMScreenTokenResourceStoreRaw;
+      }
       const currentStore = this.forgeTokenLinkStore;
       const shouldWriteTokenStore = currentStore !== null && (this.forgeTokenLinkStoreDirty || !this.hasPersistedForgeTokenLinks);
       if (shouldWriteTokenStore && currentStore) {
@@ -49886,6 +51540,13 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
         this.persistedDiceRollTogetherRestStoreRaw = snapshot[DICE_ROLL_TOGETHER_REST_STORE_KEY];
         this.hasPersistedDiceRollTogetherRestStore = true;
         this.diceRollTogetherRestStoreDirty = false;
+      }
+      if (this.forgeDMScreenTokenResourceStoreDirty) {
+        this.persistedForgeDMScreenTokenResourceStoreRaw = snapshot.forgeDMScreenTokenResources;
+        this.hasPersistedForgeDMScreenTokenResourceStore = true;
+        if (resourceStoreRevisionAtSnapshot === this.forgeDMScreenTokenResourceStoreRevision) {
+          this.forgeDMScreenTokenResourceStoreDirty = false;
+        }
       }
     });
     this.dataWriteQueue = write.catch(() => void 0);
@@ -49931,7 +51592,7 @@ var StatblockForgePlugin = class extends import_obsidian26.Plugin {
     const leaf = this.app.workspace.getLeaf("tab");
     if (!leaf) throw new Error("N\xE3o foi poss\xEDvel abrir uma aba para recuperar o rascunho.");
     const source = draft.filePath ? this.app.vault.getAbstractFileByPath(draft.filePath) : null;
-    const sourceFile = source instanceof import_obsidian26.TFile ? source : null;
+    const sourceFile = source instanceof import_obsidian27.TFile ? source : null;
     await leaf.setViewState({
       type: STATBLOCK_FORGE_EDITOR_VIEW,
       state: sourceFile ? { file: sourceFile.path } : {},

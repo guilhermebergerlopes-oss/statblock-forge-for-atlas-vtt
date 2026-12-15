@@ -25,7 +25,16 @@ import { createForgeStatblockNoteFromTemplate } from './src/statblocks/forgeStat
 import { openForgeStatblockNoteForEditing } from './src/statblocks/forgeStatblockEditorWorkflow.ts';
 import { readForgeTemplateLink, resolveForgeTemplateForNote } from './src/atlas/forgeTemplateLinkResolver';
 import { startForgeAtlasPreviewBridge } from './src/atlas/forgeAtlasPreviewBridge.ts';
+import { startForgeAtlasDMScreenBridge } from './src/atlas/forgeDMScreenBridge.ts';
 import { AtlasForgeResourceTokenSync } from './src/atlas/atlasResourceTokenSync.ts';
+import {
+  cloneForgeDMScreenTokenResourceStore,
+  emptyForgeDMScreenTokenResourceStore,
+  readForgeDMScreenTokenResources,
+  readForgeDMScreenTokenResourceStore,
+  updateForgeDMScreenTokenResources,
+  type ForgeDMScreenTokenResourceStore,
+} from './src/atlas/forgeDMScreenTokenResourceStore.ts';
 import { AtlasNativeRoleTemplateSync } from './src/atlas/atlasNativeTemplateBridge.ts';
 import { refreshForgeStatblockTemplateLinkPath } from './src/statblocks/forgeTemplateLink';
 import { ForgeTemplateLinkMaintenance } from './src/statblocks/forgeTemplateLinkMaintenance.ts';
@@ -117,6 +126,16 @@ export default class StatblockForgePlugin extends Plugin {
   private hasPersistedDiceRollTogetherRestStore = false;
   private diceRollTogetherRestStoreDirty = false;
   private diceRollTogetherApi: ForgeDiceRollTogetherApi | null = null;
+  private forgeDMScreenTokenResourceStore: ForgeDMScreenTokenResourceStore = emptyForgeDMScreenTokenResourceStore();
+  private persistedForgeDMScreenTokenResourceStoreRaw: unknown = undefined;
+  private hasPersistedForgeDMScreenTokenResourceStore = false;
+  private forgeDMScreenTokenResourceStoreDirty = false;
+  private forgeDMScreenTokenResourceStoreRevision = 0;
+  private readonly forgeDMScreenLocalSourceWrites = new Map<string, {
+    metadataPending: boolean;
+    vaultPending: boolean;
+    expiresAt: number;
+  }>();
   private hasPersistedForgeTokenLinks = false;
   private forgeTokenLinkStoreDirty = false;
   private dataWriteQueue: Promise<void> = Promise.resolve();
@@ -124,14 +143,30 @@ export default class StatblockForgePlugin extends Plugin {
   private editorRecoveryPromptOpen = false;
 
   async onload(): Promise<void> {
-    const storedData = await this.loadData() as (Partial<StatblockForgeSettings> & { editorDrafts?: unknown; forgeTokenLinks?: unknown; forgeDiceHistory?: unknown; diceRollTogetherRestStore?: unknown }) | null;
-    const { editorDrafts, forgeTokenLinks: storedForgeTokenLinks, forgeDiceHistory: storedForgeDiceHistory, diceRollTogetherRestStore: storedDiceRollTogetherRestStore, ...storedSettings } = storedData ?? {};
+    const storedData = await this.loadData() as (Partial<StatblockForgeSettings> & {
+      editorDrafts?: unknown;
+      forgeTokenLinks?: unknown;
+      forgeDiceHistory?: unknown;
+      diceRollTogetherRestStore?: unknown;
+      forgeDMScreenTokenResources?: unknown;
+    }) | null;
+    const {
+      editorDrafts,
+      forgeTokenLinks: storedForgeTokenLinks,
+      forgeDiceHistory: storedForgeDiceHistory,
+      diceRollTogetherRestStore: storedDiceRollTogetherRestStore,
+      forgeDMScreenTokenResources: storedForgeDMScreenTokenResources,
+      ...storedSettings
+    } = storedData ?? {};
     this.hasPersistedDiceRollTogetherRestStore = Object.prototype.hasOwnProperty.call(storedData ?? {}, DICE_ROLL_TOGETHER_REST_STORE_KEY);
     this.persistedDiceRollTogetherRestStoreRaw = storedDiceRollTogetherRestStore;
     if (isRecord(storedDiceRollTogetherRestStore) && storedDiceRollTogetherRestStore.version === 1
       && Array.isArray(storedDiceRollTogetherRestStore.receipts) && Array.isArray(storedDiceRollTogetherRestStore.pending)) {
       this.diceRollTogetherRestStore = storedDiceRollTogetherRestStore as unknown as DiceTogetherRestStoreV1;
     }
+    this.hasPersistedForgeDMScreenTokenResourceStore = Object.prototype.hasOwnProperty.call(storedData ?? {}, 'forgeDMScreenTokenResources');
+    this.persistedForgeDMScreenTokenResourceStoreRaw = storedForgeDMScreenTokenResources;
+    this.forgeDMScreenTokenResourceStore = readForgeDMScreenTokenResourceStore(storedForgeDMScreenTokenResources);
     this.editorRecoveryDrafts = readPersistedTemplateEditorDrafts(editorDrafts);
     this.hasPersistedForgeTokenLinks = Object.prototype.hasOwnProperty.call(storedData ?? {}, FORGE_TOKEN_LINKS_DATA_KEY);
     this.persistedForgeTokenLinksRaw = storedForgeTokenLinks;
@@ -189,6 +224,17 @@ export default class StatblockForgePlugin extends Plugin {
         this.register(() => atlasResourceTokenSync.stop());
       } catch (error) {
         console.error('[Statblock Forge] Atlas Resource/token synchronization could not start:', error);
+      }
+      // Replace Forge-linked Atlas GM Screen feed cards with the shared Forge
+      // renderer. Without this bridge Atlas displays only its native mirror,
+      // which cannot evaluate Forge-only formulas or Lookup Fields.
+      try {
+        const stopAtlasDMScreenBridge = startForgeAtlasDMScreenBridge(this.app, this);
+        this.register(stopAtlasDMScreenBridge);
+      } catch (error) {
+        // The GM Screen feed is optional and must not prevent the rest of Forge
+        // or Atlas' native statblocks from loading.
+        console.error('[Statblock Forge] Atlas GM Screen integration could not start:', error);
       }
 
       this.registerView(STATBLOCK_FORGE_EDITOR_VIEW, (leaf) => new TemplateEditorView(leaf, this));
@@ -966,6 +1012,53 @@ export default class StatblockForgePlugin extends Plugin {
     await this.persistPluginData();
   }
 
+  /** Mark a local source-note edit so the GM Screen bridge does not rebuild its feed for that same write. */
+  markForgeDMScreenLocalSourceWrite(path: string): void {
+    if (!path) return;
+    this.forgeDMScreenLocalSourceWrites.set(path, {
+      metadataPending: true,
+      vaultPending: true,
+      expiresAt: Date.now() + 2500,
+    });
+  }
+
+  /** Consume one corresponding local Vault/MetadataCache notification. */
+  consumeForgeDMScreenLocalSourceWrite(path: string, source: 'metadata' | 'vault'): boolean {
+    const pending = this.forgeDMScreenLocalSourceWrites.get(path);
+    if (!pending) return false;
+    if (pending.expiresAt < Date.now()) {
+      this.forgeDMScreenLocalSourceWrites.delete(path);
+      return false;
+    }
+    const key = source === 'metadata' ? 'metadataPending' : 'vaultPending';
+    if (!pending[key]) return false;
+    pending[key] = false;
+    if (!pending.metadataPending && !pending.vaultPending) this.forgeDMScreenLocalSourceWrites.delete(path);
+    return true;
+  }
+
+  /** Read Forge-only tracked Resources saved for one Atlas map/token pair. */
+  getForgeDMScreenTokenResources(
+    mapPath: string,
+    tokenId: string,
+  ): Readonly<Record<string, { readonly current: number; readonly max: number }>> {
+    return readForgeDMScreenTokenResources(this.forgeDMScreenTokenResourceStore, mapPath, tokenId);
+  }
+
+  /** Persist Forge-only tracked Resources without placing private keys in Atlas' normalized Resource object. */
+  async updateForgeDMScreenTokenResources(
+    mapPath: string,
+    tokenId: string,
+    changes: Readonly<Record<string, { readonly current: number; readonly max: number }>>,
+  ): Promise<void> {
+    const next = updateForgeDMScreenTokenResources(this.forgeDMScreenTokenResourceStore, mapPath, tokenId, changes);
+    if (JSON.stringify(next) === JSON.stringify(this.forgeDMScreenTokenResourceStore)) return;
+    this.forgeDMScreenTokenResourceStore = next;
+    this.forgeDMScreenTokenResourceStoreDirty = true;
+    this.forgeDMScreenTokenResourceStoreRevision += 1;
+    await this.persistPluginData();
+  }
+
   /** Public, versioned integration provider consumed by Dice Roll Together. */
   getDiceRollTogetherApi(): DiceTogetherForgeApiV3 {
     if (!this.diceRollTogetherApi) {
@@ -1118,10 +1211,16 @@ export default class StatblockForgePlugin extends Plugin {
     // token links therefore cannot overwrite one another with stale snapshots
     // when two save operations are requested close together.
     const write = this.dataWriteQueue.then(async () => {
+      const resourceStoreRevisionAtSnapshot = this.forgeDMScreenTokenResourceStoreRevision;
       const snapshot: Record<string, unknown> = {
         ...this.settings,
         editorDrafts: this.editorRecoveryDrafts,
       };
+      if (this.forgeDMScreenTokenResourceStoreDirty) {
+        snapshot.forgeDMScreenTokenResources = cloneForgeDMScreenTokenResourceStore(this.forgeDMScreenTokenResourceStore);
+      } else if (this.hasPersistedForgeDMScreenTokenResourceStore) {
+        snapshot.forgeDMScreenTokenResources = this.persistedForgeDMScreenTokenResourceStoreRaw;
+      }
       const currentStore = this.forgeTokenLinkStore;
       const shouldWriteTokenStore = currentStore !== null
         && (this.forgeTokenLinkStoreDirty || !this.hasPersistedForgeTokenLinks);
@@ -1176,6 +1275,13 @@ export default class StatblockForgePlugin extends Plugin {
         this.persistedDiceRollTogetherRestStoreRaw = snapshot[DICE_ROLL_TOGETHER_REST_STORE_KEY];
         this.hasPersistedDiceRollTogetherRestStore = true;
         this.diceRollTogetherRestStoreDirty = false;
+      }
+      if (this.forgeDMScreenTokenResourceStoreDirty) {
+        this.persistedForgeDMScreenTokenResourceStoreRaw = snapshot.forgeDMScreenTokenResources;
+        this.hasPersistedForgeDMScreenTokenResourceStore = true;
+        if (resourceStoreRevisionAtSnapshot === this.forgeDMScreenTokenResourceStoreRevision) {
+          this.forgeDMScreenTokenResourceStoreDirty = false;
+        }
       }
     });
     this.dataWriteQueue = write.catch(() => undefined);

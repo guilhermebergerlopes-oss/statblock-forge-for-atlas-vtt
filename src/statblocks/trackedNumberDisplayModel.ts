@@ -1,5 +1,5 @@
 import type { ForgeBlock, ForgeField, JsonRecord } from '../templates/forgeTemplate.ts';
-import { forgeTrackedResourceCurrent, forgeTrackedResourceDefinitionsFor } from './forgeResourceValues.ts';
+import { FORGE_RESOURCE_VALUES_KEY, forgeTrackedResourceCurrent, forgeTrackedResourceDefinitionsFor } from './forgeResourceValues.ts';
 
 export interface TrackedNumberDisplay {
   current: number;
@@ -10,8 +10,9 @@ export interface TrackedNumberDisplay {
 
 /**
  * Returns a shallow sample copy where tracked Number Fields expose their
- * current value under the same key used by Atlas Patterns. The stored Field
- * value remains untouched and continues to represent its configured maximum.
+ * current value under the same key used by Atlas Patterns. Self-tracked
+ * Numbers read the current from __forgeResourceValues; Tracks with a separate
+ * maximum read it from the Field value.
  */
 export function sampleWithTrackedNumberValues(
   sample: JsonRecord,
@@ -55,7 +56,18 @@ export function trackedNumberDisplayForField(
   const maximum = Math.floor(rawMaximum);
   if (maximum < 1) return null;
 
-  const current = forgeTrackedResourceCurrent(sample, field.key, maximum, counts);
+  // Self-tracked Numbers store their current value separately in
+  // __forgeResourceValues. Some existing externally-maxed Tracks also have an
+  // explicit entry there, while newer ones keep the current on the Field itself.
+  // Honor an explicit stored current first, then fall back to the external Field.
+  const storedValues = sample[FORGE_RESOURCE_VALUES_KEY];
+  const hasStoredCurrent = typeof storedValues === 'object' && storedValues !== null
+    && !Array.isArray(storedValues)
+    && typeof (storedValues as Record<string, unknown>)[field.key] === 'number'
+    && Number.isFinite((storedValues as Record<string, number>)[field.key]);
+  const current = maxField.key === field.key || hasStoredCurrent
+    ? forgeTrackedResourceCurrent(sample, field.key, maximum, counts)
+    : readNumber(field);
   if (current === null) return null;
   return { current, maximum, maxField, counts };
 }

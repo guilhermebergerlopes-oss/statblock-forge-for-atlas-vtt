@@ -7,7 +7,7 @@ const source = await readFile(new URL('src/atlas/forgeStatblockPreviewWindow.ts'
 const styles = await readFile(new URL('styles.css', root), 'utf8');
 
 test('Ctrl-hover keeps Move, Pin and Close in a right-aligned fixed toolbar row', () => {
-  assert.match(source, /controls\.className\s*=\s*'atlas-vtt-plugin atlas-statblock-preview-window__controls'/);
+  assert.match(source, /controls\.className\s*=\s*'atlas-vtt-plugin atlas-statblock-preview-window__controls statblock-forge__atlas-preview-controls'/);
   assert.match(source, /doc\.body\.append\(controls\)/);
   assert.match(source, /controls\.append\(moveButton\)/);
   assert.match(source, /controls\.append\(pinButton\)/);
@@ -19,7 +19,7 @@ test('Ctrl-hover keeps Move, Pin and Close in a right-aligned fixed toolbar row'
 });
 
 test('manual resize changes only the content viewport and keeps the toolbar outside it', () => {
-  assert.match(source, /resizeHandle\.className\s*=\s*'atlas-statblock-preview-window__resize'/);
+  assert.match(source, /resizeHandle\.className\s*=\s*'atlas-statblock-preview-window__resize statblock-forge__atlas-preview-resize'/);
   assert.match(source, /element\.append\(resizeHandle\)/);
   assert.match(source, /private beginResize\(event: MouseEvent\): void/);
   assert.match(source, /private applyUserSize\(\): void/);
@@ -27,8 +27,8 @@ test('manual resize changes only the content viewport and keeps the toolbar outs
   assert.match(source, /this\.controls\.setCssStyles\(\{[\s\S]*?position: 'fixed'/);
   assert.match(source, /this\.contentHost\.setCssStyles\(\{[\s\S]*?overflowX: 'auto'[\s\S]*?overflowY: 'auto'/);
   assert.doesNotMatch(source, /this\.contentHost\.setCssStyles\(\{[\s\S]*?flex: '1 1 0px'/);
-  assert.match(styles, /\.atlas-statblock-preview-window__resize\s*\{[\s\S]*?cursor:\s*nwse-resize/);
-  assert.match(styles, /\.atlas-statblock-preview-window__controls\s*\{[\s\S]*?position: fixed !important/);
+  assert.match(styles, /\.statblock-forge__atlas-preview-resize\s*\{[\s\S]*?cursor:\s*nwse-resize/);
+  assert.match(styles, /\.statblock-forge__atlas-preview-controls\s*\{[\s\S]*?position: fixed !important/);
 });
 
 test('drag and resize gestures have separate cleanup handles', () => {

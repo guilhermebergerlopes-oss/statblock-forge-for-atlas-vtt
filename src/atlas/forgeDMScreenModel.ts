@@ -4,6 +4,10 @@ export interface ForgeDMScreenToken {
   readonly name: string;
   readonly imagePath: string;
   readonly assetId: string | null;
+  /** Atlas' map badge number when multiple tokens share the same image on the viewed level. */
+  readonly instanceNumber: number | null;
+  /** Atlas-native per-token Resource values, independent between placed instances. */
+  readonly resources: Readonly<Record<string, { readonly current: number; readonly max: number }>>;
 }
 
 export interface ForgeDMScreenStatblockGroup {
@@ -49,16 +53,99 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+
+
+function levelIds(levels: unknown): string[] {
+  if (!Array.isArray(levels)) return [];
+  return levels.flatMap((level) => {
+    if (!isRecord(level)) return [];
+    const id = text(level.id);
+    return id ? [id] : [];
+  });
+}
+
+function tokenIsOnLevel(
+  token: UnknownRecord,
+  levelId: string,
+  knownLevelIds: ReadonlySet<string>,
+  firstLevelId: string,
+): boolean {
+  if (token.levels === 'all') return true;
+  if (Array.isArray(token.levels)) {
+    const assigned = token.levels.filter((id): id is string => typeof id === 'string' && knownLevelIds.has(id));
+    if (assigned.length > 0) return assigned.includes(levelId);
+  }
+  const level = text(token.level);
+  if (level && knownLevelIds.has(level)) return level === levelId;
+  return levelId === firstLevelId;
+}
+
+/**
+ * Mirrors Atlas' TokenRenderer badge rule: show the stored instance number only when at least two
+ * scene tokens with the same image are on the currently viewed level and instance badges are on.
+ * Off-map combatants count too, just as they do in Atlas' sceneTokens(levelObjects(...)) lookup.
+ */
+export function forgeDMScreenInstanceNumbers(
+  rawTokens: unknown,
+  showInstanceBadges: boolean,
+  levels: unknown,
+  viewedLevel: unknown,
+): ReadonlyMap<string, number> {
+  const numbers = new Map<string, number>();
+  if (!showInstanceBadges || !isRecord(rawTokens)) return numbers;
+
+  const ids = levelIds(levels);
+  const hasMultipleLevels = ids.length > 1;
+  const knownLevelIds = new Set(ids);
+  const firstLevelId = ids[0] ?? '';
+  const selectedLevel = hasMultipleLevels && typeof viewedLevel === 'string' && knownLevelIds.has(viewedLevel)
+    ? viewedLevel
+    : firstLevelId;
+  const counts = new Map<string, number>();
+
+  for (const raw of Object.values(rawTokens)) {
+    if (!isRecord(raw) || (hasMultipleLevels && !tokenIsOnLevel(raw, selectedLevel, knownLevelIds, firstLevelId))) continue;
+    const imagePath = typeof raw.imagePath === 'string' ? raw.imagePath : null;
+    if (imagePath === null) continue;
+    counts.set(imagePath, (counts.get(imagePath) ?? 0) + 1);
+  }
+
+  for (const [id, raw] of Object.entries(rawTokens)) {
+    if (!isRecord(raw) || (hasMultipleLevels && !tokenIsOnLevel(raw, selectedLevel, knownLevelIds, firstLevelId))) continue;
+    const imagePath = typeof raw.imagePath === 'string' ? raw.imagePath : null;
+    if (imagePath === null || (counts.get(imagePath) ?? 0) < 2) continue;
+    const instanceNumber = raw.instanceNumber;
+    numbers.set(id, typeof instanceNumber === 'number' && Number.isFinite(instanceNumber) ? instanceNumber : 1);
+  }
+  return numbers;
+}
+
+function tokenResources(value: unknown): Record<string, { current: number; max: number }> {
+  if (!isRecord(value)) return {};
+  const resources: Record<string, { current: number; max: number }> = {};
+  for (const [key, candidate] of Object.entries(value)) {
+    if (!key || !isRecord(candidate)
+      || typeof candidate.current !== 'number' || !Number.isFinite(candidate.current)
+      || typeof candidate.max !== 'number' || !Number.isFinite(candidate.max) || candidate.max < 0) continue;
+    resources[key] = {
+      current: Math.max(0, Math.min(candidate.max, candidate.current)),
+      max: candidate.max,
+    };
+  }
+  return resources;
+}
+
 /**
  * Includes linked Atlas Characters and generic Tokens in the Forge feed,
- * while keeping only Forge-native v2 notes. The native Atlas feed itself is
- * The native Atlas feed is Character-only; the Forge section also exposes linked generic Token assets.
+ * while keeping only Forge-native v2 notes. The native Atlas feed is
+ * Character-only; the Forge section also exposes linked generic Token assets.
  * The predicate is supplied by the caller to keep this model runtime-agnostic.
  */
 export function groupForgeDMScreenTokens(
   rawTokens: unknown,
   canRenderPath: (path: string) => boolean,
   assets: readonly ForgeDMScreenTokenAssetLike[] = [],
+  instanceNumbers: ReadonlyMap<string, number> = new Map(),
 ): ForgeDMScreenStatblockGroup[] {
   if (!isRecord(rawTokens)) return [];
   const groups = new Map<string, ForgeDMScreenToken[]>();
@@ -82,6 +169,8 @@ export function groupForgeDMScreenTokens(
       name: text(raw.name) ?? text(raw.statblockName) ?? text(asset?.name) ?? id,
       imagePath,
       assetId,
+      instanceNumber: instanceNumbers.get(id) ?? null,
+      resources: tokenResources(raw.resources),
     });
     groups.set(path, tokens);
   }

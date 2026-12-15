@@ -141,6 +141,8 @@ export interface StatblockRenderOptions {
   onImageFrameChange?: (blockId: string, frame: StatblockImageFrame) => void;
   /** Shared runtime for calculated Number Fields; created once per render. */
   numericFieldRuntime?: NumericFieldRuntime;
+  /** Notifies an owning live preview that this renderer can accept external data without remounting. */
+  onNumericRuntimeReady?: (runtime: StatblockExternalDataRuntime) => void;
   /** Focus the first empty editable Field once after opening a newly-created statblock. */
   focusFirstEmpty?: boolean;
   /** Omit blocks marked Total Hidden from the final statblock. */
@@ -159,6 +161,11 @@ export interface StatblockRenderOptions {
   visualDenseLayout?: boolean;
   /** Language used only for Forge-generated UI labels and empty placeholders. */
   language?: ForgeLanguage;
+}
+
+/** Minimal update surface for Atlas-owned views that receive Resource changes from another store. */
+export interface StatblockExternalDataRuntime {
+  setExternalValues(values: Readonly<Record<string, unknown>>): void;
 }
 
 /** Editor preview options intentionally omit real data and use template.sample. */
@@ -567,6 +574,8 @@ interface NumericFieldRuntime {
   diceFormula(field: ForgeField, sample: JsonRecord): string | null;
   setBaseValue(fieldKey: string, value: unknown): Promise<void>;
   setBaseValues(values: Record<string, unknown>): Promise<void>;
+  /** Update data received from an external owner without persisting it back as a Field edit. */
+  setExternalValues(values: Readonly<Record<string, unknown>>): void;
   subscribe(fieldKey: string, update: () => void): void;
   /** Subscribe to a known set of source Fields; duplicate notifications are coalesced. */
   subscribeFields(fieldKeys: readonly string[], update: () => void): void;
@@ -712,6 +721,25 @@ function createNumericFieldRuntime(
         notifyChanged(entries.map(([fieldKey]) => fieldKey));
         if (persisted) notifyCompendiumAvailability();
       }
+    },
+    setExternalValues(values) {
+      const changedKeys: string[] = [];
+      for (const [fieldKey, value] of Object.entries(values)) {
+        const hasValue = Object.prototype.hasOwnProperty.call(data, fieldKey);
+        if (value === undefined) {
+          if (!hasValue) continue;
+          delete data[fieldKey];
+          changedKeys.push(fieldKey);
+          continue;
+        }
+        if (hasValue && Object.is(data[fieldKey], value)) continue;
+        data[fieldKey] = value;
+        changedKeys.push(fieldKey);
+      }
+      if (changedKeys.length === 0) return;
+      boxReferencesDirty = true;
+      notifyChanged(changedKeys);
+      notifyCompendiumAvailability();
     },
     subscribe(fieldKey, update) {
       const group = listeners.get(fieldKey) ?? new Set<() => void>();
@@ -9065,6 +9093,7 @@ export function renderStatblock(options: StatblockRenderOptions): HTMLElement {
     template.fields, data, options.onFieldValueChange, options.language ?? 'en', options.getLiveFieldData,
     tableReferences, options.onFieldValuesChange, template, layout,
   );
+  options.onNumericRuntimeReady?.(numericRuntime);
   const lookupData = createForgeLookupDataView(
     data,
     template.fields,

@@ -112,7 +112,7 @@ export function renderGaugeSegmentsControls(context: GaugeSegmentContext, panel:
     const segmentTracks = segmentSource && isRecord(segmentSource.tracks) ? segmentSource.tracks : {};
     const segmentIsTracked = segmentTracks.counts === 'up' || segmentTracks.counts === 'down';
     const maximumOptions = [
-      ...(segmentIsTracked ? [{ value: '', label: translate('This value') }] : []),
+      { value: segmentIsTracked ? '' : segment.field, label: translate('This value') },
       ...numberFields.filter((field) => field.key !== segment.field)
         .map((field) => ({ value: field.key, label: fieldLabel(field) })),
     ];

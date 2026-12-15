@@ -13,8 +13,8 @@ test('Move, Pin and Close toolbar is a body-level fixed overlay synchronized to 
   assert.match(toolbarSync, /this\.controls\.setCssStyles\(\{[\s\S]*?left: `\$\{rect\.left\}px`[\s\S]*?top: `\$\{rect\.top\}px`/);
   const resize = source.slice(source.indexOf('private applyUserSize(): void'), source.indexOf('private syncToolbarPosition(): void'));
   assert.match(resize, /this\.contentHost\.setCssStyles\(\{[\s\S]*?height: `\$\{contentHeight\}px`[\s\S]*?overflowY: 'auto'/);
-  assert.match(styles, /\.atlas-statblock-preview-window__controls\s*\{[\s\S]*?position: fixed !important[\s\S]*?visibility: visible !important/);
-  assert.match(styles, /\.atlas-statblock-preview-window__controls > \.atlas-statblock-preview-window__button[\s\S]*?display: inline-flex !important/);
+  assert.match(styles, /\.statblock-forge__atlas-preview-controls\s*\{[\s\S]*?position: fixed !important[\s\S]*?visibility: visible !important/);
+  assert.match(styles, /\.statblock-forge__atlas-preview-controls > \.atlas-statblock-preview-window__button[\s\S]*?display: inline-flex !important/);
 });
 
 test('toolbar keeps Move, Pin and Close together on the right after resize', () => {

@@ -5038,6 +5038,117 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 .statblock-forge__compendium-form .statblock-forge__control {
   min-width: 0;
 }
+.statblock-forge__compendium-choice-multi {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.statblock-forge__compendium-choice-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.statblock-forge__compendium-choice-count {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+}
+.statblock-forge__compendium-choice-clear {
+  min-height: 1.55rem;
+  padding: 0.08rem 0.4rem;
+  font-size: var(--font-ui-smaller);
+}
+.statblock-forge__compendium-choice-clear:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.statblock-forge__compendium-choice-selected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.statblock-forge__compendium-choice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  max-width: 100%;
+  padding: 0.08rem 0.18rem 0.08rem 0.45rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 999px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+}
+.statblock-forge__compendium-choice-chip > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.statblock-forge__compendium-choice-chip-remove {
+  width: 1.25rem;
+  min-width: 1.25rem;
+  min-height: 1.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  line-height: 1;
+}
+.statblock-forge__compendium-choice-chip-remove:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.statblock-forge__compendium-choice-empty {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+.statblock-forge__compendium-choice-search {
+  width: 100%;
+  min-width: 0;
+}
+.statblock-forge__compendium-choice-options {
+  display: grid;
+  gap: 0.1rem;
+  max-height: 11rem;
+  overflow: auto;
+  padding: 0.25rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+}
+.statblock-forge__compendium-choice-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.28rem 0.4rem;
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  line-height: 1.35;
+  cursor: pointer;
+}
+.statblock-forge__compendium-choice-option:hover {
+  background: var(--background-modifier-hover);
+}
+.statblock-forge__compendium-choice-option > input {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.statblock-forge__compendium-choice-option > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.statblock-forge__compendium-choice-option[hidden] {
+  display: none;
+}
+.statblock-forge__compendium-multi-choice-control > .statblock-forge__compendium-choice-value {
+  display: none;
+}
 .statblock-forge__compendium-parts-heading {
   padding-top: 0.4rem;
   border-top: 1px solid var(--background-modifier-border);
@@ -7680,7 +7791,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 
 
 /* Atlas-parity Value Tracks (Boxes/Gauge). */
-.statblock-forge .statblock-forge__track-preview {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__track-preview {
   display: inline-flex;
   align-items: center;
   min-width: 0;
@@ -7689,19 +7800,19 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   gap: 0;
   flex-wrap: nowrap;
 }
-.statblock-forge .statblock-forge__track-content {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__track-content {
   display: inline-flex;
   align-items: center;
   min-width: 0;
   max-width: 100%;
 }
-.statblock-forge .statblock-forge__preview-track.is-boxes > .statblock-forge__track-preview {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__preview-track.is-boxes > .statblock-forge__track-preview {
   /* Let the Boxes row use the whole block width so its children can wrap on narrow layouts. */
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
 }
-.statblock-forge .statblock-forge__preview-track.is-boxes .statblock-forge__track-content {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__preview-track.is-boxes .statblock-forge__track-content {
   /* Keep each Box at its normal size, but constrain the run to the available width. */
   flex: 0 1 auto;
   width: max-content;
@@ -7709,7 +7820,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   max-width: 100%;
   box-sizing: border-box;
 }
-.statblock-forge .atlas-sb-track-boxes.statblock-forge__track-boxes {
+:is(.statblock-forge, .statblock-forge__final-card) .atlas-sb-track-boxes.statblock-forge__track-boxes {
   display: inline-flex;
   flex: 0 1 auto;
   flex-wrap: wrap;
@@ -7718,7 +7829,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   width: max-content;
   max-width: min(188px, 100%); /* 12 × 12px boxes + 11 × 4px gaps, limited by the available block width. */
 }
-.statblock-forge .atlas-sb-track-box.statblock-forge__track-box {
+:is(.statblock-forge, .statblock-forge__final-card) .atlas-sb-track-box.statblock-forge__track-box {
   display: block;
   flex: 0 0 12px;
   box-sizing: border-box;
@@ -7730,11 +7841,11 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   border-radius: var(--radius-s, 4px);
   background: transparent;
 }
-.statblock-forge .atlas-sb-track-box.statblock-forge__track-box.is-marked {
+:is(.statblock-forge, .statblock-forge__final-card) .atlas-sb-track-box.statblock-forge__track-box.is-marked {
   border-color: var(--text-accent);
   background: var(--text-accent);
 }
-.statblock-forge .statblock-forge__preview-track-maximum {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__preview-track-maximum {
   display: inline-flex;
   align-items: center;
   gap: 0.12rem;
@@ -7744,43 +7855,43 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.statblock-forge .statblock-forge__preview-track-maximum-number.is-editable {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__preview-track-maximum-number.is-editable {
   color: var(--text-muted);
 }
-.statblock-forge .statblock-forge__preview-track-maximum [data-forge-inline-field] {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__preview-track-maximum [data-forge-inline-field] {
   cursor: text;
 }
-.statblock-forge .statblock-forge__preview-track-maximum [data-forge-inline-field] .statblock-forge__preview-numeric-field-value {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__preview-track-maximum [data-forge-inline-field] .statblock-forge__preview-numeric-field-value {
   border-bottom: 1px dashed var(--text-faint);
 }
-.statblock-forge .statblock-forge__preview-track-maximum [data-forge-inline-field]:hover .statblock-forge__preview-numeric-field-value {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__preview-track-maximum [data-forge-inline-field]:hover .statblock-forge__preview-numeric-field-value {
   border-bottom-color: var(--interactive-accent);
   color: var(--text-accent);
 }
-.statblock-forge button.atlas-sb-track-box.statblock-forge__track-box {
+:is(.statblock-forge, .statblock-forge__final-card) button.atlas-sb-track-box.statblock-forge__track-box {
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
   box-shadow: none;
   transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease;
 }
-.statblock-forge button.atlas-sb-track-box.statblock-forge__track-box:hover {
+:is(.statblock-forge, .statblock-forge__final-card) button.atlas-sb-track-box.statblock-forge__track-box:hover {
   border-color: var(--text-accent);
 }
-.statblock-forge button.atlas-sb-track-box.statblock-forge__track-box:active {
+:is(.statblock-forge, .statblock-forge__final-card) button.atlas-sb-track-box.statblock-forge__track-box:active {
   transform: scale(0.9);
 }
-.statblock-forge button.atlas-sb-track-box.statblock-forge__track-box:focus-visible {
+:is(.statblock-forge, .statblock-forge__final-card) button.atlas-sb-track-box.statblock-forge__track-box:focus-visible {
   outline: 2px solid var(--text-accent);
   outline-offset: 2px;
 }
-.statblock-forge .atlas-sb-gauge.statblock-forge__track-gauge {
+:is(.statblock-forge, .statblock-forge__final-card) .atlas-sb-gauge.statblock-forge__track-gauge {
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
   min-width: 0;
 }
-.statblock-forge .atlas-sb-gauge-track.statblock-forge__track-gauge-track {
+:is(.statblock-forge, .statblock-forge__final-card) .atlas-sb-gauge-track.statblock-forge__track-gauge-track {
   display: block;
   flex: 0 0 96px;
   box-sizing: border-box;
@@ -7791,7 +7902,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   border-radius: 9999px;
   background: var(--background-modifier-border);
 }
-.statblock-forge .atlas-sb-gauge-fill.statblock-forge__track-gauge-fill {
+:is(.statblock-forge, .statblock-forge__final-card) .atlas-sb-gauge-fill.statblock-forge__track-gauge-fill {
   display: block;
   width: 100%;
   height: 100%;
@@ -7799,7 +7910,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   transform: scaleX(var(--atlas-sb-gauge-share, 0));
   transform-origin: left center;
 }
-.statblock-forge .statblock-forge__track-gauge-segments {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__track-gauge-segments {
   display: flex;
   width: 100%;
   height: 100%;
@@ -7807,7 +7918,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   overflow: hidden;
   border-radius: inherit;
 }
-.statblock-forge .statblock-forge__track-gauge-segment {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__track-gauge-segment {
   display: block;
   flex-grow: 0;
   flex-shrink: 0;
@@ -7815,17 +7926,17 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   min-width: 0;
   overflow: hidden;
 }
-.statblock-forge .statblock-forge__track-gauge-segment-fill {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__track-gauge-segment-fill {
   display: block;
   max-width: 100%;
   height: 100%;
   border-radius: inherit;
 }
-.statblock-forge .statblock-forge__track-gauge-edit-slot {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__track-gauge-edit-slot {
   display: contents;
   cursor: text;
 }
-.statblock-forge .statblock-forge__track-gauge-edit-slot:not(.atlas-sb-pane-slot--editing):hover .statblock-forge__track-gauge-track {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__track-gauge-edit-slot:not(.atlas-sb-pane-slot--editing):hover .statblock-forge__track-gauge-track {
   outline: 1px dashed var(--text-accent);
   outline-offset: 2px;
 }
@@ -7878,7 +7989,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
-.statblock-forge .statblock-forge__track-gauge-step {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__track-gauge-step {
   cursor: pointer;
   display: inline-grid;
   place-items: center;
@@ -7893,17 +8004,17 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   font-size: 0.7rem;
   line-height: 1;
 }
-.statblock-forge .statblock-forge__preview-track.is-gauge {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__preview-track.is-gauge {
   width: 100%;
   box-sizing: border-box;
 }
-.statblock-forge .statblock-forge__preview-track.is-gauge > .statblock-forge__track-preview {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__preview-track.is-gauge > .statblock-forge__track-preview {
   display: flex;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
 }
-.statblock-forge .statblock-forge__preview-track.is-gauge .statblock-forge__track-content {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__preview-track.is-gauge .statblock-forge__track-content {
   display: flex;
   flex: 1 1 auto;
   width: 100%;
@@ -7911,7 +8022,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   max-width: none;
   box-sizing: border-box;
 }
-.statblock-forge .atlas-sb-gauge.statblock-forge__track-gauge {
+:is(.statblock-forge, .statblock-forge__final-card) .atlas-sb-gauge.statblock-forge__track-gauge {
   display: flex;
   flex: 1 1 auto;
   width: 100%;
@@ -7919,24 +8030,24 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   box-sizing: border-box;
   gap: 0.16rem;
 }
-.statblock-forge .atlas-sb-gauge-track.statblock-forge__track-gauge-track {
+:is(.statblock-forge, .statblock-forge__final-card) .atlas-sb-gauge-track.statblock-forge__track-gauge-track {
   flex: 1 1 auto;
   width: auto;
   min-width: 0;
 }
-.statblock-forge .atlas-sb-gauge.statblock-forge__track-gauge {
+:is(.statblock-forge, .statblock-forge__final-card) .atlas-sb-gauge.statblock-forge__track-gauge {
   flex-direction: column;
   align-items: stretch;
   gap: 0.22rem;
 }
-.statblock-forge .statblock-forge__track-gauge-controls {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__track-gauge-controls {
   display: flex;
   align-items: center;
   width: 100%;
   min-width: 0;
   gap: 0.2rem;
 }
-.statblock-forge .statblock-forge__track-gauge-value {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__track-gauge-value {
   display: block;
   flex: 0 0 auto;
   min-width: 0;
@@ -7947,11 +8058,11 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   text-align: center;
   pointer-events: none;
 }
-.statblock-forge .atlas-sb-gauge-track.statblock-forge__track-gauge-track.is-value-inside {
+:is(.statblock-forge, .statblock-forge__final-card) .atlas-sb-gauge-track.statblock-forge__track-gauge-track.is-value-inside {
   position: relative;
   height: 1.15rem;
 }
-.statblock-forge .statblock-forge__track-gauge-value.is-inside {
+:is(.statblock-forge, .statblock-forge__final-card) .statblock-forge__track-gauge-value.is-inside {
   position: absolute;
   z-index: 2;
   inset: 0;
@@ -9847,6 +9958,241 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 
 
 
+/* BEGIN GENERATED FORGE DM SCREEN STYLES */
+/* Generated from src/styles/dm-screen.scss. Do not edit this block directly. */
+/* Compact per-token Resource controls in Atlas' DM Screen. */
+.statblock-forge__dm-screen-feed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3, 12px);
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  box-sizing: border-box;
+  grid-column: 1/-1;
+  justify-self: stretch;
+  align-self: stretch;
+  flex: 1 1 100%;
+  min-height: 0;
+  max-height: max(12rem, 100dvh - 12rem);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  margin-top: var(--size-4-4, 16px);
+  padding: var(--size-4-3, 12px) 0 var(--size-4-4, 16px);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.statblock-forge__dm-screen-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2, 8px);
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold, 600);
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+
+.statblock-forge__dm-screen-heading-label {
+  min-width: 0;
+}
+
+.statblock-forge__dm-screen-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--interactive-accent) 48%, var(--background-modifier-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary));
+  color: var(--text-accent);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.45;
+}
+
+.statblock-forge__dm-screen-scope-host:not([hidden]) {
+  margin-top: calc(var(--size-4-1, 4px) * -1);
+}
+
+.statblock-forge__dm-screen-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  justify-content: stretch;
+  gap: var(--size-4-3, 12px);
+  width: 100%;
+  min-width: 0;
+}
+
+.statblock-forge__dm-screen-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  justify-self: stretch;
+  overflow: visible;
+}
+
+.statblock-forge__dm-screen-card[hidden] {
+  display: none !important;
+}
+
+.statblock-forge__dm-screen-resources {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--size-4-2, 8px);
+  width: 100%;
+  min-width: 0;
+}
+
+.statblock-forge__dm-screen-token-resources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2, 8px);
+  min-width: 0;
+  padding: var(--size-4-2, 8px) var(--size-4-1, 4px);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m, 8px);
+  background: var(--background-secondary);
+}
+
+.statblock-forge__dm-screen-token-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2, 8px);
+  margin: 0;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold, 600);
+  line-height: 1.35;
+}
+
+.statblock-forge__dm-screen-token-name {
+  min-width: 0;
+}
+
+.statblock-forge__dm-screen-instance-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: 1.35em;
+  height: 1.35em;
+  padding: 0 0.28em;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 999px;
+  background: var(--background-primary);
+  color: var(--text-muted);
+  font-size: 0.78em;
+  font-weight: var(--font-semibold, 600);
+  line-height: 1;
+  text-align: center;
+}
+
+.statblock-forge__dm-screen-instance-number[hidden] {
+  display: none !important;
+}
+
+.statblock-forge__dm-screen-resource-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-1, 4px);
+  min-width: 0;
+}
+
+.statblock-forge__dm-screen-resource {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 5px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m, 8px);
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-size: var(--font-smaller);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.statblock-forge__dm-screen-resource::before {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--statblock-forge-resource-color, var(--text-muted));
+  content: "";
+}
+
+.statblock-forge__dm-screen-resource-name {
+  color: var(--text-muted);
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.statblock-forge__dm-screen-resource-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.statblock-forge__dm-screen-resource-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 23px;
+  height: 23px;
+  min-width: 23px;
+  padding: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s, 4px);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold, 600);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.statblock-forge__dm-screen-resource-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.statblock-forge__dm-screen-resource-current {
+  width: 3.4em;
+  min-width: 3.4em;
+  height: 23px;
+  min-height: 23px;
+  padding: 1px 3px;
+  text-align: center;
+  font-size: var(--font-smaller);
+  font-variant-numeric: tabular-nums;
+}
+
+.statblock-forge__dm-screen-resource-max {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.statblock-forge__dm-screen-resources[hidden] {
+  display: none !important;
+}
+
+.statblock-forge__dm-screen-empty[hidden] {
+  display: none !important;
+}
+
 .statblock-forge__dm-screen-empty {
   margin: 0;
   padding: var(--size-4-2, 8px) 0;
@@ -9854,9 +10200,178 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   font-size: var(--font-smaller);
   line-height: 1.45;
 }
-.statblock-forge__dm-screen-empty[hidden] {
-  display: none;
+
+@media (max-width: 600px) {
+  .statblock-forge__dm-screen-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .statblock-forge__dm-screen-card {
+    max-width: 100%;
+  }
 }
+.statblock-forge__dm-screen-feed[hidden] {
+  display: none !important;
+}
+
+/* Keep Resources above the linked note and make the DM Screen content itself scrollable. */
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note {
+  display: grid;
+  grid-template-columns: minmax(0, 58fr) minmax(340px, 42fr);
+  grid-template-rows: max-content minmax(20rem, max-content);
+  grid-template-areas: "statblocks resources" "statblocks notes";
+  align-content: start;
+  align-items: stretch;
+  gap: 16px;
+  min-height: 0;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .atlas-dm-statblocks-section {
+  grid-area: statblocks;
+  flex: initial;
+  max-width: none;
+  min-width: 0;
+  min-height: 24rem;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .statblock-forge__dm-screen-feed {
+  grid-area: resources;
+  align-self: start;
+  height: auto;
+  min-height: max-content;
+  max-height: none;
+  margin-top: 0;
+  padding: 0 0 var(--size-4-2, 8px);
+  border-top: 0;
+  overflow: visible;
+  flex: 0 0 auto;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .atlas-dm-notes-section {
+  grid-area: notes;
+  align-self: stretch;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 20rem;
+}
+
+/* Two columns when Atlas statblocks remain visible. The columns are applied
+   to the per-token summaries, not the outer template-grouping cards. */
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--with-atlas-statblocks > .statblock-forge__dm-screen-feed .statblock-forge__dm-screen-resources {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Without native Atlas statblocks, Forge Resources use the full pane width. */
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: max-content minmax(20rem, max-content);
+  grid-template-areas: "resources" "notes";
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-statblocks-section {
+  display: none !important;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed {
+  grid-area: resources;
+  align-self: start;
+  height: auto;
+  min-height: max-content;
+  max-height: none;
+  overflow: visible;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-notes-section {
+  grid-area: notes;
+  align-self: stretch;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: 20rem;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed .statblock-forge__dm-screen-resources {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container atlas-dm-screen (max-width: 900px) {
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    grid-template-areas: none;
+    grid-template-rows: none;
+    height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    gap: 12px;
+  }
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .atlas-dm-statblocks-section {
+    order: 0;
+    flex: 0 0 min(42vh, 24rem);
+    min-height: 14rem;
+    max-height: none;
+    width: 100%;
+  }
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .statblock-forge__dm-screen-feed {
+    order: 1;
+    flex: 0 0 auto;
+    align-self: stretch;
+    width: 100%;
+    height: auto;
+    min-height: max-content;
+    max-height: none;
+    overflow: visible;
+  }
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .atlas-dm-notes-section {
+    order: 2;
+    flex: 0 0 auto;
+    align-self: stretch;
+    box-sizing: border-box;
+    width: 100%;
+    height: auto;
+    min-height: 20rem;
+  }
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-statblocks-section {
+    display: none !important;
+  }
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed {
+    order: 0;
+    flex: 0 0 auto;
+    align-self: stretch;
+    width: 100%;
+    height: auto;
+    min-height: max-content;
+    max-height: none;
+    overflow: visible;
+  }
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-notes-section {
+    order: 1;
+    flex: 0 0 auto;
+    align-self: stretch;
+    box-sizing: border-box;
+    width: 100%;
+    height: auto;
+    min-height: 20rem;
+  }
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed .statblock-forge__dm-screen-resources {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container atlas-dm-screen (max-width: 600px) {
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--with-atlas-statblocks > .statblock-forge__dm-screen-feed .statblock-forge__dm-screen-resources,
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed .statblock-forge__dm-screen-resources {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* END GENERATED FORGE DM SCREEN STYLES */
 
 /* BEGIN GENERATED FORGE ATLAS STATBLOCK LINK STYLES */
 /* Generated from src/styles/atlas-statblock-link.scss. Do not edit this block directly. */
@@ -11102,7 +11617,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 
 /* Manual resize handle for the floating Ctrl-hover preview. The normal window
    remains content-sized; the explicit user size enables its inner scrollport. */
-.atlas-statblock-preview-window__resize {
+.statblock-forge__atlas-preview-resize {
   position: absolute;
   right: 2px;
   bottom: 2px;
@@ -11121,11 +11636,11 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   cursor: nwse-resize;
   opacity: .85;
 }
-.atlas-statblock-preview-window__resize:hover {
+.statblock-forge__atlas-preview-resize:hover {
   background: var(--background-modifier-hover);
   opacity: 1;
 }
-.atlas-statblock-preview-window.is-resizing {
+.statblock-forge__atlas-preview-window.is-resizing {
   user-select: none;
   cursor: nwse-resize;
 }
@@ -11134,7 +11649,7 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
 /* The Ctrl-hover toolbar is a body-level fixed overlay synchronized to the
    preview rectangle. Keeping it outside the clipped/resized card guarantees
    that scroll and card dimensions cannot cover Pin/Close or the drag grip. */
-.atlas-statblock-preview-window__controls {
+.statblock-forge__atlas-preview-controls {
   position: fixed !important;
   display: flex !important;
   flex: none !important;
@@ -11151,8 +11666,8 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   opacity: 1 !important;
   pointer-events: auto !important;
 }
-.atlas-statblock-preview-window__controls > .atlas-statblock-preview-window__button,
-.atlas-statblock-preview-window__controls > .atlas-statblock-preview-window__grip {
+.statblock-forge__atlas-preview-controls > .atlas-statblock-preview-window__button,
+.statblock-forge__atlas-preview-controls > .atlas-statblock-preview-window__grip {
   position: relative !important;
   z-index: 1 !important;
   display: inline-flex !important;
@@ -11161,10 +11676,10 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   opacity: 1 !important;
   pointer-events: auto !important;
 }
-.atlas-statblock-preview-window__move { cursor: move; }
-.atlas-statblock-preview-window__controls > .atlas-statblock-preview-window__button { margin: 0; }
+.statblock-forge__atlas-preview-controls .atlas-statblock-preview-window__move { cursor: move; }
+.statblock-forge__atlas-preview-controls > .atlas-statblock-preview-window__button { margin: 0; }
 
-.atlas-statblock-preview-window > .atlas-statblock-preview-window__content {
+.statblock-forge__atlas-preview-window > .atlas-statblock-preview-window__content {
   position: relative !important;
   z-index: 1 !important;
   display: block !important;

@@ -9,7 +9,7 @@ tags:
   - documentação/rolagens
   - documentação/recursos-avançados
 part: 5
-versao-forge: 0.9.7
+versao-forge: 0.9.8
 ---
 
 # Regras Post-Roll

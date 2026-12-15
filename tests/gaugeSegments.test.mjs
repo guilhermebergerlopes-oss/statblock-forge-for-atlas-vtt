@@ -8,6 +8,7 @@ const fields = [
   { key: 'temp_hp', label: 'Temporary health', type: 'number' },
   { key: 'temp_hp_max', label: 'Temporary health maximum', type: 'number' },
   { key: 'tracked_hp', label: 'Tracked HP', type: 'number', tracks: { counts: 'down' } },
+  { key: 'shield', label: 'Shield', type: 'number' },
   { key: 'notes', label: 'Notes', type: 'text' },
 ];
 
@@ -17,13 +18,14 @@ test('normalizes extra Gauge segments and rejects invalid or duplicate fields', 
     { field: 'hp', maxField: 'hp_max', color: '#ff0000' },
     { field: 'temp_hp', maxField: 'hp_max', color: '#ffffff' },
     { field: 'notes', maxField: 'hp_max', color: '#ffffff' },
-    { field: 'temp_hp', maxField: 'temp_hp', color: '#ffffff' },
+    { field: 'shield', maxField: 'shield', color: '#ffffff' },
     { field: 'temp_hp', maxField: 'temp_hp_max', color: 'green' },
     { field: 'tracked_hp', maxField: '', color: '#cc0000' },
   ], fields, 'hp');
 
   assert.deepEqual(normalized, [
     { field: 'temp_hp', maxField: 'temp_hp_max', color: '#00aa55' },
+    { field: 'shield', maxField: 'shield', color: '#ffffff' },
     { field: 'tracked_hp', maxField: '', color: '#cc0000' },
   ]);
 });
@@ -41,6 +43,23 @@ test('allocates Gauge widths by each segment maximum and fills by its current va
   assert.equal(geometry[1].fillShare, 0.5);
   assert.equal(geometry[0].trackShare * geometry[0].fillShare, 0.5);
   assert.equal(geometry[1].trackShare * geometry[1].fillShare, 0.125);
+});
+
+test('supports an additional segment that uses the same Number Field as current and maximum', () => {
+  const normalized = normalizeGaugeSegmentDefinitions([
+    { field: 'shield', maxField: 'shield', color: '#ffffff' },
+  ], fields, 'hp');
+
+  assert.deepEqual(normalized, [
+    { field: 'shield', maxField: 'shield', color: '#ffffff' },
+  ]);
+
+  const geometry = gaugeSegmentGeometry([
+    { ...normalized[0], current: 7, maximum: 7 },
+  ]);
+  assert.equal(geometry.length, 1);
+  assert.equal(geometry[0].trackShare, 1);
+  assert.equal(geometry[0].fillShare, 1);
 });
 
 test('clamps overfilled and negative segment values and ignores zero maxima', () => {

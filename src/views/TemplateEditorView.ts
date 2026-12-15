@@ -55,6 +55,8 @@ import {
   fieldCompendiumSourceKey, setFieldCompendiumSource,
 } from '../templates/fieldCompendiumModel.ts';
 import { inlineEntryDraftValue, serializeInlineEntryDraft } from '../statblocks/inlineEntriesFieldEditorModel.ts';
+import { splitAbilityPartListText } from '../templates/abilityPartValues.ts';
+import { normalizeAbilityPartChoiceValues, serializeAbilityPartChoiceValues, toggleAbilityPartChoiceValue } from '../templates/abilityPartChoiceModel.ts';
 import { parseInlinePairText } from '../statblocks/inlinePairsFieldEditorModel.ts';
 import { inlineSpellGroupsDraftValue, serializeInlineSpellGroups, type InlineSpellGroupDraft } from '../statblocks/inlineSpellsFieldEditorModel.ts';
 import type { ForgeFieldCategory } from '../templates/fieldCategoryModel.ts';
@@ -971,7 +973,7 @@ export class TemplateEditorView extends FileView {
     if (field.type === 'spells' && spellGroups.length === 0) {
       spellGroups = [{ heading: '', lines: [{ level: pt ? 'Geral' : 'General', spells: '' }] }];
     }
-    const entryInputs: Array<{ key: string; input: HTMLInputElement | HTMLTextAreaElement }> = [];
+    const entryInputs: Array<{ key: string; input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement }> = [];
     let description: HTMLTextAreaElement | null = null;
     let listItem: HTMLInputElement | null = null;
     let pairKey: HTMLInputElement | null = null;
@@ -992,9 +994,141 @@ export class TemplateEditorView extends FileView {
           form.append(labeledControl(`${part.label} (${pt ? 'máx.' : 'max'} ${max})`, input));
         } else {
           const value = entryDraft.parts[part.key] ?? '';
-          const input = part.type === 'text' || part.type === 'list'
-            ? textareaInput(value, part.label, part.type === 'list' ? 2 : 3)
-            : inputText(value, part.label);
+          let input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+          if (part.type === 'choice' && Array.isArray(part.options) && part.options.some((option) => typeof option === 'string' && option.trim())) {
+            const options: string[] = [];
+            const seenOptionKeys = new Set<string>();
+            for (const rawOption of part.options) {
+              if (typeof rawOption !== 'string') continue;
+              const option = rawOption.trim();
+              const optionKey = option.toLocaleLowerCase();
+              if (!option || seenOptionKeys.has(optionKey)) continue;
+              seenOptionKeys.add(optionKey);
+              options.push(option);
+            }
+            if (part.several === true) {
+              const selectedValues = normalizeAbilityPartChoiceValues(value);
+              const selectedKeys = new Set(selectedValues.map((item) => item.toLocaleLowerCase()));
+              const configuredKeys = new Set(options.map((option) => option.toLocaleLowerCase()));
+              const legacyValues = selectedValues.filter((item) => !configuredKeys.has(item.toLocaleLowerCase()));
+              const optionValues = [...legacyValues, ...options];
+              const valueInput = el('input', 'statblock-forge__compendium-choice-value') as HTMLInputElement;
+              valueInput.type = 'hidden';
+              valueInput.value = serializeAbilityPartChoiceValues(selectedValues);
+              input = valueInput;
+
+              const multiControl = el('div', 'statblock-forge__compendium-choice-multi');
+              multiControl.setAttribute('role', 'group');
+              multiControl.setAttribute('aria-label', part.label);
+              const toolbar = el('div', 'statblock-forge__compendium-choice-toolbar');
+              const selectionCount = el('span', 'statblock-forge__compendium-choice-count');
+              const clearButton = button(pt ? 'Limpar' : 'Clear', () => {
+                selectedValues.splice(0, selectedValues.length);
+                for (const checkbox of optionCheckboxes.values()) checkbox.checked = false;
+                syncChoiceSelection();
+              }, true);
+              clearButton.classList.add('statblock-forge__compendium-choice-clear');
+              toolbar.append(selectionCount, clearButton);
+              multiControl.append(toolbar);
+
+              const selectedOptions = el('div', 'statblock-forge__compendium-choice-selected');
+              multiControl.append(selectedOptions);
+              const search = inputText('', pt ? 'Filtrar opções...' : 'Filter options...');
+              search.classList.add('statblock-forge__compendium-choice-search');
+              search.setAttribute('aria-label', pt ? `Filtrar ${part.label}` : `Filter ${part.label}`);
+              if (optionValues.length > 5) multiControl.append(search);
+
+              const optionList = el('div', 'statblock-forge__compendium-choice-options');
+              optionList.setAttribute('role', 'group');
+              const optionCheckboxes = new Map<string, HTMLInputElement>();
+              const optionRows: Array<{ element: HTMLElement; value: string }> = [];
+              const syncChoiceSelection = (): void => {
+                valueInput.value = serializeAbilityPartChoiceValues(selectedValues);
+                selectionCount.textContent = pt
+                  ? `${selectedValues.length} ${selectedValues.length === 1 ? 'opção selecionada' : 'opções selecionadas'}`
+                  : `${selectedValues.length} ${selectedValues.length === 1 ? 'option selected' : 'options selected'}`;
+                clearButton.disabled = selectedValues.length === 0;
+                selectedOptions.replaceChildren();
+                if (selectedValues.length === 0) {
+                  selectedOptions.append(el('span', 'statblock-forge__compendium-choice-empty', pt ? 'Nenhuma opção selecionada.' : 'No options selected.'));
+                } else {
+                  for (const selectedValue of selectedValues) {
+                    const chip = el('span', 'statblock-forge__compendium-choice-chip');
+                    chip.append(el('span', '', selectedValue));
+                    const remove = button('×', () => {
+                      const key = selectedValue.toLocaleLowerCase();
+                      const checkbox = optionCheckboxes.get(key);
+                      if (checkbox) checkbox.checked = false;
+                      const next = toggleAbilityPartChoiceValue(selectedValues, selectedValue, false);
+                      selectedValues.splice(0, selectedValues.length, ...next);
+                      syncChoiceSelection();
+                    }, true);
+                    remove.classList.add('statblock-forge__compendium-choice-chip-remove');
+                    remove.setAttribute('aria-label', pt ? `Remover ${selectedValue}` : `Remove ${selectedValue}`);
+                    chip.append(remove);
+                    selectedOptions.append(chip);
+                  }
+                }
+              };
+
+              for (const optionValue of optionValues) {
+                const optionKey = optionValue.toLocaleLowerCase();
+                const row = el('label', 'statblock-forge__compendium-choice-option');
+                const checkbox = checkboxInput(selectedKeys.has(optionKey), (checked) => {
+                  const next = toggleAbilityPartChoiceValue(selectedValues, optionValue, checked);
+                  selectedValues.splice(0, selectedValues.length, ...next);
+                  syncChoiceSelection();
+                });
+                checkbox.setAttribute('aria-label', optionValue);
+                const optionLabel = legacyValues.some((legacy) => legacy.toLocaleLowerCase() === optionKey)
+                  ? `${optionValue} (${pt ? 'valor atual' : 'current value'})`
+                  : optionValue;
+                row.append(checkbox, el('span', '', optionLabel));
+                optionList.append(row);
+                optionCheckboxes.set(optionKey, checkbox);
+                optionRows.push({ element: row, value: optionValue });
+              }
+              search.addEventListener('input', () => {
+                const query = search.value.trim().toLocaleLowerCase();
+                for (const row of optionRows) row.element.hidden = !row.value.toLocaleLowerCase().includes(query);
+              });
+              multiControl.append(optionList);
+              syncChoiceSelection();
+              const control = el('div', 'statblock-forge__control statblock-forge__compendium-multi-choice-control');
+              control.append(el('span', 'statblock-forge__control-label', part.label), multiControl, valueInput);
+              entryInputs.push({ key: part.key, input });
+              form.append(control);
+              continue;
+            }
+
+            const selectedValues = splitAbilityPartListText(value);
+            const selected = selectedValues.slice(0, 1);
+            const selectedKeys = new Set(selected.map((item) => item.toLocaleLowerCase()));
+            const configuredKeys = new Set(options.map((option) => option.toLocaleLowerCase()));
+            const legacyValues = selected.filter((item) => !configuredKeys.has(item.toLocaleLowerCase()));
+            const select = el('select', 'statblock-forge__select statblock-forge__compendium-choice-select') as HTMLSelectElement;
+            select.setAttribute('aria-label', part.label);
+            const placeholder = el('option', '', pt ? '— Selecione —' : '— Select —');
+            placeholder.value = '';
+            select.append(placeholder);
+            for (const legacyValue of legacyValues) {
+              const option = el('option', '', pt ? `${legacyValue} (valor atual)` : `${legacyValue} (current value)`);
+              option.value = legacyValue;
+              option.selected = true;
+              select.append(option);
+            }
+            for (const optionValue of options) {
+              const option = el('option', '', optionValue);
+              option.value = optionValue;
+              option.selected = selectedKeys.has(optionValue.toLocaleLowerCase());
+              select.append(option);
+            }
+            input = select;
+          } else {
+            input = part.type === 'text' || part.type === 'list'
+              ? textareaInput(value, part.label, part.type === 'list' ? 2 : 3)
+              : inputText(value, part.label);
+          }
           entryInputs.push({ key: part.key, input });
           const control = labeledControl(part.label, input);
           if (part.type === 'tags') {

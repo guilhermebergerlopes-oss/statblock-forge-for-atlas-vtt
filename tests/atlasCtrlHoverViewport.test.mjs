@@ -27,7 +27,7 @@ test('Ctrl-hover preserves natural-height content, separate toolbar chrome, and 
   assert.match(source, /let handledY = event\.deltaY === 0/);
   assert.match(source, /if \(scrollableOnAxis\(box, 'x', deltaX\)\)/);
   assert.match(source, /if \(scrollableOnAxis\(box, 'y', deltaY\)\)/);
-  assert.match(styles, /\.atlas-statblock-preview-window > \.atlas-statblock-preview-window__content[\s\S]*?overflow-x:\s*auto[\s\S]*?overflow-y:\s*auto/);
+  assert.match(styles, /\.statblock-forge__atlas-preview-window > \.atlas-statblock-preview-window__content[\s\S]*?overflow-x:\s*auto[\s\S]*?overflow-y:\s*auto/);
   assert.match(notes, /Ctrl-hover preview/);
   assert.match(notes, /viewport/);
 });

@@ -7,6 +7,7 @@ import { getAtlasMapViewContexts, inspectAtlasRuntime } from './atlasRuntime.ts'
 import {
   atlasResourceReadsForgeField, atlasWithLegacyResourceBars,
   effectiveAtlasCampaignResources, effectiveAtlasCollectionResources,
+  type AtlasCollectionResourceDefinition,
 } from './atlasResourceCatalog.ts';
 import { loadAtlasPlayedCampaignSystem } from './atlasPlayedCampaignSystem.ts';
 import { atlasCollectionUsesLegacySecondaryResource } from './atlasLegacyResourceScenes.ts';
@@ -50,7 +51,7 @@ interface AtlasStoreLike {
   temporal?: { getState?: () => AtlasHistoryLike };
 }
 
-interface AtlasAssetServiceLike {
+export interface AtlasResourceAssetServiceLike {
   getCollectionForMap?(mapPath: string): string | null;
   getCollectionSettings?(collectionId: string): unknown;
 }
@@ -91,9 +92,35 @@ function isVaultFile(value: unknown): value is VaultFileLike {
 }
 
 
-function assetServiceForMap(map: AtlasRuntimeMapLike): AtlasAssetServiceLike | null {
+function assetServiceForMap(map: AtlasRuntimeMapLike): AtlasResourceAssetServiceLike | null {
   if (!isRecord(map.assetService)) return null;
-  return map.assetService as AtlasAssetServiceLike;
+  return map.assetService as AtlasResourceAssetServiceLike;
+}
+
+/** Resolve the effective Atlas Resource definitions for one map using the same rules as token sync. */
+export async function atlasResourceDefinitionsForMap(
+  app: App,
+  mapPath: string,
+  assets: AtlasResourceAssetServiceLike,
+): Promise<AtlasCollectionResourceDefinition[]> {
+  const played = await loadAtlasPlayedCampaignSystem(app);
+  if (played) return effectiveAtlasCampaignResources(played.settings);
+
+  const collectionId = assets.getCollectionForMap?.(mapPath) ?? null;
+  if (collectionId) {
+    const settings = assets.getCollectionSettings?.(collectionId);
+    const usedInScenes = await atlasCollectionUsesLegacySecondaryResource(
+      app, collectionId, (path) => assets.getCollectionForMap?.(path),
+    );
+    return effectiveAtlasCollectionResources(settings, null, usedInScenes);
+  }
+
+  // Atlas distinguishes maps outside collections from a map in a collection
+  // whose index entry has not loaded yet: only the former keeps both legacy bars.
+  const isOutsideCollections = !mapPath || !/collections\/[^/]+\//i.test(mapPath);
+  return isOutsideCollections
+    ? atlasWithLegacyResourceBars([{ key: 'hp', name: 'HP', field: 'hp', direction: 'drains', color: '#22c55e', defeatedWhenSpent: true, visibleToPlayers: false }], undefined, true)
+    : effectiveAtlasCollectionResources({});
 }
 
 function storeForMap(map: AtlasRuntimeMapLike): AtlasStoreLike | null {
@@ -387,26 +414,8 @@ export class AtlasForgeResourceTokenSync {
 
   private async resourceDefinitionsForMap(
     mapPath: string,
-    assets: AtlasAssetServiceLike,
-  ) {
-    const played = await loadAtlasPlayedCampaignSystem(this.app);
-    if (played) return effectiveAtlasCampaignResources(played.settings);
-
-    const collectionId = assets.getCollectionForMap?.(mapPath) ?? null;
-    if (collectionId) {
-      const settings = assets.getCollectionSettings?.(collectionId);
-      const usedInScenes = await atlasCollectionUsesLegacySecondaryResource(
-        this.app, collectionId, (path) => assets.getCollectionForMap?.(path),
-      );
-      return effectiveAtlasCollectionResources(settings, null, usedInScenes);
-    }
-
-    // Atlas distinguishes maps outside collections from a map in a collection
-    // whose index entry has not loaded yet: only the former keeps both legacy bars.
-    const isOutsideCollections = !mapPath || !/collections\/[^/]+\//i.test(mapPath);
-    return isOutsideCollections
-      ? atlasWithLegacyResourceBars([{ key: 'hp', name: 'HP', field: 'hp', direction: 'drains', color: '#22c55e', defeatedWhenSpent: true, visibleToPlayers: false }], undefined, true)
-      : effectiveAtlasCollectionResources({});
+    assets: AtlasResourceAssetServiceLike,
+  ): Promise<AtlasCollectionResourceDefinition[]> {
+    return atlasResourceDefinitionsForMap(this.app, mapPath, assets);
   }
-
 }
