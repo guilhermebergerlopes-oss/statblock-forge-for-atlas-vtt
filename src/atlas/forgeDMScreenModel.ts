@@ -235,51 +235,93 @@ export function matchForgeDMScreenFeedCandidate(
   return imageMatches.length === 1 ? imageMatches[0] ?? null : null;
 }
 
-export type ForgeDMScreenScope = 'fight' | 'players' | 'all';
+export type ForgeDMScreenScope = 'players' | 'all';
 
-/**
- * Resolve the optional Atlas scope switch from its accessible checked radio.
- * Unknown/localized labels fail open to `all`: Forge cards must not disappear
- * merely because Atlas changes copy or accessibility text in a future release.
- */
-export function readForgeDMScreenScope(scopeRoot: ParentNode | null): ForgeDMScreenScope {
-  const checked = scopeRoot?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
-  const label = checked?.textContent?.trim().toLocaleLowerCase() ?? '';
-  if (/\b(fight|combat|luta|combate)\b/.test(label)) return 'fight';
-  if (/\b(players?|player characters?|personagens?|jogadores?)\b/.test(label)) return 'players';
-  return 'all';
+/** The Forge DM Screen always exposes the two useful scopes, independent of Atlas' optional switch. */
+export function forgeDMScreenFallbackOptions(): ForgeDMScreenScope[] {
+  return ['players', 'all'];
 }
 
-/** Filter/order feed groups consistently with the selected DM Screen scope. */
+/** Unique Atlas-native statblock paths and the player-token paths used by the DM Screen. */
+export interface ForgeDMScreenAtlasScopePaths {
+  readonly all: ReadonlySet<string>;
+  readonly players: ReadonlySet<string>;
+}
+
+export interface ForgeDMScreenPlayerTokenFacts {
+  readonly id: string;
+  readonly assetId: string | null;
+  readonly imagePath: string;
+}
+
+export interface ForgeDMScreenPlayerTokenAsset {
+  readonly id?: string;
+  readonly imagePath?: string;
+  readonly playerCharacter?: boolean;
+}
+
+export interface ForgeDMScreenGivenTokenMembership {
+  readonly assetIds: ReadonlySet<string>;
+  readonly tokenIds: ReadonlySet<string>;
+}
+
+/** Mirrors Atlas KnownPlayerTokens: library player characters plus tokens given to campaign players. */
+export function isForgeDMScreenPlayerToken(
+  token: ForgeDMScreenPlayerTokenFacts,
+  _rawToken: unknown,
+  assets: readonly ForgeDMScreenPlayerTokenAsset[] | null,
+  given: ForgeDMScreenGivenTokenMembership | null,
+): boolean {
+  if (token.assetId && given?.assetIds.has(token.assetId)) return true;
+  if (given?.tokenIds.has(token.id)) return true;
+  // The Atlas sources load independently. While either is unresolved, fail open until its
+  // completion callback schedules another sync; never hide a valid player character temporarily.
+  if (!assets || !given) return true;
+  const namedAsset = token.assetId ? assets.find((asset) => asset.id === token.assetId) : undefined;
+  const asset = namedAsset ?? assets.find((candidate) => candidate.imagePath === token.imagePath);
+  return asset?.playerCharacter === true;
+}
+
+/**
+ * Mirrors Atlas' playerStatblockPaths: each native card is a unique statblock path, included
+ * when at least one character token linked to it belongs to a player.
+ */
+export function forgeDMScreenAtlasScopePaths(
+  rawTokens: unknown,
+  isPlayerToken: (id: string, token: UnknownRecord) => boolean,
+): ForgeDMScreenAtlasScopePaths {
+  const all = new Set<string>();
+  const players = new Set<string>();
+  if (!isRecord(rawTokens)) return { all, players };
+
+  for (const [id, raw] of Object.entries(rawTokens)) {
+    if (!isRecord(raw) || raw.kind !== 'character') continue;
+    const path = text(raw.statblockPath);
+    if (!path) continue;
+    all.add(path);
+    if (isPlayerToken(id, raw)) players.add(path);
+  }
+  return { all, players };
+}
+
+/** Unknown note paths fail open so a future Atlas renderer change cannot hide the wrong card. */
+export function forgeDMScreenAtlasPathVisible(
+  path: string | null,
+  scope: ForgeDMScreenScope,
+  paths: ForgeDMScreenAtlasScopePaths,
+): boolean {
+  return scope === 'all' || path === null || paths.players.has(path);
+}
+
+/** Filter Forge Resource groups with the same player/all scope used for native Atlas cards. */
 export function filterForgeDMScreenGroups(
   groups: readonly ForgeDMScreenStatblockGroup[],
   scope: ForgeDMScreenScope,
-  initiativeEntries: unknown,
   isPlayerToken: (token: ForgeDMScreenToken) => boolean,
 ): ForgeDMScreenStatblockGroup[] {
-  if (scope === 'players') {
-    return groups.flatMap((group) => {
-      const tokens = group.tokens.filter(isPlayerToken);
-      return tokens.length ? [{ ...group, tokens }] : [];
-    });
-  }
-  if (scope !== 'fight' || !Array.isArray(initiativeEntries)) return [...groups];
-
-  const orderedIds = initiativeEntries
-    .filter(isRecord)
-    .map((entry) => ({ tokenId: text(entry.tokenId), order: typeof entry.order === 'number' ? entry.order : Number.MAX_SAFE_INTEGER }))
-    .filter((entry): entry is { tokenId: string; order: number } => entry.tokenId !== null)
-    .sort((a, b) => a.order - b.order)
-    .map((entry) => entry.tokenId);
-  const rank = new Map(orderedIds.map((id, index) => [id, index]));
+  if (scope === 'all') return [...groups];
   return groups.flatMap((group) => {
-    const tokens = group.tokens
-      .filter((token) => rank.has(token.id))
-      .sort((a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+    const tokens = group.tokens.filter(isPlayerToken);
     return tokens.length ? [{ ...group, tokens }] : [];
-  }).sort((a, b) => {
-    const aRank = Math.min(...a.tokens.map((token) => rank.get(token.id) ?? Number.MAX_SAFE_INTEGER));
-    const bRank = Math.min(...b.tokens.map((token) => rank.get(token.id) ?? Number.MAX_SAFE_INTEGER));
-    return aRank - bRank;
   });
 }

@@ -10201,19 +10201,63 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   line-height: 1.45;
 }
 
-@media (max-width: 600px) {
-  .statblock-forge__dm-screen-cards {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .statblock-forge__dm-screen-card {
-    max-width: 100%;
-  }
-}
 .statblock-forge__dm-screen-feed[hidden] {
   display: none !important;
 }
 
-/* Keep Resources above the linked note and make the DM Screen content itself scrollable. */
+/* A fallback scope switch can live on the Atlas DM Screen even when there are
+   no Forge-linked Resource cards. In that case it is the only visible feed content. */
+.statblock-forge__dm-screen-feed--scope-only {
+  display: flex;
+  max-height: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0 var(--size-4-1, 4px);
+  border: 0;
+  overflow: visible;
+  flex: 0 0 auto;
+}
+
+.statblock-forge__dm-screen-feed--scope-only > .statblock-forge__dm-screen-heading,
+.statblock-forge__dm-screen-feed--scope-only > .statblock-forge__dm-screen-cards,
+.statblock-forge__dm-screen-feed--scope-only > .statblock-forge__dm-screen-empty {
+  display: none !important;
+}
+
+.statblock-forge__dm-screen-feed--scope-only .statblock-forge__dm-screen-scope-host:not([hidden]) {
+  margin: 0;
+}
+
+/* Forge's fallback scope filters only the Atlas cards it can identify by note path. */
+.atlas-dm-statblock-scope[data-forge-scope-suppressed=true],
+.atlas-dm-statblock-feed-item[data-forge-scope-hidden=true] {
+  display: none !important;
+}
+
+/* The Forge feed is portalled beside Atlas' React root. A pseudo-element in
+   the page reserves its layout space while the real controls remain outside
+   React reconciliation. */
+.atlas-vtt-plugin.atlas-react-ui-container > .statblock-forge__dm-screen-feed {
+  position: absolute;
+  top: var(--statblock-forge-dm-screen-feed-top, 0px);
+  left: var(--statblock-forge-dm-screen-feed-left, 0px);
+  z-index: 1101;
+  width: var(--statblock-forge-dm-screen-feed-width, 0px);
+  max-width: none;
+  max-height: none;
+  min-width: 0;
+  height: max-content;
+  min-height: max-content;
+  margin: 0;
+  padding: 0 0 var(--size-4-2, 8px);
+  border-top: 0;
+  overflow: visible;
+  flex: 0 0 auto;
+  grid-column: auto;
+  align-self: start;
+  pointer-events: auto;
+}
+
 .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note {
   display: grid;
   grid-template-columns: minmax(0, 58fr) minmax(340px, 42fr);
@@ -10230,25 +10274,24 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   scrollbar-gutter: stable;
 }
 
+/* This spacer is the exact height of the portalled Resource feed. */
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note::before {
+  content: "";
+  display: block;
+  grid-area: resources;
+  width: 100%;
+  min-width: 0;
+  height: var(--statblock-forge-dm-screen-feed-height, 0px);
+  min-height: 0;
+  pointer-events: none;
+}
+
 .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .atlas-dm-statblocks-section {
   grid-area: statblocks;
   flex: initial;
   max-width: none;
   min-width: 0;
   min-height: 24rem;
-}
-
-.atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .statblock-forge__dm-screen-feed {
-  grid-area: resources;
-  align-self: start;
-  height: auto;
-  min-height: max-content;
-  max-height: none;
-  margin-top: 0;
-  padding: 0 0 var(--size-4-2, 8px);
-  border-top: 0;
-  overflow: visible;
-  flex: 0 0 auto;
 }
 
 .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .atlas-dm-notes-section {
@@ -10261,45 +10304,39 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   min-height: 20rem;
 }
 
-/* Two columns when Atlas statblocks remain visible. The columns are applied
-   to the per-token summaries, not the outer template-grouping cards. */
-.atlas-dm-screen-content.statblock-forge__dm-screen-content--with-atlas-statblocks > .statblock-forge__dm-screen-feed .statblock-forge__dm-screen-resources {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Template wrappers stay logical containers but are transparent to the one
+   global grid, so different statblock templates can share Resource columns. */
+.statblock-forge__dm-screen-feed .statblock-forge__dm-screen-card:not([hidden]),
+.statblock-forge__dm-screen-feed .statblock-forge__dm-screen-card:not([hidden]) > .statblock-forge__dm-screen-resources:not([hidden]) {
+  display: contents;
 }
 
-/* Without native Atlas statblocks, Forge Resources use the full pane width. */
-.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: max-content minmax(20rem, max-content);
-  grid-template-areas: "resources" "notes";
-}
-
-.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-statblocks-section {
+.statblock-forge__dm-screen-feed .statblock-forge__dm-screen-resources[hidden] {
   display: none !important;
 }
 
-.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed {
-  grid-area: resources;
-  align-self: start;
-  height: auto;
-  min-height: max-content;
-  max-height: none;
-  overflow: visible;
+.statblock-forge__dm-screen-feed--with-atlas-statblocks:not(.statblock-forge__dm-screen-feed--narrow) .statblock-forge__dm-screen-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-notes-section {
-  grid-area: notes;
-  align-self: stretch;
-  box-sizing: border-box;
-  width: 100%;
-  height: auto;
-  min-height: 20rem;
+.statblock-forge__dm-screen-feed--with-atlas-statblocks.statblock-forge__dm-screen-feed--narrow .statblock-forge__dm-screen-cards {
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed .statblock-forge__dm-screen-resources {
+.statblock-forge__dm-screen-feed--forge-only:not(.statblock-forge__dm-screen-feed--narrow) .statblock-forge__dm-screen-cards {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.statblock-forge__dm-screen-feed--forge-only.statblock-forge__dm-screen-feed--narrow .statblock-forge__dm-screen-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.statblock-forge__dm-screen-feed[hidden] {
+  display: none !important;
+}
+
+/* At narrower DM Screen sizes the panes stack. The page spacer reserves the
+   same slot as the portal feed, keeping the note below all Forge Resources. */
 @container atlas-dm-screen (max-width: 900px) {
   .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note {
     display: flex;
@@ -10313,22 +10350,18 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
     overflow-y: auto;
     gap: 12px;
   }
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note::before {
+    order: 1;
+    flex: 0 0 var(--statblock-forge-dm-screen-feed-height, 0px);
+    width: 100%;
+    height: var(--statblock-forge-dm-screen-feed-height, 0px);
+  }
   .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .atlas-dm-statblocks-section {
     order: 0;
     flex: 0 0 min(42vh, 24rem);
     min-height: 14rem;
     max-height: none;
     width: 100%;
-  }
-  .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .statblock-forge__dm-screen-feed {
-    order: 1;
-    flex: 0 0 auto;
-    align-self: stretch;
-    width: 100%;
-    height: auto;
-    min-height: max-content;
-    max-height: none;
-    overflow: visible;
   }
   .atlas-dm-screen-content.statblock-forge__dm-screen-content--resources-above-note > .atlas-dm-notes-section {
     order: 2;
@@ -10342,34 +10375,31 @@ body.statblock-forge__entry-dragging * { cursor: grabbing !important; user-selec
   .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-statblocks-section {
     display: none !important;
   }
-  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed {
+  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only::before {
     order: 0;
-    flex: 0 0 auto;
-    align-self: stretch;
-    width: 100%;
-    height: auto;
-    min-height: max-content;
-    max-height: none;
-    overflow: visible;
+    flex: 0 0 var(--statblock-forge-dm-screen-feed-height, 0px);
   }
   .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-notes-section {
     order: 1;
-    flex: 0 0 auto;
-    align-self: stretch;
-    box-sizing: border-box;
-    width: 100%;
-    height: auto;
-    min-height: 20rem;
-  }
-  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed .statblock-forge__dm-screen-resources {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@container atlas-dm-screen (max-width: 600px) {
-  .atlas-dm-screen-content.statblock-forge__dm-screen-content--with-atlas-statblocks > .statblock-forge__dm-screen-feed .statblock-forge__dm-screen-resources,
-  .atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .statblock-forge__dm-screen-feed .statblock-forge__dm-screen-resources {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: max-content minmax(20rem, max-content);
+  grid-template-areas: "resources" "notes";
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-statblocks-section {
+  display: none !important;
+}
+
+.atlas-dm-screen-content.statblock-forge__dm-screen-content--forge-only > .atlas-dm-notes-section {
+  grid-area: notes;
+  align-self: stretch;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: 20rem;
 }
 /* END GENERATED FORGE DM SCREEN STYLES */
 

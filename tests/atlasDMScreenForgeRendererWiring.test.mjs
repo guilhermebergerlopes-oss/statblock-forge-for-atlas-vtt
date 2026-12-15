@@ -59,10 +59,13 @@ test('all Forge-linked native statblock cards stay hidden even when the selected
   assert.match(bridge, /const visibleGroup = visibleGroupsByPath\.get\(group\.path\)/);
 });
 
-test('Resource summaries remain outside Atlas React-owned feed cards', async () => {
+test('Forge Resource feed is mounted beside, not inside, Atlas React root', async () => {
   const bridge = await read('src/atlas/forgeDMScreenBridge.ts');
-  assert.match(bridge, /feedHost = section\?\.parentElement/);
-  assert.match(bridge, /ensureFeedRegion\(section\.feedHost, language, feedRegionRef\.current\)/);
+  const section = bridge.slice(bridge.indexOf('function screenSectionFor('), bridge.indexOf('function setCssPropIfChanged('));
+  assert.match(section, /screenWrapper\?\.closest<HTMLElement>\('\.atlas-vtt-plugin\.atlas-react-ui-container'\)/);
+  assert.match(section, /portalHost/);
+  assert.doesNotMatch(section, /statblocksSection\.parentElement/);
+  assert.match(bridge, /ensureFeedRegion\(section\.portalHost, language, feedRegionRef\.current\)/);
   assert.match(bridge, /attachCard\(card, cards/);
   assert.match(bridge, /hiddenNativeFeedItem/);
 });

@@ -47258,30 +47258,38 @@ function matchForgeDMScreenFeedCandidate(names, images, candidates) {
   }
   return imageMatches.length === 1 ? imageMatches[0] ?? null : null;
 }
-function readForgeDMScreenScope(scopeRoot) {
-  const checked = scopeRoot?.querySelector('[role="radio"][aria-checked="true"]');
-  const label = checked?.textContent?.trim().toLocaleLowerCase() ?? "";
-  if (/\b(fight|combat|luta|combate)\b/.test(label)) return "fight";
-  if (/\b(players?|player characters?|personagens?|jogadores?)\b/.test(label)) return "players";
-  return "all";
+function forgeDMScreenFallbackOptions() {
+  return ["players", "all"];
 }
-function filterForgeDMScreenGroups(groups, scope, initiativeEntries, isPlayerToken) {
-  if (scope === "players") {
-    return groups.flatMap((group) => {
-      const tokens = group.tokens.filter(isPlayerToken);
-      return tokens.length ? [{ ...group, tokens }] : [];
-    });
+function isForgeDMScreenPlayerToken(token, _rawToken, assets, given) {
+  if (token.assetId && given?.assetIds.has(token.assetId)) return true;
+  if (given?.tokenIds.has(token.id)) return true;
+  if (!assets || !given) return true;
+  const namedAsset = token.assetId ? assets.find((asset2) => asset2.id === token.assetId) : void 0;
+  const asset = namedAsset ?? assets.find((candidate) => candidate.imagePath === token.imagePath);
+  return asset?.playerCharacter === true;
+}
+function forgeDMScreenAtlasScopePaths(rawTokens, isPlayerToken) {
+  const all = /* @__PURE__ */ new Set();
+  const players = /* @__PURE__ */ new Set();
+  if (!isRecord27(rawTokens)) return { all, players };
+  for (const [id, raw] of Object.entries(rawTokens)) {
+    if (!isRecord27(raw) || raw.kind !== "character") continue;
+    const path = text2(raw.statblockPath);
+    if (!path) continue;
+    all.add(path);
+    if (isPlayerToken(id, raw)) players.add(path);
   }
-  if (scope !== "fight" || !Array.isArray(initiativeEntries)) return [...groups];
-  const orderedIds = initiativeEntries.filter(isRecord27).map((entry) => ({ tokenId: text2(entry.tokenId), order: typeof entry.order === "number" ? entry.order : Number.MAX_SAFE_INTEGER })).filter((entry) => entry.tokenId !== null).sort((a, b) => a.order - b.order).map((entry) => entry.tokenId);
-  const rank = new Map(orderedIds.map((id, index) => [id, index]));
+  return { all, players };
+}
+function forgeDMScreenAtlasPathVisible(path, scope, paths) {
+  return scope === "all" || path === null || paths.players.has(path);
+}
+function filterForgeDMScreenGroups(groups, scope, isPlayerToken) {
+  if (scope === "all") return [...groups];
   return groups.flatMap((group) => {
-    const tokens = group.tokens.filter((token) => rank.has(token.id)).sort((a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+    const tokens = group.tokens.filter(isPlayerToken);
     return tokens.length ? [{ ...group, tokens }] : [];
-  }).sort((a, b) => {
-    const aRank = Math.min(...a.tokens.map((token) => rank.get(token.id) ?? Number.MAX_SAFE_INTEGER));
-    const bRank = Math.min(...b.tokens.map((token) => rank.get(token.id) ?? Number.MAX_SAFE_INTEGER));
-    return aRank - bRank;
   });
 }
 
@@ -47289,6 +47297,10 @@ function filterForgeDMScreenGroups(groups, scope, initiativeEntries, isPlayerTok
 var DM_SCREEN_RESOURCES_LAYOUT_CLASS = "statblock-forge__dm-screen-content--resources-above-note";
 var DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS = "statblock-forge__dm-screen-content--with-atlas-statblocks";
 var DM_SCREEN_FORGE_ONLY_CLASS = "statblock-forge__dm-screen-content--forge-only";
+var DM_SCREEN_FEED_WITH_ATLAS_CLASS = "statblock-forge__dm-screen-feed--with-atlas-statblocks";
+var DM_SCREEN_FEED_FORGE_ONLY_CLASS = "statblock-forge__dm-screen-feed--forge-only";
+var DM_SCREEN_FEED_NARROW_CLASS = "statblock-forge__dm-screen-feed--narrow";
+var DM_SCREEN_FEED_SCOPE_ONLY_CLASS = "statblock-forge__dm-screen-feed--scope-only";
 function isRecord28(value) {
   return (typeof value === "object" || typeof value === "function") && value !== null && !Array.isArray(value);
 }
@@ -47313,6 +47325,93 @@ function storeState(context) {
   return readForgeDMScreenStoreState(context.store);
 }
 var tokenAssetIndexes = /* @__PURE__ */ new WeakMap();
+var campaignGivenTokenIndexes = /* @__PURE__ */ new WeakMap();
+var EMPTY_CAMPAIGN_GIVEN_TOKENS = {
+  assetIds: /* @__PURE__ */ new Set(),
+  tokenIds: /* @__PURE__ */ new Set()
+};
+function campaignGivenTokenMembership(app, onLoaded) {
+  const loadLocalStorage = readMember6(app, "loadLocalStorage");
+  if (typeof loadLocalStorage !== "function") return null;
+  let storedCampaignId;
+  try {
+    storedCampaignId = loadLocalStorage.call(app, "atlas-vtt:table-campaign");
+  } catch {
+    return null;
+  }
+  const campaignId = typeof storedCampaignId === "string" && storedCampaignId.trim() ? storedCampaignId.trim() : null;
+  if (!campaignId) {
+    campaignGivenTokenIndexes.set(app, { campaignId: null, membership: EMPTY_CAMPAIGN_GIVEN_TOKENS, loading: null });
+    return EMPTY_CAMPAIGN_GIVEN_TOKENS;
+  }
+  const cached = campaignGivenTokenIndexes.get(app);
+  if (cached?.campaignId === campaignId && cached.membership) return cached.membership;
+  if (cached?.campaignId === campaignId && cached.loading) return null;
+  const state = { campaignId, membership: null, loading: null };
+  campaignGivenTokenIndexes.set(app, state);
+  const vault = readMember6(app, "vault");
+  const getFiles = readMember6(vault, "getFiles");
+  const cachedRead = readMember6(vault, "cachedRead");
+  if (typeof getFiles !== "function" || typeof cachedRead !== "function") {
+    state.membership = EMPTY_CAMPAIGN_GIVEN_TOKENS;
+    return state.membership;
+  }
+  let files = [];
+  try {
+    const value = getFiles.call(vault);
+    files = Array.isArray(value) ? value : [];
+  } catch {
+    state.membership = EMPTY_CAMPAIGN_GIVEN_TOKENS;
+    return state.membership;
+  }
+  const playerFiles = files.filter((file) => file instanceof import_obsidian24.TFile && file.basename === "players" && file.extension === "json");
+  state.loading = Promise.all(playerFiles.map(async (file) => {
+    try {
+      const contents = await cachedRead.call(vault, file);
+      const parsed = JSON.parse(contents);
+      if (!isRecord28(parsed) || parsed.campaignId !== campaignId || !isRecord28(parsed.players)) return null;
+      const playerIds = /* @__PURE__ */ new Set();
+      const assetIds = /* @__PURE__ */ new Set();
+      const validCodes = /* @__PURE__ */ new Set();
+      let acceptedPlayers = 0;
+      const orderedPlayers = Object.entries(parsed.players).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+      for (const [playerId, entry] of orderedPlayers) {
+        if (acceptedPlayers >= 64) break;
+        if (!/^[a-z2-7]{20}$/.test(playerId) || !isRecord28(entry)) continue;
+        const code = entry.code;
+        if (typeof code !== "string" || !/^\d{6}$/.test(code) || validCodes.has(code) || !isAtlasPlayerName(entry.name)) continue;
+        playerIds.add(playerId);
+        validCodes.add(code);
+        acceptedPlayers += 1;
+        if (Array.isArray(entry.characters)) {
+          const characters = entry.characters.filter(
+            (id) => typeof id === "string" && id.length > 0 && id.length <= 200
+          );
+          for (const id of [...new Set(characters)].slice(0, 500)) {
+            if (!assetIds.has(id)) assetIds.add(id);
+          }
+        }
+      }
+      const tokenIds = /* @__PURE__ */ new Set();
+      if (isRecord28(parsed.tokenOwners)) {
+        for (const [tokenId, ownerId] of Object.entries(parsed.tokenOwners)) {
+          if (tokenId.length <= 200 && typeof ownerId === "string" && playerIds.has(ownerId)) tokenIds.add(tokenId);
+        }
+      }
+      return { assetIds, tokenIds };
+    } catch {
+      return null;
+    }
+  })).then((results) => {
+    if (campaignGivenTokenIndexes.get(app) !== state) return;
+    const found = results.find((result) => result !== null);
+    state.membership = found ?? EMPTY_CAMPAIGN_GIVEN_TOKENS;
+  }).finally(() => {
+    state.loading = null;
+    if (campaignGivenTokenIndexes.get(app) === state) onLoaded();
+  });
+  return null;
+}
 function tokenAssets(context, onLoaded) {
   const service = context.assetService;
   if (!isRecord28(service)) return null;
@@ -47345,15 +47444,19 @@ function tokenAssets(context, onLoaded) {
   }
   return Array.isArray(loaded) ? loaded.filter((asset) => isRecord28(asset)) : null;
 }
-function playerTokenPredicate(rawTokens, assets) {
+function isAtlasPlayerName(value) {
+  if (typeof value !== "string" || value.length > 128) return false;
+  const name = value.replace(/[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\u115f\u1160\u3164\uffa0\u2800]/gu, " ").replace(/[\u00ad\u180e\u200b\u2060\ufeff]/gu, "").replace(/\s+/g, " ").trim();
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(name) && [...name].length <= 32;
+}
+function playerTokenPredicate(rawTokens, assets, given) {
   const tokenRecord = isRecord28(rawTokens) ? rawTokens : {};
-  return (token) => {
-    const raw = readMember6(tokenRecord, token.id);
-    if (readMember6(raw, "playerCharacter") === true || readMember6(raw, "isPlayerCharacter") === true) return true;
-    if (!assets) return true;
-    const asset = assets.find((candidate) => token.assetId && candidate.id === token.assetId || token.imagePath && candidate.imagePath === token.imagePath);
-    return asset ? asset.playerCharacter === true : true;
-  };
+  return (token) => isForgeDMScreenPlayerToken(
+    token,
+    readMember6(tokenRecord, token.id),
+    assets,
+    given
+  );
 }
 function tokenResourceValuesForInstance(plugin, mapPath, token) {
   const stored = mapPath ? plugin.getForgeDMScreenTokenResources(mapPath, token.id) : {};
@@ -47711,10 +47814,71 @@ function tokenResourceChangeHandler(card, plugin, context, mapPath, token) {
 function screenSectionFor(view) {
   const container = readMember6(view, "containerEl");
   if (!isHTMLElement2(container)) return null;
-  const section2 = container.querySelector(".atlas-dm-statblocks-section");
-  const grid = section2?.querySelector(".atlas-dm-statblocks-grid");
-  const feedHost = section2?.parentElement;
-  return section2 && grid && feedHost ? { grid, feedHost } : null;
+  const screenWrapper = container.querySelector(".atlas-dm-screen-wrapper");
+  const content = screenWrapper?.querySelector(".atlas-dm-screen-content") ?? null;
+  const statblocksSection = content?.querySelector(":scope > .atlas-dm-statblocks-section") ?? null;
+  const notesSection = content?.querySelector(":scope > .atlas-dm-notes-section") ?? null;
+  const portalHost = screenWrapper?.closest(".atlas-vtt-plugin.atlas-react-ui-container") ?? null;
+  if (!content || !statblocksSection || !notesSection || !portalHost) return null;
+  const grid = statblocksSection.querySelector(".atlas-dm-statblocks-grid");
+  return { content, statblocksSection, notesSection, grid, portalHost };
+}
+function setCssPropIfChanged(element12, property, value) {
+  if (element12.style.getPropertyValue(property) === value) return;
+  element12.setCssProps({ [property]: value });
+}
+function updatePortalFeedPageState(feed, content) {
+  const { root } = feed;
+  root.classList.add("atlas-dm-page");
+  const page = content.getAttribute("data-page");
+  if (page) setAttributeIfChanged(root, "data-page", page);
+  else root.removeAttribute("data-page");
+  const from = content.getAttribute("data-from");
+  if (from) setAttributeIfChanged(root, "data-from", from);
+  else root.removeAttribute("data-from");
+  const hasContent = root.dataset.forgeHasResources === "true" || root.dataset.forgeHasScope === "true";
+  setHiddenIfChanged(root, content.hidden || !hasContent);
+  root.inert = content.inert || root.hidden;
+}
+function positionPortalFeed(feed, section2, hasAtlasStatblocks) {
+  const { root } = feed;
+  const { content, statblocksSection, notesSection, portalHost } = section2;
+  updatePortalFeedPageState(feed, content);
+  const hasResources = root.dataset.forgeHasResources === "true";
+  const hasScope = root.dataset.forgeHasScope === "true";
+  const hasFeedContent = hasResources || hasScope;
+  root.classList.toggle(DM_SCREEN_FEED_WITH_ATLAS_CLASS, hasFeedContent && hasAtlasStatblocks);
+  root.classList.toggle(DM_SCREEN_FEED_FORGE_ONLY_CLASS, hasFeedContent && !hasAtlasStatblocks);
+  root.classList.toggle(DM_SCREEN_FEED_NARROW_CLASS, content.clientWidth <= 1400);
+  root.classList.toggle(DM_SCREEN_FEED_SCOPE_ONLY_CLASS, !hasResources && hasScope);
+  if (!hasFeedContent || content.hidden) {
+    setCssPropIfChanged(content, "--statblock-forge-dm-screen-feed-height", "0px");
+    return;
+  }
+  const view = content.ownerDocument.defaultView;
+  const contentStyle = view?.getComputedStyle(content);
+  const contentRect = content.getBoundingClientRect();
+  const portalRect = portalHost.getBoundingClientRect();
+  const paddingTop = Number.parseFloat(contentStyle?.paddingTop ?? "0") || 0;
+  const paddingLeft = Number.parseFloat(contentStyle?.paddingLeft ?? "0") || 0;
+  const paddingRight = Number.parseFloat(contentStyle?.paddingRight ?? "0") || 0;
+  const gap = Number.parseFloat(contentStyle?.rowGap ?? contentStyle?.gap ?? "0") || 0;
+  const narrow = content.clientWidth <= 900;
+  let top = contentRect.top + paddingTop - content.scrollTop;
+  let left = contentRect.left + paddingLeft;
+  let width = content.clientWidth - paddingLeft - paddingRight;
+  if (narrow && hasAtlasStatblocks) {
+    top = statblocksSection.getBoundingClientRect().bottom + gap;
+  } else if (!narrow && hasAtlasStatblocks) {
+    const notesRect = notesSection.getBoundingClientRect();
+    left = notesRect.left;
+    width = notesRect.width;
+  }
+  setCssPropIfChanged(root, "--statblock-forge-dm-screen-feed-top", `${top - portalRect.top}px`);
+  setCssPropIfChanged(root, "--statblock-forge-dm-screen-feed-left", `${left - portalRect.left}px`);
+  setCssPropIfChanged(root, "--statblock-forge-dm-screen-feed-width", `${Math.max(0, width)}px`);
+  const height = root.scrollHeight;
+  setCssPropIfChanged(content, "--statblock-forge-dm-screen-feed-height", `${height}px`);
 }
 function forgeFeedNames(app, path, group) {
   const file = app.vault.getAbstractFileByPath(path);
@@ -47733,22 +47897,30 @@ function forgeFeedNames(app, path, group) {
 function readReactFiberPath(item, app) {
   const fiberProperty = Object.getOwnPropertyNames(item).find((key) => key.startsWith("__reactFiber$") || key.startsWith("_reactInternals"));
   if (!fiberProperty) return null;
-  let fiber = readMember6(item, fiberProperty);
-  const queue = [fiber];
+  const resolvePath = (candidate) => {
+    if (typeof candidate !== "string" || !candidate.trim()) return null;
+    const value = candidate.trim();
+    const direct = app.vault.getAbstractFileByPath(value);
+    if (direct instanceof import_obsidian24.TFile) return direct.path;
+    const childKey = value.startsWith(".$") ? value.slice(2) : value.startsWith("$") ? value.slice(1) : value;
+    const decoded = childKey.replace(/=0/g, "=").replace(/=2/g, ":");
+    const keyed = decoded === value ? null : app.vault.getAbstractFileByPath(decoded);
+    return keyed instanceof import_obsidian24.TFile ? keyed.path : null;
+  };
+  const queue = [readMember6(item, fiberProperty)];
   const visited = /* @__PURE__ */ new Set();
   let inspected = 0;
-  while (queue.length > 0 && inspected < 80) {
+  while (queue.length > 0 && inspected < 120) {
     const current = queue.shift();
     if (!isRecord28(current) || visited.has(current)) continue;
     visited.add(current);
     inspected += 1;
+    const keyedPath = resolvePath(readMember6(current, "key"));
+    if (keyedPath) return keyedPath;
     for (const propsKey of ["memoizedProps", "pendingProps"]) {
       const props = readMember6(current, propsKey);
-      const path = readMember6(props, "path");
-      if (typeof path === "string" && path.trim()) {
-        const file = app.vault.getAbstractFileByPath(path.trim());
-        if (file instanceof import_obsidian24.TFile) return file.path;
-      }
+      const path = resolvePath(readMember6(props, "path"));
+      if (path) return path;
     }
     const child = readMember6(current, "child");
     const sibling = readMember6(current, "sibling");
@@ -47756,6 +47928,33 @@ function readReactFiberPath(item, app) {
     if (sibling) queue.push(sibling);
   }
   return null;
+}
+function updateNativeAtlasFeedScope(app, feeds, scope, paths) {
+  if (!feeds) return;
+  for (const child of Array.from(feeds.children)) {
+    if (!isHTMLElement2(child) || !child.classList.contains("atlas-dm-statblock-feed-item")) continue;
+    if (child.dataset.forgeReplacedByForge === "true") {
+      child.removeAttribute("data-forge-scope-hidden");
+      continue;
+    }
+    const path = readReactFiberPath(child, app);
+    const hidden = !forgeDMScreenAtlasPathVisible(path, scope, paths);
+    if (hidden) child.setAttribute("data-forge-scope-hidden", "true");
+    else child.removeAttribute("data-forge-scope-hidden");
+  }
+}
+function clearNativeAtlasFeedScope(section2) {
+  section2.statblocksSection.querySelectorAll(
+    ".atlas-dm-statblock-feed-item[data-forge-scope-hidden], .atlas-dm-statblock-scope[data-forge-scope-suppressed]"
+  ).forEach((element12) => {
+    element12.removeAttribute("data-forge-scope-hidden");
+    element12.removeAttribute("data-forge-scope-suppressed");
+  });
+}
+function setNativeScopeSuppressed(scope, suppressed) {
+  if (!scope) return;
+  if (suppressed) scope.setAttribute("data-forge-scope-suppressed", "true");
+  else scope.removeAttribute("data-forge-scope-suppressed");
 }
 function findNativeFeedMount(app, feeds, group, reservedItems) {
   if (!feeds) return null;
@@ -47794,7 +47993,7 @@ function ensureFeedRegion(host, language, existing) {
   if (!root) {
     const doc = host.ownerDocument;
     root = doc.createElement("section");
-    root.className = "statblock-forge__dm-screen-feed";
+    root.className = "statblock-forge__dm-screen-feed atlas-dm-page";
     root.dataset.forgeDmScreenFeed = "true";
     root.hidden = true;
     const heading2 = doc.createElement("h3");
@@ -47842,19 +48041,24 @@ function ensureFeedRegion(host, language, existing) {
   }
   return { root, scopeHost, cards, empty };
 }
-function hideEmptyFeedRegion(feed, cardsByPath) {
+function hideEmptyFeedRegion(feed, cardsByPath, content) {
   for (const card of cardsByPath.values()) disposeCard(card);
   cardsByPath.clear();
   feed.cards.replaceChildren();
   feed.scopeHost.hidden = true;
   feed.empty.textContent = "";
   feed.empty.hidden = true;
+  feed.root.dataset.forgeHasResources = "false";
+  feed.root.dataset.forgeHasScope = "false";
+  feed.root.classList.remove(DM_SCREEN_FEED_SCOPE_ONLY_CLASS);
   feed.root.hidden = true;
-  clearDMScreenLayoutClasses(feed.root.parentElement);
+  setCssPropIfChanged(content, "--statblock-forge-dm-screen-feed-height", "0px");
+  clearDMScreenLayoutClasses(content);
+  feed.root.classList.remove(DM_SCREEN_FEED_WITH_ATLAS_CLASS, DM_SCREEN_FEED_FORGE_ONLY_CLASS, DM_SCREEN_FEED_NARROW_CLASS);
 }
 function updateFallbackScopeControl(host, options, selected, language, onChange) {
   host.hidden = options.length < 2;
-  const labels = language === "pt-BR" ? { fight: "Esta luta", players: "Personagens jogadores", all: "Todos" } : { fight: "This fight", players: "Player characters", all: "All" };
+  const labels = language === "pt-BR" ? { players: "Personagens jogadores", all: "Todos" } : { players: "Player characters", all: "All" };
   const signature = options.join("|");
   let control = host.querySelector(".atlas-segmented.atlas-dm-statblock-scope");
   if (!control || host.dataset.scopeOptions !== signature) {
@@ -47906,13 +48110,20 @@ function syncScreen(app, plugin, context, cardsByPath, feedRegionRef, fallbackSc
   if (!section2) {
     for (const card of cardsByPath.values()) disposeCard(card);
     cardsByPath.clear();
+    feedRegionRef.current?.root.remove();
+    feedRegionRef.current = null;
     return;
   }
   const language = plugin.settings.language;
-  const feed = ensureFeedRegion(section2.feedHost, language, feedRegionRef.current);
+  const feed = ensureFeedRegion(section2.portalHost, language, feedRegionRef.current);
   feedRegionRef.current = feed;
   const state = storeState(context);
-  const objects = state ? readMember6(state, "objects") : null;
+  if (!state) {
+    clearNativeAtlasFeedScope(section2);
+    hideEmptyFeedRegion(feed, cardsByPath, section2.content);
+    return;
+  }
+  const objects = readMember6(state, "objects");
   const rawTokens = readMember6(objects, "tokens");
   const assets = tokenAssets(context, onTokenAssetsLoaded);
   const tokenSettings = readMember6(state, "tokenSettings");
@@ -47928,34 +48139,62 @@ function syncScreen(app, plugin, context, cardsByPath, feedRegionRef, fallbackSc
     assets ?? [],
     instanceNumbers
   );
-  if (!state || allGroups.length === 0) {
-    hideEmptyFeedRegion(feed, cardsByPath);
-    return;
-  }
-  const nativeScope = section2.grid.querySelector(":scope > .atlas-dm-statblock-scope");
-  const initiative = readMember6(state, "initiative");
-  const initiativeEntries = isRecord28(initiative) ? readMember6(initiative, "entries") : void 0;
-  const isPlayerToken = playerTokenPredicate(rawTokens, assets);
-  const fightGroups = filterForgeDMScreenGroups(allGroups, "fight", initiativeEntries, isPlayerToken);
-  const playerGroups = filterForgeDMScreenGroups(allGroups, "players", initiativeEntries, isPlayerToken);
-  const fallbackOptions = [
-    ...fightGroups.length > 0 && fightGroups.length < allGroups.length ? ["fight"] : [],
-    ...playerGroups.length > 0 && playerGroups.length < allGroups.length ? ["players"] : [],
-    "all"
-  ];
-  const fallbackSelected = fallbackOptions.includes(fallbackScope) ? fallbackScope : fallbackOptions.includes("fight") ? "fight" : "all";
-  if (!nativeScope && fallbackSelected !== fallbackScope) setFallbackScope(fallbackSelected);
-  const scope = nativeScope ? readForgeDMScreenScope(nativeScope) : fallbackSelected;
-  const groups = filterForgeDMScreenGroups(allGroups, scope, initiativeEntries, isPlayerToken);
+  const nativeFeeds = section2.grid?.querySelector(".atlas-dm-statblock-feeds") ?? null;
+  const layoutHost = section2.content;
+  const atlasIsTemporarilyLoading = !section2.grid && section2.statblocksSection.querySelector(".atlas-dm-loading") !== null;
+  const hasAtlasStatblocks = atlasIsTemporarilyLoading ? layoutHost.classList.contains(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS) : hasVisibleAtlasDMScreenStatblocks(nativeFeeds);
+  const nativeScope = section2.grid?.querySelector(":scope > .atlas-dm-statblock-scope") ?? null;
+  const useFallbackScope = hasAtlasStatblocks || allGroups.length > 0;
+  const givenTokens = campaignGivenTokenMembership(app, onTokenAssetsLoaded);
+  const isPlayerToken = playerTokenPredicate(rawTokens, assets, givenTokens);
+  const atlasScopePaths = forgeDMScreenAtlasScopePaths(rawTokens, (id, raw) => isPlayerToken({
+    id,
+    name: typeof raw.name === "string" ? raw.name : id,
+    imagePath: typeof raw.imagePath === "string" ? raw.imagePath : "",
+    assetId: typeof raw.assetId === "string" ? raw.assetId : null,
+    instanceNumber: null,
+    resources: {}
+  }));
+  const fallbackOptions = forgeDMScreenFallbackOptions();
+  const fallbackSelected = fallbackOptions.includes(fallbackScope) ? fallbackScope : "all";
+  if (fallbackSelected !== fallbackScope) setFallbackScope(fallbackSelected);
+  const scope = fallbackSelected;
+  const groups = filterForgeDMScreenGroups(allGroups, scope, isPlayerToken);
   const visibleGroupsByPath = new Map(groups.map((group) => [group.path, group]));
   const { scopeHost, cards, empty, root } = feed;
   if (empty.textContent) empty.textContent = "";
   if (!empty.hidden) empty.hidden = true;
-  if (nativeScope) setHiddenIfChanged(scopeHost, true);
-  else updateFallbackScopeControl(scopeHost, fallbackOptions, fallbackSelected, language, setFallbackScope);
+  if (useFallbackScope) {
+    updateFallbackScopeControl(scopeHost, fallbackOptions, fallbackSelected, language, setFallbackScope);
+    setNativeScopeSuppressed(nativeScope, true);
+    updateNativeAtlasFeedScope(app, nativeFeeds, scope, atlasScopePaths);
+  } else {
+    setHiddenIfChanged(scopeHost, true);
+    setNativeScopeSuppressed(nativeScope, false);
+    clearNativeAtlasFeedScope(section2);
+  }
+  if (allGroups.length === 0) {
+    for (const card of cardsByPath.values()) disposeCard(card);
+    cardsByPath.clear();
+    if (cards.childElementCount > 0) cards.replaceChildren();
+    setHiddenIfChanged(empty, true);
+    const showFallbackScope = useFallbackScope && hasAtlasStatblocks;
+    root.dataset.forgeHasResources = "false";
+    root.dataset.forgeHasScope = String(showFallbackScope);
+    root.classList.toggle(DM_SCREEN_FEED_SCOPE_ONLY_CLASS, showFallbackScope);
+    const hasFeedSlot2 = showFallbackScope;
+    layoutHost.classList.toggle(DM_SCREEN_RESOURCES_LAYOUT_CLASS, hasFeedSlot2);
+    layoutHost.classList.toggle(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS, hasFeedSlot2 && hasAtlasStatblocks);
+    layoutHost.classList.toggle(DM_SCREEN_FORGE_ONLY_CLASS, hasFeedSlot2 && !hasAtlasStatblocks);
+    if (!showFallbackScope) {
+      hideEmptyFeedRegion(feed, cardsByPath, layoutHost);
+      return;
+    }
+    positionPortalFeed(feed, section2, hasAtlasStatblocks);
+    return;
+  }
   const mapPath = readMapPath(state);
   const resourceDefinitions = getResourceDefinitions(mapPath);
-  const nativeFeeds = section2.grid.querySelector(".atlas-dm-statblock-feeds");
   const nextPaths = new Set(allGroups.map((group) => group.path));
   let visibleCount = 0;
   const reservedNativeItems = /* @__PURE__ */ new Set();
@@ -47967,7 +48206,7 @@ function syncScreen(app, plugin, context, cardsByPath, feedRegionRef, fallbackSc
   for (const group of allGroups) {
     let card = cardsByPath.get(group.path);
     if (!card) {
-      card = createCard(section2.grid.ownerDocument);
+      card = createCard(section2.statblocksSection.ownerDocument);
       cardsByPath.set(group.path, card);
     }
     card.wrapper.dataset.forgeStatblockPath = group.path;
@@ -47998,16 +48237,16 @@ function syncScreen(app, plugin, context, cardsByPath, feedRegionRef, fallbackSc
     if (card.wrapper.hidden !== card.resourceSummary.hidden) card.wrapper.hidden = card.resourceSummary.hidden;
     if (!card.wrapper.hidden) visibleCount += 1;
   }
-  const hasAtlasStatblocks = hasVisibleAtlasDMScreenStatblocks(nativeFeeds);
   const hasResources = visibleCount > 0;
-  if (root.hidden !== !hasResources) root.hidden = !hasResources;
-  const layoutHost = root.parentElement;
-  layoutHost?.classList.toggle(DM_SCREEN_RESOURCES_LAYOUT_CLASS, hasResources);
-  layoutHost?.classList.toggle(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS, hasResources && hasAtlasStatblocks);
-  layoutHost?.classList.toggle(DM_SCREEN_FORGE_ONLY_CLASS, hasResources && !hasAtlasStatblocks);
-  if (!hasResources) {
-    setHiddenIfChanged(scopeHost, true);
-  }
+  const hasFeedSlot = hasResources || useFallbackScope;
+  root.dataset.forgeHasResources = String(hasResources);
+  root.dataset.forgeHasScope = String(useFallbackScope);
+  root.classList.toggle(DM_SCREEN_FEED_SCOPE_ONLY_CLASS, !hasResources && useFallbackScope);
+  layoutHost.classList.toggle(DM_SCREEN_RESOURCES_LAYOUT_CLASS, hasFeedSlot);
+  layoutHost.classList.toggle(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS, hasFeedSlot && hasAtlasStatblocks);
+  layoutHost.classList.toggle(DM_SCREEN_FORGE_ONLY_CLASS, hasFeedSlot && !hasAtlasStatblocks);
+  if (!hasResources && !useFallbackScope) setHiddenIfChanged(scopeHost, true);
+  positionPortalFeed(feed, section2, hasAtlasStatblocks);
 }
 function installForMap(app, plugin, context) {
   const cards = /* @__PURE__ */ new Map();
@@ -48023,6 +48262,56 @@ function installForMap(app, plugin, context) {
   let resourceDefinitions = [];
   let loadingResourceDefinitionsMapPath = null;
   let schedule = () => void 0;
+  let layoutFrame = null;
+  let observedContent = null;
+  let scrollContent = null;
+  let schedulePortalLayout = () => void 0;
+  const ResizeObserverConstructor = ownerWindow?.ResizeObserver;
+  const layoutObserver = ResizeObserverConstructor ? new ResizeObserverConstructor(() => schedulePortalLayout()) : null;
+  schedulePortalLayout = () => {
+    if (disposed || layoutFrame !== null) return;
+    const raf = ownerWindow?.requestAnimationFrame?.bind(ownerWindow);
+    if (!raf) {
+      const section2 = screenSectionFor(context.view);
+      const feed = feedRegionRef.current;
+      if (section2 && feed) {
+        const hasAtlasStatblocks = section2.content.classList.contains(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS);
+        positionPortalFeed(feed, section2, hasAtlasStatblocks);
+      }
+      return;
+    }
+    layoutFrame = raf(() => {
+      layoutFrame = null;
+      const section2 = screenSectionFor(context.view);
+      const feed = feedRegionRef.current;
+      if (!section2 || !feed) return;
+      const hasAtlasStatblocks = section2.content.classList.contains(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS);
+      positionPortalFeed(feed, section2, hasAtlasStatblocks);
+    });
+  };
+  const observePortalLayout = () => {
+    const section2 = screenSectionFor(context.view);
+    const feed = feedRegionRef.current;
+    if (!section2 || !feed) {
+      if (scrollContent) scrollContent.removeEventListener("scroll", schedulePortalLayout);
+      scrollContent = null;
+      observedContent = null;
+      layoutObserver?.disconnect();
+      return;
+    }
+    if (observedContent !== section2.content) {
+      if (scrollContent) scrollContent.removeEventListener("scroll", schedulePortalLayout);
+      layoutObserver?.disconnect();
+      observedContent = section2.content;
+      scrollContent = section2.content;
+      scrollContent.addEventListener("scroll", schedulePortalLayout, { passive: true });
+      layoutObserver?.observe(section2.content);
+      layoutObserver?.observe(section2.statblocksSection);
+      layoutObserver?.observe(section2.notesSection);
+    }
+    layoutObserver?.observe(feed.root);
+    schedulePortalLayout();
+  };
   const syncNow = () => {
     if (disposed) return;
     syncScreen(
@@ -48040,6 +48329,7 @@ function installForMap(app, plugin, context) {
       getResourceDefinitions,
       schedule
     );
+    observePortalLayout();
   };
   const getResourceDefinitions = (mapPath) => {
     if (!mapPath) return [];
@@ -48087,7 +48377,7 @@ function installForMap(app, plugin, context) {
       const section2 = screenSectionFor(context.view);
       const feedRoot = feedRegionRef.current?.root ?? null;
       const feedDetachedOrMoved = Boolean(
-        feedRoot && section2 && (!feedRoot.isConnected || feedRoot.parentElement !== section2.feedHost)
+        feedRoot && section2 && (!feedRoot.isConnected || feedRoot.parentElement !== section2.portalHost)
       );
       if (feedDetachedOrMoved) {
         if (frame !== null) ownerWindow?.cancelAnimationFrame?.(frame);
@@ -48112,6 +48402,7 @@ function installForMap(app, plugin, context) {
   }
   const refreshSources = () => {
     if (disposed) return;
+    campaignGivenTokenIndexes.delete(app);
     resourceDefinitionsMapPath = null;
     resourceDefinitions = [];
     loadingResourceDefinitionsMapPath = null;
@@ -48122,14 +48413,23 @@ function installForMap(app, plugin, context) {
     disposed = true;
     if (frame !== null) ownerWindow?.cancelAnimationFrame?.(frame);
     frame = null;
+    if (layoutFrame !== null) ownerWindow?.cancelAnimationFrame?.(layoutFrame);
+    layoutFrame = null;
+    if (scrollContent) scrollContent.removeEventListener("scroll", schedulePortalLayout);
+    scrollContent = null;
+    observedContent = null;
+    layoutObserver?.disconnect();
     for (const stop of disposers.splice(0)) stop();
     for (const card of cards.values()) disposeCard(card);
     cards.clear();
     feedRegionRef.current?.root.remove();
     feedRegionRef.current = null;
     const section2 = screenSectionFor(context.view);
-    section2?.feedHost.querySelector(":scope > .statblock-forge__dm-screen-feed")?.remove();
-    clearDMScreenLayoutClasses(section2?.feedHost ?? null);
+    section2?.portalHost.querySelector(":scope > .statblock-forge__dm-screen-feed")?.remove();
+    if (section2) {
+      setCssPropIfChanged(section2.content, "--statblock-forge-dm-screen-feed-height", "0px");
+      clearDMScreenLayoutClasses(section2.content);
+    }
   };
   schedule();
   return { refreshSources, cleanup };

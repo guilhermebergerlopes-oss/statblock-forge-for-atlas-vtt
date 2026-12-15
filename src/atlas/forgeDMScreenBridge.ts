@@ -8,12 +8,16 @@ import { atlasCanWriteTokenResources } from './atlasResourceWriteAccess.ts';
 import { forgeDMScreenPrivateResourceKey, FORGE_DMSCREEN_PRIVATE_RESOURCE_PREFIX, type ForgeDMScreenAtlasResourceValue } from './forgeDMScreenResourceModel.ts';
 import {
   filterForgeDMScreenGroups,
+  forgeDMScreenFallbackOptions,
+  isForgeDMScreenPlayerToken,
   forgeDMScreenInstanceNumbers,
+  forgeDMScreenAtlasPathVisible,
+  forgeDMScreenAtlasScopePaths,
   groupForgeDMScreenTokens,
-  readForgeDMScreenScope,
   matchForgeDMScreenFeedCandidate,
   readForgeDMScreenStoreState,
   type ForgeDMScreenFeedCandidate,
+  type ForgeDMScreenScope,
   type ForgeDMScreenStatblockGroup,
   type ForgeDMScreenToken,
 } from './forgeDMScreenModel.ts';
@@ -65,6 +69,15 @@ interface ForgeDMScreenFeedRegion {
   readonly empty: HTMLParagraphElement;
 }
 
+interface ForgeDMScreenSection {
+  readonly content: HTMLElement;
+  readonly statblocksSection: HTMLElement;
+  readonly notesSection: HTMLElement;
+  readonly grid: HTMLElement | null;
+  /** Atlas' overlay host is a sibling of the React root, not part of its DOM tree. */
+  readonly portalHost: HTMLElement;
+}
+
 interface ForgeDMScreenCard {
   readonly wrapper: HTMLDivElement;
   readonly resourceSummary: HTMLDivElement;
@@ -80,6 +93,10 @@ interface ForgeDMScreenCard {
 const DM_SCREEN_RESOURCES_LAYOUT_CLASS = 'statblock-forge__dm-screen-content--resources-above-note';
 const DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS = 'statblock-forge__dm-screen-content--with-atlas-statblocks';
 const DM_SCREEN_FORGE_ONLY_CLASS = 'statblock-forge__dm-screen-content--forge-only';
+const DM_SCREEN_FEED_WITH_ATLAS_CLASS = 'statblock-forge__dm-screen-feed--with-atlas-statblocks';
+const DM_SCREEN_FEED_FORGE_ONLY_CLASS = 'statblock-forge__dm-screen-feed--forge-only';
+const DM_SCREEN_FEED_NARROW_CLASS = 'statblock-forge__dm-screen-feed--narrow';
+const DM_SCREEN_FEED_SCOPE_ONLY_CLASS = 'statblock-forge__dm-screen-feed--scope-only';
 
 function isRecord(value: unknown): value is UnknownRecord {
   // Atlas exposes its Zustand store as a callable function with getState/subscribe
@@ -111,6 +128,115 @@ interface TokenAssetIndexState {
 }
 
 const tokenAssetIndexes = new WeakMap<object, TokenAssetIndexState>();
+
+interface CampaignGivenTokenMembership {
+  readonly assetIds: ReadonlySet<string>;
+  readonly tokenIds: ReadonlySet<string>;
+}
+
+interface CampaignGivenTokenIndexState {
+  readonly campaignId: string | null;
+  membership: CampaignGivenTokenMembership | null;
+  loading: Promise<void> | null;
+}
+
+const campaignGivenTokenIndexes = new WeakMap<App, CampaignGivenTokenIndexState>();
+const EMPTY_CAMPAIGN_GIVEN_TOKENS: CampaignGivenTokenMembership = {
+  assetIds: new Set<string>(),
+  tokenIds: new Set<string>(),
+};
+
+function campaignGivenTokenMembership(app: App, onLoaded: () => void): CampaignGivenTokenMembership | null {
+  const loadLocalStorage = readMember(app, 'loadLocalStorage');
+  if (typeof loadLocalStorage !== 'function') return null;
+  let storedCampaignId: unknown;
+  try {
+    storedCampaignId = (loadLocalStorage as (this: unknown, key: string) => unknown).call(app, 'atlas-vtt:table-campaign');
+  } catch {
+    return null;
+  }
+  const campaignId = typeof storedCampaignId === 'string' && storedCampaignId.trim()
+    ? storedCampaignId.trim()
+    : null;
+  if (!campaignId) {
+    campaignGivenTokenIndexes.set(app, { campaignId: null, membership: EMPTY_CAMPAIGN_GIVEN_TOKENS, loading: null });
+    return EMPTY_CAMPAIGN_GIVEN_TOKENS;
+  }
+
+  const cached = campaignGivenTokenIndexes.get(app);
+  if (cached?.campaignId === campaignId && cached.membership) return cached.membership;
+  if (cached?.campaignId === campaignId && cached.loading) return null;
+
+  const state: CampaignGivenTokenIndexState = { campaignId, membership: null, loading: null };
+  campaignGivenTokenIndexes.set(app, state);
+  const vault = readMember(app, 'vault');
+  const getFiles = readMember(vault, 'getFiles');
+  const cachedRead = readMember(vault, 'cachedRead');
+  if (typeof getFiles !== 'function' || typeof cachedRead !== 'function') {
+    state.membership = EMPTY_CAMPAIGN_GIVEN_TOKENS;
+    return state.membership;
+  }
+
+  let files: unknown[] = [];
+  try {
+    const value = (getFiles as (this: unknown) => unknown).call(vault);
+    files = Array.isArray(value) ? value : [];
+  } catch {
+    state.membership = EMPTY_CAMPAIGN_GIVEN_TOKENS;
+    return state.membership;
+  }
+  const playerFiles = files.filter((file): file is TFile =>
+    file instanceof TFile && file.basename === 'players' && file.extension === 'json');
+
+  state.loading = Promise.all(playerFiles.map(async (file) => {
+    try {
+      const contents = await (cachedRead as (this: unknown, file: TFile) => Promise<string>).call(vault, file);
+      const parsed: unknown = JSON.parse(contents);
+      if (!isRecord(parsed) || parsed.campaignId !== campaignId || !isRecord(parsed.players)) return null;
+
+      const playerIds = new Set<string>();
+      const assetIds = new Set<string>();
+      const validCodes = new Set<string>();
+      let acceptedPlayers = 0;
+      const orderedPlayers = Object.entries(parsed.players).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      for (const [playerId, entry] of orderedPlayers) {
+        if (acceptedPlayers >= 64) break;
+        if (!/^[a-z2-7]{20}$/.test(playerId) || !isRecord(entry)) continue;
+        const code = entry.code;
+        if (typeof code !== 'string' || !/^\d{6}$/.test(code) || validCodes.has(code) || !isAtlasPlayerName(entry.name)) continue;
+        playerIds.add(playerId);
+        validCodes.add(code);
+        acceptedPlayers += 1;
+        if (Array.isArray(entry.characters)) {
+          const characters = entry.characters.filter((id): id is string =>
+            typeof id === 'string' && id.length > 0 && id.length <= 200,
+          );
+          for (const id of [...new Set(characters)].slice(0, 500)) {
+            if (!assetIds.has(id)) assetIds.add(id);
+          }
+        }
+      }
+
+      const tokenIds = new Set<string>();
+      if (isRecord(parsed.tokenOwners)) {
+        for (const [tokenId, ownerId] of Object.entries(parsed.tokenOwners)) {
+          if (tokenId.length <= 200 && typeof ownerId === 'string' && playerIds.has(ownerId)) tokenIds.add(tokenId);
+        }
+      }
+      return { assetIds, tokenIds } satisfies CampaignGivenTokenMembership;
+    } catch {
+      return null;
+    }
+  })).then((results) => {
+    if (campaignGivenTokenIndexes.get(app) !== state) return;
+    const found = results.find((result): result is CampaignGivenTokenMembership => result !== null);
+    state.membership = found ?? EMPTY_CAMPAIGN_GIVEN_TOKENS;
+  }).finally(() => {
+    state.loading = null;
+    if (campaignGivenTokenIndexes.get(app) === state) onLoaded();
+  });
+  return null;
+}
 
 /**
  * Atlas' `loadedTokenAssets()` is intentionally read-only and returns an empty
@@ -160,21 +286,28 @@ function tokenAssets(context: AtlasMapRuntimeContext, onLoaded: () => void): Atl
     : null;
 }
 
+function isAtlasPlayerName(value: unknown): boolean {
+  if (typeof value !== 'string' || value.length > 128) return false;
+  const name = value
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\u115f\u1160\u3164\uffa0\u2800]/gu, ' ')
+    .replace(/[\u00ad\u180e\u200b\u2060\ufeff]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(name) && [...name].length <= 32;
+}
+
 function playerTokenPredicate(
   rawTokens: unknown,
   assets: readonly AtlasDMScreenTokenAssetLike[] | null,
+  given: CampaignGivenTokenMembership | null,
 ): (token: ForgeDMScreenToken) => boolean {
   const tokenRecord = isRecord(rawTokens) ? rawTokens : {};
-  return (token) => {
-    const raw = readMember(tokenRecord, token.id);
-    if (readMember(raw, 'playerCharacter') === true || readMember(raw, 'isPlayerCharacter') === true) return true;
-    if (!assets) return true; // Fail open if Atlas has not exposed its player-token index yet.
-    const asset = assets.find((candidate) =>
-      (token.assetId && candidate.id === token.assetId)
-      || (token.imagePath && candidate.imagePath === token.imagePath));
-    // Campaign-given player tokens may not be present in the local asset index; keep unknowns visible.
-    return asset ? asset.playerCharacter === true : true;
-  };
+  return (token) => isForgeDMScreenPlayerToken(
+    token,
+    readMember(tokenRecord, token.id),
+    assets,
+    given,
+  );
 }
 
 function tokenResourceValuesForInstance(
@@ -219,7 +352,7 @@ function restoreNativeFeedItem(card: ForgeDMScreenCard): void {
 }
 
 /**
- * Resource summaries live in a Forge-owned feed outside Atlas' React subtree.
+ * Resource summaries live in a Forge-owned portal beside Atlas' React root.
  * The matching native statblock feed item is hidden while its token Resources
  * are represented by the compact per-instance controls.
  */
@@ -633,16 +766,96 @@ function tokenResourceChangeHandler(
   };
 }
 
-function screenSectionFor(view: unknown): { grid: HTMLElement; feedHost: HTMLElement } | null {
+function screenSectionFor(view: unknown): ForgeDMScreenSection | null {
   const container = readMember(view, 'containerEl');
   if (!isHTMLElement(container)) return null;
-  const section = container.querySelector<HTMLElement>('.atlas-dm-statblocks-section');
-  const grid = section?.querySelector<HTMLElement>('.atlas-dm-statblocks-grid');
-  // The feed is mounted beside Atlas' React-rendered panes. Atlas still owns
-  // this parent, so the region holder and MutationObserver below preserve and
-  // reattach the same Forge DOM nodes if React reconciles the sibling away.
-  const feedHost = section?.parentElement;
-  return section && grid && feedHost ? { grid, feedHost } : null;
+  const screenWrapper = container.querySelector<HTMLElement>('.atlas-dm-screen-wrapper');
+  const content = screenWrapper?.querySelector<HTMLElement>('.atlas-dm-screen-content') ?? null;
+  const statblocksSection = content?.querySelector<HTMLElement>(':scope > .atlas-dm-statblocks-section') ?? null;
+  const notesSection = content?.querySelector<HTMLElement>(':scope > .atlas-dm-notes-section') ?? null;
+  // UIOverlay creates `.atlas-vtt-plugin` as the parent of two sibling layers:
+  // the React root and the note-preview layer. Mount Forge beside the React
+  // root, never inside `.atlas-dm-screen-content`, which React reconciles.
+  const portalHost = screenWrapper?.closest<HTMLElement>('.atlas-vtt-plugin.atlas-react-ui-container') ?? null;
+  if (!content || !statblocksSection || !notesSection || !portalHost) return null;
+  const grid = statblocksSection.querySelector<HTMLElement>('.atlas-dm-statblocks-grid');
+  return { content, statblocksSection, notesSection, grid, portalHost };
+}
+
+function setCssPropIfChanged(element: HTMLElement, property: string, value: string): void {
+  if (element.style.getPropertyValue(property) === value) return;
+  element.setCssProps({ [property]: value });
+}
+
+function updatePortalFeedPageState(feed: ForgeDMScreenFeedRegion, content: HTMLElement): void {
+  const { root } = feed;
+  root.classList.add('atlas-dm-page');
+  const page = content.getAttribute('data-page');
+  if (page) setAttributeIfChanged(root, 'data-page', page);
+  else root.removeAttribute('data-page');
+  const from = content.getAttribute('data-from');
+  if (from) setAttributeIfChanged(root, 'data-from', from);
+  else root.removeAttribute('data-from');
+  const hasContent = root.dataset.forgeHasResources === 'true' || root.dataset.forgeHasScope === 'true';
+  setHiddenIfChanged(root, content.hidden || !hasContent);
+  root.inert = content.inert || root.hidden;
+}
+
+/**
+ * Positions the portal feed over the reserved Resources row in the React page.
+ * The page itself contains only a CSS spacer; the actual Forge controls remain
+ * mounted beside Atlas' React root and therefore survive every React commit.
+ */
+function positionPortalFeed(
+  feed: ForgeDMScreenFeedRegion,
+  section: ForgeDMScreenSection,
+  hasAtlasStatblocks: boolean,
+): void {
+  const { root } = feed;
+  const { content, statblocksSection, notesSection, portalHost } = section;
+  updatePortalFeedPageState(feed, content);
+
+  const hasResources = root.dataset.forgeHasResources === 'true';
+  const hasScope = root.dataset.forgeHasScope === 'true';
+  const hasFeedContent = hasResources || hasScope;
+  root.classList.toggle(DM_SCREEN_FEED_WITH_ATLAS_CLASS, hasFeedContent && hasAtlasStatblocks);
+  root.classList.toggle(DM_SCREEN_FEED_FORGE_ONLY_CLASS, hasFeedContent && !hasAtlasStatblocks);
+  root.classList.toggle(DM_SCREEN_FEED_NARROW_CLASS, content.clientWidth <= 1400);
+  root.classList.toggle(DM_SCREEN_FEED_SCOPE_ONLY_CLASS, !hasResources && hasScope);
+  if (!hasFeedContent || content.hidden) {
+    setCssPropIfChanged(content, '--statblock-forge-dm-screen-feed-height', '0px');
+    return;
+  }
+
+  const view = content.ownerDocument.defaultView;
+  const contentStyle = view?.getComputedStyle(content);
+  const contentRect = content.getBoundingClientRect();
+  const portalRect = portalHost.getBoundingClientRect();
+  const paddingTop = Number.parseFloat(contentStyle?.paddingTop ?? '0') || 0;
+  const paddingLeft = Number.parseFloat(contentStyle?.paddingLeft ?? '0') || 0;
+  const paddingRight = Number.parseFloat(contentStyle?.paddingRight ?? '0') || 0;
+  const gap = Number.parseFloat(contentStyle?.rowGap ?? contentStyle?.gap ?? '0') || 0;
+  const narrow = content.clientWidth <= 900;
+  let top = contentRect.top + paddingTop - content.scrollTop;
+  let left = contentRect.left + paddingLeft;
+  let width = content.clientWidth - paddingLeft - paddingRight;
+
+  if (narrow && hasAtlasStatblocks) {
+    // The feed spacer follows the statblocks pane in the stacked layout.
+    top = statblocksSection.getBoundingClientRect().bottom + gap;
+  } else if (!narrow && hasAtlasStatblocks) {
+    // In the side-by-side layout the note and Resources share the right column.
+    const notesRect = notesSection.getBoundingClientRect();
+    left = notesRect.left;
+    width = notesRect.width;
+  }
+
+  setCssPropIfChanged(root, '--statblock-forge-dm-screen-feed-top', `${top - portalRect.top}px`);
+  setCssPropIfChanged(root, '--statblock-forge-dm-screen-feed-left', `${left - portalRect.left}px`);
+  setCssPropIfChanged(root, '--statblock-forge-dm-screen-feed-width', `${Math.max(0, width)}px`);
+  // Read after applying the portal width so wrapping is reflected in the spacer.
+  const height = root.scrollHeight;
+  setCssPropIfChanged(content, '--statblock-forge-dm-screen-feed-height', `${height}px`);
 }
 
 
@@ -662,32 +875,45 @@ function forgeFeedNames(app: App, path: string, group: ForgeDMScreenStatblockGro
 }
 
 function readReactFiberPath(item: HTMLElement, app: App): string | null {
-  // StatblockFeeds keys each native feed item with the StatblockFeedMenu key,
-  // whose path prop is the exact vault note path. Reading that path avoids
-  // relying on localized heading text or image URLs when replacing the Atlas
-  // card with the Forge renderer. React's fiber fields are private, so this is
-  // deliberately guarded and the visible heading/image matcher remains fallback.
+  // StatblockFeeds keys each .atlas-dm-statblock-feed-item with the statblock note path.
+  // The wrapper's Fiber key is therefore the most reliable identity: its DOM props do
+  // not include `path`, because that prop belongs to the nested StatblockFeedMenu.
   const fiberProperty = Object.getOwnPropertyNames(item).find((key) =>
     key.startsWith('__reactFiber$') || key.startsWith('_reactInternals'));
   if (!fiberProperty) return null;
 
-  let fiber: unknown = readMember(item, fiberProperty);
-  const queue: unknown[] = [fiber];
+  const resolvePath = (candidate: unknown): string | null => {
+    if (typeof candidate !== 'string' || !candidate.trim()) return null;
+    const value = candidate.trim();
+    const direct = app.vault.getAbstractFileByPath(value);
+    if (direct instanceof TFile) return direct.path;
+
+    // React.Children.toArray prefixes flat child keys with `.$` and escapes only
+    // `=` and `:`. StatblockFeeds reuses that value as its wrapper key.
+    const childKey = value.startsWith('.$') ? value.slice(2) : value.startsWith('$') ? value.slice(1) : value;
+    const decoded = childKey.replace(/=0/g, '=').replace(/=2/g, ':');
+    const keyed = decoded === value ? null : app.vault.getAbstractFileByPath(decoded);
+    return keyed instanceof TFile ? keyed.path : null;
+  };
+
+  const queue: unknown[] = [readMember(item, fiberProperty)];
   const visited = new Set<unknown>();
   let inspected = 0;
-  while (queue.length > 0 && inspected < 80) {
+  while (queue.length > 0 && inspected < 120) {
     const current = queue.shift();
     if (!isRecord(current) || visited.has(current)) continue;
     visited.add(current);
     inspected += 1;
 
+    // StatblockFeeds uses key={path} on this exact wrapper. Read it before walking
+    // into React's private child fibers so native Atlas cards can be scoped reliably.
+    const keyedPath = resolvePath(readMember(current, 'key'));
+    if (keyedPath) return keyedPath;
+
     for (const propsKey of ['memoizedProps', 'pendingProps']) {
       const props = readMember(current, propsKey);
-      const path = readMember(props, 'path');
-      if (typeof path === 'string' && path.trim()) {
-        const file = app.vault.getAbstractFileByPath(path.trim());
-        if (file instanceof TFile) return file.path;
-      }
+      const path = resolvePath(readMember(props, 'path'));
+      if (path) return path;
     }
 
     const child = readMember(current, 'child');
@@ -696,6 +922,43 @@ function readReactFiberPath(item: HTMLElement, app: App): string | null {
     if (sibling) queue.push(sibling);
   }
   return null;
+}
+
+/** Apply the shared Forge Player / All selection to native Atlas cards by their React key path. */
+function updateNativeAtlasFeedScope(
+  app: App,
+  feeds: HTMLElement | null,
+  scope: ForgeDMScreenScope,
+  paths: ReturnType<typeof forgeDMScreenAtlasScopePaths>,
+): void {
+  if (!feeds) return;
+  for (const child of Array.from(feeds.children)) {
+    if (!isHTMLElement(child) || !child.classList.contains('atlas-dm-statblock-feed-item')) continue;
+    // Forge replaces linked native cards with its own Resource panels; their visibility is model-driven.
+    if (child.dataset.forgeReplacedByForge === 'true') {
+      child.removeAttribute('data-forge-scope-hidden');
+      continue;
+    }
+    const path = readReactFiberPath(child, app);
+    const hidden = !forgeDMScreenAtlasPathVisible(path, scope, paths);
+    if (hidden) child.setAttribute('data-forge-scope-hidden', 'true');
+    else child.removeAttribute('data-forge-scope-hidden');
+  }
+}
+
+function clearNativeAtlasFeedScope(section: ForgeDMScreenSection): void {
+  section.statblocksSection.querySelectorAll<HTMLElement>(
+    '.atlas-dm-statblock-feed-item[data-forge-scope-hidden], .atlas-dm-statblock-scope[data-forge-scope-suppressed]',
+  ).forEach((element) => {
+    element.removeAttribute('data-forge-scope-hidden');
+    element.removeAttribute('data-forge-scope-suppressed');
+  });
+}
+
+function setNativeScopeSuppressed(scope: Element | null, suppressed: boolean): void {
+  if (!scope) return;
+  if (suppressed) scope.setAttribute('data-forge-scope-suppressed', 'true');
+  else scope.removeAttribute('data-forge-scope-suppressed');
 }
 
 function findNativeFeedMount(
@@ -760,7 +1023,7 @@ function ensureFeedRegion(
   if (!root) {
     const doc = host.ownerDocument;
     root = doc.createElement('section');
-    root.className = 'statblock-forge__dm-screen-feed';
+    root.className = 'statblock-forge__dm-screen-feed atlas-dm-page';
     root.dataset.forgeDmScreenFeed = 'true';
     root.hidden = true;
     const heading = doc.createElement('h3');
@@ -776,8 +1039,8 @@ function ensureFeedRegion(
     root.append(heading, scopeHost, cards, empty);
     host.append(root);
   } else if (root.parentElement !== host) {
-    // Atlas owns the parent React subtree and may detach this injected sibling
-    // during a store render. Reattach the same Forge node instead of rebuilding it.
+    // Keep the same Forge node in the sibling portal layer if the overlay host
+    // itself was replaced; normal React commits do not touch this subtree.
     host.append(root);
   }
   const scopeHost = root.querySelector<HTMLDivElement>('.statblock-forge__dm-screen-scope-host');
@@ -815,6 +1078,7 @@ function ensureFeedRegion(
 function hideEmptyFeedRegion(
   feed: ReturnType<typeof ensureFeedRegion>,
   cardsByPath: Map<string, ForgeDMScreenCard>,
+  content: HTMLElement,
 ): void {
   for (const card of cardsByPath.values()) disposeCard(card);
   cardsByPath.clear();
@@ -822,8 +1086,13 @@ function hideEmptyFeedRegion(
   feed.scopeHost.hidden = true;
   feed.empty.textContent = '';
   feed.empty.hidden = true;
+  feed.root.dataset.forgeHasResources = 'false';
+  feed.root.dataset.forgeHasScope = 'false';
+  feed.root.classList.remove(DM_SCREEN_FEED_SCOPE_ONLY_CLASS);
   feed.root.hidden = true;
-  clearDMScreenLayoutClasses(feed.root.parentElement);
+  setCssPropIfChanged(content, '--statblock-forge-dm-screen-feed-height', '0px');
+  clearDMScreenLayoutClasses(content);
+  feed.root.classList.remove(DM_SCREEN_FEED_WITH_ATLAS_CLASS, DM_SCREEN_FEED_FORGE_ONLY_CLASS, DM_SCREEN_FEED_NARROW_CLASS);
 }
 
 function updateFallbackScopeControl(
@@ -835,8 +1104,8 @@ function updateFallbackScopeControl(
 ): void {
   host.hidden = options.length < 2;
   const labels: Record<ForgeDMScreenScope, string> = language === 'pt-BR'
-    ? { fight: 'Esta luta', players: 'Personagens jogadores', all: 'Todos' }
-    : { fight: 'This fight', players: 'Player characters', all: 'All' };
+    ? { players: 'Personagens jogadores', all: 'Todos' }
+    : { players: 'Player characters', all: 'All' };
   const signature = options.join('|');
   let control = host.querySelector<HTMLDivElement>('.atlas-segmented.atlas-dm-statblock-scope');
   if (!control || host.dataset.scopeOptions !== signature) {
@@ -882,6 +1151,7 @@ function updateFallbackScopeControl(
   });
 }
 
+
 function readMapPath(state: UnknownRecord): string | null {
   const path = readMember(state, 'mapPath');
   return typeof path === 'string' && path.trim() ? path : null;
@@ -903,14 +1173,22 @@ function syncScreen(
   if (!section) {
     for (const card of cardsByPath.values()) disposeCard(card);
     cardsByPath.clear();
+    feedRegionRef.current?.root.remove();
+    feedRegionRef.current = null;
     return;
   }
 
   const language = plugin.settings.language;
-  const feed = ensureFeedRegion(section.feedHost, language, feedRegionRef.current);
+  const feed = ensureFeedRegion(section.portalHost, language, feedRegionRef.current);
   feedRegionRef.current = feed;
   const state = storeState(context);
-  const objects = state ? readMember(state, 'objects') : null;
+  if (!state) {
+    clearNativeAtlasFeedScope(section);
+    hideEmptyFeedRegion(feed, cardsByPath, section.content);
+    return;
+  }
+
+  const objects = readMember(state, 'objects');
   const rawTokens = readMember(objects, 'tokens');
   const assets = tokenAssets(context, onTokenAssetsLoaded);
   const tokenSettings = readMember(state, 'tokenSettings');
@@ -926,39 +1204,76 @@ function syncScreen(
     assets ?? [],
     instanceNumbers,
   );
-  if (!state || allGroups.length === 0) {
-    hideEmptyFeedRegion(feed, cardsByPath);
-    return;
-  }
 
-  const nativeScope = section.grid.querySelector(':scope > .atlas-dm-statblock-scope');
-  const initiative = readMember(state, 'initiative');
-  const initiativeEntries = isRecord(initiative) ? readMember(initiative, 'entries') : undefined;
-  const isPlayerToken = playerTokenPredicate(rawTokens, assets);
-  const fightGroups = filterForgeDMScreenGroups(allGroups, 'fight', initiativeEntries, isPlayerToken);
-  const playerGroups = filterForgeDMScreenGroups(allGroups, 'players', initiativeEntries, isPlayerToken);
-  const fallbackOptions: ForgeDMScreenScope[] = [
-    ...(fightGroups.length > 0 && fightGroups.length < allGroups.length ? ['fight' as const] : []),
-    ...(playerGroups.length > 0 && playerGroups.length < allGroups.length ? ['players' as const] : []),
-    'all',
-  ];
-  const fallbackSelected = fallbackOptions.includes(fallbackScope)
-    ? fallbackScope
-    : fallbackOptions.includes('fight') ? 'fight' : 'all';
-  if (!nativeScope && fallbackSelected !== fallbackScope) setFallbackScope(fallbackSelected);
-  const scope = nativeScope ? readForgeDMScreenScope(nativeScope) : fallbackSelected;
-  const groups = filterForgeDMScreenGroups(allGroups, scope, initiativeEntries, isPlayerToken);
+  const nativeFeeds = section.grid?.querySelector<HTMLElement>('.atlas-dm-statblock-feeds') ?? null;
+  const layoutHost = section.content;
+  const atlasIsTemporarilyLoading = !section.grid
+    && section.statblocksSection.querySelector('.atlas-dm-loading') !== null;
+  // Retain the previous Atlas visibility while its loading placeholder is mounted.
+  const hasAtlasStatblocks = atlasIsTemporarilyLoading
+    ? layoutHost.classList.contains(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS)
+    : hasVisibleAtlasDMScreenStatblocks(nativeFeeds);
+  const nativeScope = section.grid?.querySelector(':scope > .atlas-dm-statblock-scope') ?? null;
+  // Use one Forge-owned selector for both kinds of cards. Atlas' native selector is
+  // conditional and may omit Player or expose This Fight; the Forge selector remains stable.
+  const useFallbackScope = hasAtlasStatblocks || allGroups.length > 0;
+
+  const givenTokens = campaignGivenTokenMembership(app, onTokenAssetsLoaded);
+  const isPlayerToken = playerTokenPredicate(rawTokens, assets, givenTokens);
+  const atlasScopePaths = forgeDMScreenAtlasScopePaths(rawTokens, (id, raw) => isPlayerToken({
+    id,
+    name: typeof raw.name === 'string' ? raw.name : id,
+    imagePath: typeof raw.imagePath === 'string' ? raw.imagePath : '',
+    assetId: typeof raw.assetId === 'string' ? raw.assetId : null,
+    instanceNumber: null,
+    resources: {},
+  }));
+
+  const fallbackOptions = forgeDMScreenFallbackOptions();
+  const fallbackSelected: ForgeDMScreenScope = fallbackOptions.includes(fallbackScope) ? fallbackScope : 'all';
+  if (fallbackSelected !== fallbackScope) setFallbackScope(fallbackSelected);
+  const scope = fallbackSelected;
+  const groups = filterForgeDMScreenGroups(allGroups, scope, isPlayerToken);
   const visibleGroupsByPath = new Map(groups.map((group) => [group.path, group]));
 
   const { scopeHost, cards, empty, root } = feed;
   if (empty.textContent) empty.textContent = '';
   if (!empty.hidden) empty.hidden = true;
-  if (nativeScope) setHiddenIfChanged(scopeHost, true);
-  else updateFallbackScopeControl(scopeHost, fallbackOptions, fallbackSelected, language, setFallbackScope);
+  if (useFallbackScope) {
+    updateFallbackScopeControl(scopeHost, fallbackOptions, fallbackSelected, language, setFallbackScope);
+    setNativeScopeSuppressed(nativeScope, true);
+    updateNativeAtlasFeedScope(app, nativeFeeds, scope, atlasScopePaths);
+  } else {
+    setHiddenIfChanged(scopeHost, true);
+    setNativeScopeSuppressed(nativeScope, false);
+    clearNativeAtlasFeedScope(section);
+  }
+
+  // Atlas can have native statblocks without any Forge-linked cards. Keep the
+  // fallback selector alive in that case so Player / All can still scope them.
+  if (allGroups.length === 0) {
+    for (const card of cardsByPath.values()) disposeCard(card);
+    cardsByPath.clear();
+    if (cards.childElementCount > 0) cards.replaceChildren();
+    setHiddenIfChanged(empty, true);
+    const showFallbackScope = useFallbackScope && hasAtlasStatblocks;
+    root.dataset.forgeHasResources = 'false';
+    root.dataset.forgeHasScope = String(showFallbackScope);
+    root.classList.toggle(DM_SCREEN_FEED_SCOPE_ONLY_CLASS, showFallbackScope);
+    const hasFeedSlot = showFallbackScope;
+    layoutHost.classList.toggle(DM_SCREEN_RESOURCES_LAYOUT_CLASS, hasFeedSlot);
+    layoutHost.classList.toggle(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS, hasFeedSlot && hasAtlasStatblocks);
+    layoutHost.classList.toggle(DM_SCREEN_FORGE_ONLY_CLASS, hasFeedSlot && !hasAtlasStatblocks);
+    if (!showFallbackScope) {
+      hideEmptyFeedRegion(feed, cardsByPath, layoutHost);
+      return;
+    }
+    positionPortalFeed(feed, section, hasAtlasStatblocks);
+    return;
+  }
 
   const mapPath = readMapPath(state);
   const resourceDefinitions = getResourceDefinitions(mapPath);
-  const nativeFeeds = section.grid.querySelector<HTMLElement>('.atlas-dm-statblock-feeds');
   const nextPaths = new Set(allGroups.map((group) => group.path));
   let visibleCount = 0;
   const reservedNativeItems = new Set<HTMLElement>();
@@ -970,18 +1285,17 @@ function syncScreen(
   }
 
   // The Forge GM Screen feed shows only compact, editable per-token Resource summaries;
-  // the matching Atlas statblock remains hidden for every linked Forge group.
+  // only compact, editable per-token Resource summaries are mounted here, never Forge statblocks.
+  // Forge-linked Atlas sheets are replaced; native Atlas cards with other paths remain scope-filtered.
   for (const group of allGroups) {
     let card = cardsByPath.get(group.path);
     if (!card) {
-      card = createCard(section.grid.ownerDocument);
+      card = createCard(section.statblocksSection.ownerDocument);
       cardsByPath.set(group.path, card);
     }
     card.wrapper.dataset.forgeStatblockPath = group.path;
     card.resourceDefinitions = resourceDefinitions;
 
-    // Hide the native statblock for this Forge-linked group. Its replacement
-    // is a list of per-token Resource summaries, never another rendered sheet.
     const nativeMount = findNativeFeedMount(app, nativeFeeds, group, reservedNativeItems);
     if (nativeMount) reservedNativeItems.add(nativeMount.item);
     attachCard(card, cards, nativeMount?.item ?? card.hiddenNativeFeedItem);
@@ -1010,16 +1324,16 @@ function syncScreen(
     if (!card.wrapper.hidden) visibleCount += 1;
   }
 
-  const hasAtlasStatblocks = hasVisibleAtlasDMScreenStatblocks(nativeFeeds);
   const hasResources = visibleCount > 0;
-  if (root.hidden !== !hasResources) root.hidden = !hasResources;
-  const layoutHost = root.parentElement;
-  layoutHost?.classList.toggle(DM_SCREEN_RESOURCES_LAYOUT_CLASS, hasResources);
-  layoutHost?.classList.toggle(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS, hasResources && hasAtlasStatblocks);
-  layoutHost?.classList.toggle(DM_SCREEN_FORGE_ONLY_CLASS, hasResources && !hasAtlasStatblocks);
-  if (!hasResources) {
-    setHiddenIfChanged(scopeHost, true);
-  }
+  const hasFeedSlot = hasResources || useFallbackScope;
+  root.dataset.forgeHasResources = String(hasResources);
+  root.dataset.forgeHasScope = String(useFallbackScope);
+  root.classList.toggle(DM_SCREEN_FEED_SCOPE_ONLY_CLASS, !hasResources && useFallbackScope);
+  layoutHost.classList.toggle(DM_SCREEN_RESOURCES_LAYOUT_CLASS, hasFeedSlot);
+  layoutHost.classList.toggle(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS, hasFeedSlot && hasAtlasStatblocks);
+  layoutHost.classList.toggle(DM_SCREEN_FORGE_ONLY_CLASS, hasFeedSlot && !hasAtlasStatblocks);
+  if (!hasResources && !useFallbackScope) setHiddenIfChanged(scopeHost, true);
+  positionPortalFeed(feed, section, hasAtlasStatblocks);
 }
 
 function installForMap(
@@ -1040,6 +1354,58 @@ function installForMap(
   let resourceDefinitions: readonly AtlasCollectionResourceDefinition[] = [];
   let loadingResourceDefinitionsMapPath: string | null = null;
   let schedule: () => void = () => undefined;
+  let layoutFrame: number | null = null;
+  let observedContent: HTMLElement | null = null;
+  let scrollContent: HTMLElement | null = null;
+  let schedulePortalLayout: () => void = () => undefined;
+  const ResizeObserverConstructor = ownerWindow?.ResizeObserver;
+  const layoutObserver = ResizeObserverConstructor ? new ResizeObserverConstructor(() => schedulePortalLayout()) : null;
+
+  schedulePortalLayout = (): void => {
+    if (disposed || layoutFrame !== null) return;
+    const raf = ownerWindow?.requestAnimationFrame?.bind(ownerWindow);
+    if (!raf) {
+      const section = screenSectionFor(context.view);
+      const feed = feedRegionRef.current;
+      if (section && feed) {
+        const hasAtlasStatblocks = section.content.classList.contains(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS);
+        positionPortalFeed(feed, section, hasAtlasStatblocks);
+      }
+      return;
+    }
+    layoutFrame = raf(() => {
+      layoutFrame = null;
+      const section = screenSectionFor(context.view);
+      const feed = feedRegionRef.current;
+      if (!section || !feed) return;
+      const hasAtlasStatblocks = section.content.classList.contains(DM_SCREEN_WITH_ATLAS_STATBLOCKS_CLASS);
+      positionPortalFeed(feed, section, hasAtlasStatblocks);
+    });
+  };
+
+  const observePortalLayout = (): void => {
+    const section = screenSectionFor(context.view);
+    const feed = feedRegionRef.current;
+    if (!section || !feed) {
+      if (scrollContent) scrollContent.removeEventListener('scroll', schedulePortalLayout);
+      scrollContent = null;
+      observedContent = null;
+      layoutObserver?.disconnect();
+      return;
+    }
+    if (observedContent !== section.content) {
+      if (scrollContent) scrollContent.removeEventListener('scroll', schedulePortalLayout);
+      layoutObserver?.disconnect();
+      observedContent = section.content;
+      scrollContent = section.content;
+      scrollContent.addEventListener('scroll', schedulePortalLayout, { passive: true });
+      layoutObserver?.observe(section.content);
+      layoutObserver?.observe(section.statblocksSection);
+      layoutObserver?.observe(section.notesSection);
+    }
+    layoutObserver?.observe(feed.root);
+    schedulePortalLayout();
+  };
 
   const syncNow = (): void => {
     if (disposed) return;
@@ -1058,6 +1424,7 @@ function installForMap(
       getResourceDefinitions,
       schedule,
     );
+    observePortalLayout();
   };
 
   const getResourceDefinitions = (mapPath: string | null): readonly AtlasCollectionResourceDefinition[] => {
@@ -1111,12 +1478,12 @@ function installForMap(
       const feedDetachedOrMoved = Boolean(
         feedRoot
         && section
-        && (!feedRoot.isConnected || feedRoot.parentElement !== section.feedHost),
+        && (!feedRoot.isConnected || feedRoot.parentElement !== section.portalHost),
       );
 
       if (feedDetachedOrMoved) {
-        // React may remove the externally injected Forge feed while reconciling
-        // its own children. Restore the same node before the browser paints.
+        // The portal host is outside React's root. This is only a defensive
+        // recovery for host replacement or view remounts, not normal React commits.
         if (frame !== null) ownerWindow?.cancelAnimationFrame?.(frame);
         frame = null;
         syncNow();
@@ -1141,6 +1508,7 @@ function installForMap(
 
   const refreshSources = (): void => {
     if (disposed) return;
+    campaignGivenTokenIndexes.delete(app);
     resourceDefinitionsMapPath = null;
     resourceDefinitions = [];
     loadingResourceDefinitionsMapPath = null;
@@ -1152,14 +1520,23 @@ function installForMap(
     disposed = true;
     if (frame !== null) ownerWindow?.cancelAnimationFrame?.(frame);
     frame = null;
+    if (layoutFrame !== null) ownerWindow?.cancelAnimationFrame?.(layoutFrame);
+    layoutFrame = null;
+    if (scrollContent) scrollContent.removeEventListener('scroll', schedulePortalLayout);
+    scrollContent = null;
+    observedContent = null;
+    layoutObserver?.disconnect();
     for (const stop of disposers.splice(0)) stop();
     for (const card of cards.values()) disposeCard(card);
     cards.clear();
     feedRegionRef.current?.root.remove();
     feedRegionRef.current = null;
     const section = screenSectionFor(context.view);
-    section?.feedHost.querySelector(':scope > .statblock-forge__dm-screen-feed')?.remove();
-    clearDMScreenLayoutClasses(section?.feedHost ?? null);
+    section?.portalHost.querySelector(':scope > .statblock-forge__dm-screen-feed')?.remove();
+    if (section) {
+      setCssPropIfChanged(section.content, '--statblock-forge-dm-screen-feed-height', '0px');
+      clearDMScreenLayoutClasses(section.content);
+    }
   };
   schedule();
   return { refreshSources, cleanup };
